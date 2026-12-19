@@ -9,6 +9,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 # The WebRTC host page lives in its own Qt-free module (a test builds it without PySide6); re-exported
 # here so existing imports keep working.
 from .rtc_page import rtc_page  # noqa: F401
+from ..logic import display_name
 from ..logic import queue_chime as QC
 
 log = logging.getLogger("extras")
@@ -149,16 +150,30 @@ class QueueChimePlayer:
         return sink.error() == QAudio.Error.NoError
 
 
+COVER_OWNER = "trigger"
+
+
 class TriggerOverlay:
     """What a fired trigger shows (Android TriggerOverlay): its items, CACHED ONLY (a trigger is for
     when the network may be down), no YouTube, rotating; the overlay HAS audio while the base
-    playlist is muted underneath. A bad clip skips instead of stopping the rotation."""
+    playlist is muted underneath. A bad clip skips instead of stopping the rotation.
+
+    Proof of play: the overlay covers the whole screen, so while it shows the playlist underneath is
+    COVERED (PlaylistController.begin_cover): the item it cut into is closed as cut short, nothing
+    advances under it, and when it clears the loop moves on to the next item. Each item the overlay
+    shows gets a play row of its own (trigger_type 'trigger', with the trigger's id and name), closed
+    completed when it ran its course and not completed when it was cut off (cleared, capped, replaced
+    by a higher-priority trigger, failed)."""
 
     def __init__(self, app):
         self.app = app
         self.items = []
         self.index = 0
         self.token = None
+        self.trigger = None          # the trigger on screen
+        self.logged = None           # the overlay item whose row is open
+        self.ran_out = False         # `once` played the items through (not capped, not cleared)
+        self._capped = False
         self.timer = QTimer()
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.next)
@@ -168,7 +183,39 @@ class TriggerOverlay:
 
     def _once_done(self):
         self.app.log_remote("info", "trigger", "trigger played once: clearing")
+        self.ran_out = not self._capped
         self.app.triggers_once_finished()
+
+    # ------------------------------------------------------------------ proof of play
+    def _row(self, event, it, completed=True):
+        t = self.trigger or {}
+        self.app.overlay_play(event, "trigger", display_name.item_name(it), overlay_id=t.get("id"),
+                              overlay_name=t.get("name"), content_id=it.content_id, completed=completed)
+
+    def _close_row(self, completed):
+        it, self.logged = self.logged, None
+        if it is not None:
+            self._row("play_end", it, completed)
+
+    def _uncover_if_idle(self):
+        # Deferred a turn: a stop() followed at once by promote() (a held trigger coming back) must not
+        # uncover the playlist for a moment and log a play nobody saw.
+        if self.trigger is None:
+            self.app.engine.controller.end_cover(COVER_OWNER, "next")
+
+    def prepare(self, triggers):
+        """Fetch the flattened page of every bundle a trigger shows ahead of the first fire, so a fire
+        never waits on the server (or fails with it down): the zip is cached at assignment, but the
+        page it shows was fetched from the server on the first fire."""
+        from ..player.items import Item
+        for t in triggers or []:
+            if not isinstance(t, dict):
+                continue
+            for a in t.get("items") or []:
+                it = Item.parse(a) if isinstance(a, dict) else None
+                if it is not None and it.is_bundle and it.content_id \
+                        and self.app.engine.bundles.get(it.content_id, it.content_rev) is None:
+                    self.app.fetch_bundle(it.content_id, it.content_rev)
 
     def show(self, trigger):
         from ..player.items import Item
@@ -182,6 +229,11 @@ class TriggerOverlay:
         if not items:
             self.app.log_remote("warn", "trigger", 'trigger "%s" has no cached media: nothing to show' % trigger.get("name"))
             return
+        if self.trigger is not None:
+            self._close_row(False)            # a higher-priority trigger took over mid-item
+        self.trigger = trigger
+        self.ran_out = False
+        self.app.engine.controller.begin_cover(COVER_OWNER)
         self.items = items
         self.app.stage.set("triggerVisible", True)
         self.app.stage.set("muted", True)
@@ -190,6 +242,7 @@ class TriggerOverlay:
         # but never enforced it). max_duration_sec is an UPPER BOUND, 0 = no cap; the cap wins over a
         # longer playlist. The natural length is estimated from duration_sec, as on the web player.
         self.once_timer.stop()
+        self._capped = False
         if trigger.get("mode") == "once":
             try:
                 cap = int(trigger.get("max_duration_sec") or 0)
@@ -197,10 +250,12 @@ class TriggerOverlay:
                 cap = 0
             natural = sum(max(1, i.duration_sec or 10) for i in items)
             stop_after = min(cap, natural) if cap > 0 else natural
+            self._capped = stop_after < natural
             self.once_timer.start(stop_after * 1000)
 
-    def render(self, i):
+    def render(self, i, prev_completed=True):
         self.timer.stop()
+        self._close_row(prev_completed)
         self.index = i % len(self.items)
         it = self.items[self.index]
         multi = len(self.items) > 1
@@ -214,14 +269,16 @@ class TriggerOverlay:
         d["token"] = tok
         self.token = tok
         self.app.stage.showItem.emit("trigger", d)
+        self.logged = it
+        self._row("play_start", it)
         dur = max(1, it.duration_sec or 10) * 1000
         if multi:
             # video or audio: `ended` advances; the timer is the floor under a clip that never reports it
             self.timer.start(dur + 5000 if (it.mime_type.startswith("video/") or it.is_audio) else dur)
 
-    def next(self):
+    def next(self, completed=True):
         if self.items:
-            self.render(self.index + 1)
+            self.render(self.index + 1, completed)
 
     def on_slot_event(self, token, event, detail):
         if token != self.token:
@@ -231,13 +288,20 @@ class TriggerOverlay:
         elif event == "failed":
             self.app.log_remote("warn", "trigger", "trigger item failed (%s): skipping" % detail)
             if len(self.items) > 1:
-                self.next()
+                self.next(completed=False)
             else:
+                self._close_row(False)
                 self.app.triggers_hide_now()
 
     def hide(self):
         self.timer.stop()
         self.once_timer.stop()
+        was = self.trigger
+        self._close_row(self.ran_out)
+        self.trigger = None
+        self.ran_out = False
+        if was is not None:
+            QTimer.singleShot(0, self._uncover_if_idle)
         self.items = []
         self.token = None
         self.app.stage.set("triggerVisible", False)

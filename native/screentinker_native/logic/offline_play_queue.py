@@ -44,6 +44,10 @@ PERSIST_MIN_SEC = 60.0
 
 WIRE_KEYS = ("client_event_id", "content_id", "widget_id", "content_name", "started_at",
              "ended_at", "completed")
+# A play of what covered the screen rather than the playlist carries three more keys; an ordinary play
+# keeps the exact shape above, so an older server (and the shared wire vectors) see nothing new.
+OVERLAY_TYPES = ("trigger", "cover")
+OVERLAY_KEYS = ("trigger_type", "overlay_id", "overlay_name")
 
 
 def _number(x) -> bool:
@@ -65,9 +69,9 @@ def _positive_number(x) -> bool:
 
 
 def make_play(client_event_id, started_at, content_id=None, widget_id=None, content_name=None,
-              ended_at=None, completed=False) -> dict:
+              ended_at=None, completed=False, trigger_type=None, overlay_id=None, overlay_name=None) -> dict:
     """Build one completed play, ready to queue (the exact wire shape)."""
-    return {
+    play = {
         "client_event_id": client_event_id,
         "content_id": content_id or None,
         "widget_id": widget_id or None,
@@ -76,6 +80,11 @@ def make_play(client_event_id, started_at, content_id=None, widget_id=None, cont
         "ended_at": ended_at or None,
         "completed": bool(completed),
     }
+    if trigger_type in OVERLAY_TYPES:
+        play["trigger_type"] = trigger_type
+        play["overlay_id"] = overlay_id or None
+        play["overlay_name"] = overlay_name or None
+    return play
 
 
 def new_id() -> str:
@@ -169,9 +178,14 @@ class OfflinePlayQueue:
                         pi, suffix = p_idx[pre], cid[dot + 1:]
                     ended = e.get("ended_at")
                     d = ended - e["started_at"] if _positive_number(ended) else -1
-                    rows.append([pi, suffix, sx(e.get("content_id")), sx(e.get("widget_id")),
-                                 sx(e.get("content_name")), e["started_at"] - prev, d,
-                                 1 if e.get("completed") is True else 0])
+                    row = [pi, suffix, sx(e.get("content_id")), sx(e.get("widget_id")),
+                           sx(e.get("content_name")), e["started_at"] - prev, d,
+                           1 if e.get("completed") is True else 0]
+                    # An overlay play (a trigger's item, a cover) appends its three keys; an ordinary row
+                    # keeps its eight fields, so a file from an older player reads the same.
+                    if e.get("trigger_type") in OVERLAY_TYPES:
+                        row += [sx(e.get("trigger_type")), sx(e.get("overlay_id")), sx(e.get("overlay_name"))]
+                    rows.append(row)
                     prev = e["started_at"]
                 return json.dumps({"v": 2, "p": prefixes, "s": strings, "r": rows}, separators=(",", ":"))
             except (TypeError, ValueError, KeyError):
@@ -201,7 +215,8 @@ class OfflinePlayQueue:
             if not cid or not _positive_number(started):
                 continue
             ended = started + row[6] if _number(row[6]) and row[6] >= 0 else None
-            self.add(make_play(cid, started, at(row[2]), at(row[3]), at(row[4]), ended, row[7] == 1))
+            ov = [at(row[i]) for i in (8, 9, 10)] if len(row) >= 11 else [None, None, None]
+            self.add(make_play(cid, started, at(row[2]), at(row[3]), at(row[4]), ended, row[7] == 1, *ov))
 
     def restore(self, text) -> None:
         """⚠️ TOTAL, NEVER RAISES. This runs on the boot path; anything unreadable costs the backlog,
@@ -226,7 +241,8 @@ class OfflinePlayQueue:
                         e["client_event_id"], e["started_at"], e.get("content_id"),
                         e.get("widget_id"), e.get("content_name"),
                         e.get("ended_at") if _positive_number(e.get("ended_at")) else None,
-                        e.get("completed") is True))
+                        e.get("completed") is True, e.get("trigger_type"), e.get("overlay_id"),
+                        e.get("overlay_name")))
             except Exception:
                 self._entries = deque()
 

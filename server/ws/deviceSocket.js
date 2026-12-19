@@ -119,6 +119,10 @@ const evictedSockets = new Set();
 // says why). The live dashboard progress event is still forwarded every time. In-memory only.
 const { createPlayThrottle, MIN_GAP_MS: PLAY_LOG_MIN_GAP_MS } = require('../lib/play-throttle');
 const playThrottle = createPlayThrottle();
+// Rows for what covers the screen (lib/play-overlay): their own throttle, their own remembered row.
+const playOverlay = require('../lib/play-overlay');
+const overlayThrottle = playOverlay.createOverlayThrottle();
+const openOverlayRow = new Map();   // deviceId -> { rowid, type }; one per device, deleted on close and disconnect
 
 /*
  * Close the device's most recent OPEN play. Hoisted out of the message handler (#307): it was
@@ -223,6 +227,15 @@ const _insertBackfillPlay = db.prepare(`
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'playlist', ?,
           (SELECT workspace_id FROM devices WHERE id = ?))
 `);
+// The same for a backfilled overlay play (lib/play-overlay), prepared on first use (see _insertOverlayPlay).
+let _insertBackfillOverlayStmt = null;
+const _insertBackfillOverlayPlay = { run: (...a) => (_insertBackfillOverlayStmt || (_insertBackfillOverlayStmt = db.prepare(`
+  INSERT OR IGNORE INTO play_logs
+    (device_id, content_id, widget_id, zone_id, content_name, started_at, ended_at,
+     duration_sec, completed, trigger_type, overlay_id, overlay_name, client_event_id, workspace_id)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          (SELECT workspace_id FROM devices WHERE id = ?))
+`))).run(...a) };
 
 /*
  * Scale-out C2: the timestamps are PARAMETERS, not strftime('now'). A play forwarded by a replica
@@ -266,6 +279,31 @@ const _closeLayoutPlay = { run: (...a) => db.prepare(`
               ORDER BY started_at DESC, id DESC LIMIT 1)
 `).run(...a) };
 
+/*
+ * An overlay's row (lib/play-overlay): its type and the trigger or cover that made it. Prepared on
+ * first use, like the layout statements: a hand-built test schema without the overlay columns must
+ * still load this module.
+ */
+const lazyStatement = (sql) => {
+  let st = null;
+  // security-ok(sql-dynamic): `sql` is only ever one of the constant template literals right below, with ? placeholders
+  return { run: (...a) => (st || (st = db.prepare(sql))).run(...a) };
+};
+const _insertOverlayPlay = lazyStatement(`
+  INSERT INTO play_logs (device_id, content_id, widget_id, zone_id, content_name, started_at, trigger_type,
+                         overlay_id, overlay_name, workspace_id)
+  VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?, (SELECT workspace_id FROM devices WHERE id = ?))
+`);
+const _closeOverlayPlay = lazyStatement(`
+  UPDATE play_logs SET ended_at = ?, duration_sec = MAX(0, ? - started_at), completed = ?
+  WHERE id = (SELECT id FROM play_logs WHERE device_id = ? AND trigger_type = ? AND ended_at IS NULL
+              ORDER BY started_at DESC, id DESC LIMIT 1)
+`);
+const _closeOverlayPlayById = lazyStatement(`
+  UPDATE play_logs SET ended_at = ?, duration_sec = MAX(0, ? - started_at), completed = ?
+  WHERE rowid = ? AND ended_at IS NULL AND trigger_type = ?
+`);
+
 /* Close by rowid — the whole point of remembering it. */
 const _closePlayById = db.prepare(`
   UPDATE play_logs SET ended_at = ?,
@@ -283,6 +321,7 @@ const _closePlay = db.prepare(`
     WHERE device_id = ? AND ended_at IS NULL
       AND (content_id = ? OR widget_id = ?)
       AND (? IS NULL OR zone_id = ?)
+      AND COALESCE(trigger_type, '') NOT IN ('trigger', 'cover')
     ORDER BY started_at DESC, id DESC LIMIT 1
   )
 `);
@@ -1935,6 +1974,9 @@ function assemblePayload({ assignments, layout, orientation, background_color, w
      * absent field both mean off, which is the pre-feature behaviour.
      */
     local_api: local_api || null,
+    // Which overlay play rows this server stores (lib/play-overlay). A player sends a trigger's
+    // or a cover's rows only when its type is listed; absent (an older server) means none.
+    play_log_overlays: playOverlay.payloadFlag(),
     /*
      * The weekly backlight schedule, for the panel to evaluate itself. Top-level and outside the
      * item list for the SAME reason as triggers: it must never enter the player's structural
@@ -2745,8 +2787,29 @@ const EVENT_APPLIERS = Object.freeze({
      */
     const pausedCard = require('../lib/paused-card');
     if (pausedCard.isPausedCardId(widget_id) || pausedCard.isPausedCardId(content_id)) return;
+    /*
+     * What covers the screen (lib/play-overlay): a trigger overlay's item. Its own rows, its own
+     * throttle, its own remembered row; never the playlist's now-playing or progress bar.
+     */
+    const overlay = (event === 'play_start' || event === 'play_end') ? playOverlay.overlayType(data) : null;
     try {
-      if (event === 'play_start') {
+      if (overlay && event === 'play_start') {
+        const atMs = eventTimeMs(data, ctx) - playOverlay.agoMs(data);
+        if (!overlayThrottle.take(device_id, overlay, data, atMs)) return;
+        const cid = content_id && contentExists.get(content_id) ? content_id : null;
+        const f = playOverlay.overlayFields(data);
+        const name = playOverlay.cleanText(content_name) || (overlay === 'trigger' ? 'Trigger' : 'Cover');
+        const info = _insertOverlayPlay.run(device_id, cid, name, Math.floor(atMs / 1000), overlay,
+          f.overlay_id, f.overlay_name, device_id);
+        openOverlayRow.set(device_id, { rowid: info.lastInsertRowid, type: overlay });
+      } else if (overlay && event === 'play_end') {
+        const endSec = Math.floor((eventTimeMs(data, ctx) - playOverlay.agoMs(data)) / 1000);
+        const e = openOverlayRow.get(device_id);
+        openOverlayRow.delete(device_id);
+        const done = completed ? 1 : 0;
+        const n = e && e.type === overlay ? _closeOverlayPlayById.run(endSec, endSec, done, e.rowid, overlay).changes : 0;
+        if (!n) _closeOverlayPlay.run(endSec, endSec, done, device_id, overlay);
+      } else if (event === 'play_start') {
         // View-only viewers join the screen where it is (lib/now-playing.js). Before the throttle:
         // a viewer needs every start, proof-of-play does not.
         nowPlaying.noteStart(device_id, { content_id, widget_id, zone_id }, eventTimeMs(data, ctx));
@@ -2912,7 +2975,7 @@ const EVENT_APPLIERS = Object.freeze({
            * An event with no id still stores (the column is nullable, the index partial) — an
            * older player replaying is better than no row at all.
            */
-          const info = _insertBackfillPlay.run(
+          const cols = [
             device_id,
             isContent ? p.content_id : null,
             wid || (isWidget ? p.content_id : null),
@@ -2922,9 +2985,13 @@ const EVENT_APPLIERS = Object.freeze({
             p.ended_at,
             p.duration_sec,
             p.completed,
-            p.client_event_id,
-            device_id          // bound again for the workspace-snapshot subquery
-          );
+          ];
+          // An overlay play (a trigger's item, a cover) keeps its type and its trigger or cover.
+          const ov = playOverlay.overlayType(raw);
+          const of = ov ? playOverlay.overlayFields(raw) : null;
+          const info = ov
+            ? _insertBackfillOverlayPlay.run(...cols, ov, of.overlay_id, of.overlay_name, p.client_event_id, device_id)
+            : _insertBackfillPlay.run(...cols, p.client_event_id, device_id);   // device_id again: the workspace snapshot
           written += info.changes;
         }
         /*
@@ -2976,8 +3043,9 @@ const EVENT_APPLIERS = Object.freeze({
          */
         if (data.skipped === true) { retractSkippedPlay(device_id, data, Math.floor(eventTimeMs(data, ctx) / 1000)); return; }
         // A zone's end (QA fresh-4) closes that zone's row only; an end with no zone matches any, as before.
+        // ago_ms: an item cut short by a cover ended when the cover went up, not when the player said so.
         const known = takeOpenPlay(device_id, content_id || null, widget_id || content_id || null, zone_id || null);
-        const endSec = Math.floor(eventTimeMs(data, ctx) / 1000);
+        const endSec = Math.floor((eventTimeMs(data, ctx) - playOverlay.agoMs(data)) / 1000);
         if (known != null) _closePlayById.run(endSec, endSec, completed ? 1 : 0, known);
         else _closePlay.run(endSec, endSec, completed ? 1 : 0, device_id, content_id || null, widget_id || content_id || null, zone_id || null, zone_id || null);
       }
@@ -4515,7 +4583,7 @@ module.exports = function setupDeviceSocket(io) {
        * the next play_start. Holding the rowid would only risk closing a row a LATER session
        * legitimately reopened.
        */
-      openPlayRow.delete(currentDeviceId); playLogAtBeforeOpen.delete(currentDeviceId);
+      openPlayRow.delete(currentDeviceId); playLogAtBeforeOpen.delete(currentDeviceId); openOverlayRow.delete(currentDeviceId);
 
       // Stale-disconnect guard: a newer socket already took over this device_id
       // via eviction. Skip the offline transition entirely - don't even start a

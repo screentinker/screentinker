@@ -243,10 +243,10 @@ test('friction: the proof-of-play CSV has Layout and Zone columns, prints 0 s as
   const res = await fetch(`${BASE}/api/reports/export`, { headers: { Authorization: 'Bearer ' + a.token, ...H } });
   assert.equal(res.status, 200);
   const lines = (await res.text()).split('\n');
-  assert.equal(lines[0], 'Device,Content,Started,Ended,Duration (sec),Completed,Layout,Zone', 'new columns after the old ones');
-  assert.match(lines[1], /,20,Yes,"Flu layout","Main"$/);
-  assert.match(lines[2], /,0,Yes,"Flu layout","Main"$/, 'a 0 s row prints 0, not an empty cell');
-  assert.match(lines[3], /"",,No,"",""$/, 'an open play has an empty duration');
+  assert.equal(lines[0], 'Device,Content,Started,Ended,Duration (sec),Completed,Layout,Zone,Source,Overlay,Overlay ref', 'new columns after the old ones');
+  assert.match(lines[1], /,20,Yes,"Flu layout","Main","playlist","",""$/);
+  assert.match(lines[2], /,0,Yes,"Flu layout","Main","playlist","",""$/, 'a 0 s row prints 0, not an empty cell');
+  assert.match(lines[3], /"",,No,"","","playlist","",""$/, 'an open play has an empty duration');
   // content_id narrows the file (a sponsor's poster only).
   const c = crypto.randomUUID();
   db.prepare(`INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, remote_url, created_at)
