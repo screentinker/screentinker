@@ -33,7 +33,9 @@ const LIMITS = Object.freeze({
   retentionMaxDays: 36500,
   auditKeep: 20000,
   importBytes: 8 * 1024 * 1024,
-  feedEntries: 200,
+  feedPage: 50,             // entries per display page (keyset-paginated, every entry reachable)
+  feedPageMax: 100,
+  leaderboardRows: 20,
 });
 
 const CAMPAIGN_STATUSES = Object.freeze(['draft', 'collecting', 'sealed', 'scheduled', 'revealed', 'archived']);

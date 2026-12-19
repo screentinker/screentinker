@@ -106,7 +106,7 @@ describe('lifecycle', () => {
     assert.equal(f2.then_now.length, 1);
     assert.equal(f2.then_now[0].prediction, 'Quantum breaks RSA-2048', 'the original prediction is preserved');
     assert.equal(f2.then_now[0].votes.total, 2);
-    assert.equal(f2.leaderboard[0].votes.technically, 1);
+    assert.equal(w.svc.displayFeed(w.svc.campaignById(c.id), { kind: 'leaderboard' }).leaderboard[0].votes.technically, 1);
     // Archive, export, restore into another workspace
     w.svc.transitionCampaign(WS, 'user:1', c.id, 'archived');
     const doc = archive.exportCampaigns(w.svc, WS, { scope: 'backup' });
@@ -123,8 +123,8 @@ describe('lifecycle', () => {
     const restored = w.svc.listCampaigns(WS2)[0];
     assert.notEqual(restored.id, c.id, 'restored as new records');
     assert.equal(restored.status, 'archived');
+    assert.equal(w.svc.displayFeed(w.svc.campaignRow(WS2, restored.id)).entries.length, 2);
     const rf = w.svc.displayFeed(w.svc.campaignRow(WS2, restored.id), { kind: 'then_now' });
-    assert.equal(rf.entries.length, 2);
     assert.equal(rf.then_now[0].votes.total, 2, 'votes travel as counts');
   });
 
@@ -148,11 +148,10 @@ describe('lifecycle', () => {
 
   test('a reveal missed while the server was down happens on the first tick after, once', () => {
     const c = openCampaign(w, { closes_at: T0 + HOUR, reveal_at: T0 + 2 * HOUR });
-    w.advance(30 * DAY);   // "downtime"
+    w.advance(30 * DAY);   // "downtime" past the deadline AND the reveal
     const r1 = w.sched.tick();
     assert.equal(r1.sealed, 1);
-    const r2 = w.sched.tick();
-    assert.equal(r2.revealed, 1);
+    assert.equal(r1.revealed, 1, 'sealed and revealed in the FIRST pass (finding A1)');
     assert.equal(w.sched.tick().revealed, 0, 'a second tick changes nothing');
     // A fresh scheduler (a restart) over the same database changes nothing either.
     const again = createScheduler(w.svc, { monotonic: () => 0 });
@@ -420,14 +419,31 @@ describe('workspaces, import validation, demo', () => {
   let w;
   beforeEach(() => { w = world(); });
 
+  test('a workspace that comes back during the grace period keeps its data', () => {
+    const c = openCampaign(w);
+    w.svc.createCampaign(WS2, 'u', { template: 'blank', reveal_at: T0 + DAY });
+    assert.equal(w.svc.sweep((id) => id !== WS), 0);
+    w.advance(3 * DAY);
+    assert.equal(w.svc.sweep(() => true), 0, 'it exists again (core DB restored too)');
+    w.advance(30 * DAY);
+    assert.equal(w.svc.sweep((id) => id !== WS), 0, 'a new grace period starts from scratch');
+    assert.ok(w.svc.getCampaign(WS, c.id));
+  });
+
   test('deleting a workspace removes everything of it and nothing else; sweep only on definite false', () => {
     const c = openCampaign(w);
     send(w, c, key());
     w.svc.createCapsule(WS, 'alice', { title: 'x' });
     w.svc.createArtifactBatch(WS, 'a', { prefix: 'AB', count: 3 });
     const c2 = w.svc.createCampaign(WS2, 'u', { template: 'blank', reveal_at: T0 + DAY });
-    assert.equal(w.svc.sweep(() => null), 0);
-    assert.equal(w.svc.sweep((id) => (id === WS ? false : true)), 1);
+    assert.equal(w.svc.sweep(() => null), 0, 'cannot tell: keep');
+    assert.equal(w.svc.sweep(() => false), 0, 'every workspace missing (a restore onto the wrong server): keep');
+    assert.equal(w.svc.sweep((id) => (id === WS ? false : true)), 0, 'first seen missing: grace period starts');
+    w.advance(6 * DAY);
+    assert.equal(w.svc.sweep((id) => (id === WS ? false : true)), 0, 'still inside the grace period');
+    assert.equal(w.svc.campaignRow(WS, c.id).id, c.id);
+    w.advance(DAY);
+    assert.equal(w.svc.sweep((id) => (id === WS ? false : true)), 1, 'missing for the whole grace period: deleted');
     for (const t of ['campaigns', 'submissions', 'capsules', 'physical_artifacts', 'questions', 'participants', 'audit_log']) {
       assert.equal(w.db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE workspace_id = ?`).get(WS).n, 0, t);
     }
@@ -479,7 +495,7 @@ describe('storage', () => {
     try {
       const a = ttdb.open(dir);
       assert.equal(a.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value, String(ttdb.SCHEMA_VERSION));
-      const snap = ttdb.snapshot(a, dir, { now: T0 });
+      const snap = ttdb.snapshotSync(a, dir, { now: T0 });
       assert.ok(snap && fs.existsSync(snap));
       a.close();
       const b = ttdb.open(dir);

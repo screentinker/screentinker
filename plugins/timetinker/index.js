@@ -24,6 +24,8 @@ const { createService } = require('./lib/service');
 const { createScheduler } = require('./lib/scheduler');
 const { dashboardRoutes, kioskRoutes } = require('./lib/routes');
 const render = require('./lib/render');
+const path = require('path');
+const { createSnapshotter } = require('./lib/snapshot');
 
 // Test hooks: TIMETINKER_TICK_MS shortens the scheduler interval, TIMETINKER_SWEEP_MS the first
 // orphan sweep. Production defaults: a tick every 15 s, a sweep 30 s after boot then every 6 h.
@@ -31,6 +33,8 @@ const TICK_MS = Math.max(Number(process.env.TIMETINKER_TICK_MS) || 15000, 200);
 const SWEEP_FIRST_MS = Number(process.env.TIMETINKER_SWEEP_MS) || 30 * 1000;
 const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 const DAY = 24 * 60 * 60 * 1000;
+// Test hook: how often a screen polls its feed (production: 30 s, set in lib/render.js).
+const WIDGET_OPTS = Object.freeze({ pollMs: Number(process.env.TIMETINKER_WIDGET_POLL_MS) || undefined });
 
 function activate(api) {
   const dir = api.dataDir();
@@ -39,6 +43,9 @@ function activate(api) {
   const secret = tokens.loadOrCreateSecret(dir);
   const svc = createService({ db: handle, secret, log });
   const scheduler = createScheduler(svc, { log });
+  // Daily snapshot in a worker thread with its own connection (never VACUUM on the main thread).
+  const snapshots = createSnapshotter({ dbPath: path.join(dir, db.DB_FILE), dir, driverPath: db.driverPath(), log });
+  svc.maintenanceStatus = () => snapshots.status();
 
   api.registerRouter(dashboardRoutes(svc, api.access, { log }));
 
@@ -65,7 +72,7 @@ function activate(api) {
   for (const w of render.WIDGETS) {
     api.registerWidget({
       type: w.type, label: w.label, icon: w.icon, fields: w.fields,
-      render(config, ctx) { return render.renderWidget(w.type, config, ctx, svc); },
+      render(config, ctx) { return render.renderWidget(w.type, config, ctx, svc, WIDGET_OPTS); },
     });
   }
 
@@ -74,14 +81,9 @@ function activate(api) {
   });
 
   // Background work starts after activate() returns (it must be synchronous).
-  let lastSnapshotDay = null;
   const tick = () => {
     scheduler.safeTick();
-    const day = Math.floor(Date.now() / DAY);
-    if (day !== lastSnapshotDay) {
-      lastSnapshotDay = day;
-      db.snapshot(handle, dir, { log });
-    }
+    try { snapshots.maybeRun(); } catch (e) { log('snapshot scheduling failed:', e && e.message); }
   };
   const first = setTimeout(tick, 500);
   if (first.unref) first.unref();
@@ -99,8 +101,9 @@ function activate(api) {
   const s2 = setInterval(sweep, SWEEP_EVERY_MS);
   if (s2.unref) s2.unref();
 
-  api.onShutdown(() => {
+  api.onShutdown(async () => {
     clearTimeout(first); clearInterval(every); clearTimeout(s1); clearInterval(s2);
+    await snapshots.stop();
     try { handle.close(); } catch { /* already closed */ }
   });
 }

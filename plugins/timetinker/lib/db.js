@@ -25,19 +25,21 @@ function candidateDriverPaths() {
 }
 
 let cachedDriver = null;
+let cachedDriverPath = null;   // the module path, so a worker thread can open its own connection
 function loadDriver() {
   if (cachedDriver) return cachedDriver;
   for (const p of candidateDriverPaths()) {
     try {
       if (!fs.existsSync(p)) continue;
       const mod = require(p);
-      if (mod && typeof mod.Database === 'function') { cachedDriver = mod.Database; return cachedDriver; }
+      if (mod && typeof mod.Database === 'function') { cachedDriver = mod.Database; cachedDriverPath = require.resolve(p); return cachedDriver; }
     } catch { /* try the next one */ }
   }
   const searchFrom = [require.main && require.main.filename ? path.dirname(require.main.filename) : null, process.cwd(), path.join(process.cwd(), 'server')].filter(Boolean);
   try {
     const resolved = require.resolve('better-sqlite3', { paths: searchFrom });
     cachedDriver = require(resolved);
+    cachedDriverPath = resolved;
     return cachedDriver;
   } catch { /* fall through */ }
   throw new Error('TimeTinker could not find a SQLite driver (server/db/sqlite-driver.js or better-sqlite3)');
@@ -272,6 +274,21 @@ const MIGRATIONS = [
   );
   CREATE INDEX IF NOT EXISTS idx_tt_audit ON audit_log(workspace_id, seq);
   `,
+  // 2: keyset pagination of the display feed (every eligible entry reachable, F2). A partial index
+  // over exactly the displayable rows, in display order, and the predictions cursor.
+  `
+  CREATE INDEX IF NOT EXISTS idx_tt_sub_display ON submissions(campaign_id, created_at, id)
+    WHERE moderation = 'approved' AND consent_public = 1 AND visibility IN ('public_anonymous','public_attributed','event_display');
+  CREATE INDEX IF NOT EXISTS idx_tt_pred_cursor ON predictions(campaign_id, created_at, id);
+  `,
+  // 3: the orphan sweep waits a grace period before deleting a missing workspace's data (A2).
+  `
+  CREATE TABLE IF NOT EXISTS orphan_watch (
+    workspace_id TEXT PRIMARY KEY,
+    first_missing_at INTEGER NOT NULL,
+    last_checked_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 const SCHEMA_VERSION = MIGRATIONS.length;
@@ -315,11 +332,13 @@ function openMemory() {
   return db;
 }
 
+function driverPath() { loadDriver(); return cachedDriverPath; }
+
 /*
- * A consistent copy of the live database (VACUUM INTO), for the daily local snapshot. Keeps the
- * newest `keep` snapshots and removes older ones. Never throws (a failed snapshot is logged).
+ * A consistent copy of the live database (VACUUM INTO), SYNCHRONOUS: for command-line tools and
+ * tests only. The running plugin takes its daily snapshot in a worker thread (lib/snapshot.js).
  */
-function snapshot(db, dir, { keep = 7, now = Date.now(), log = () => {} } = {}) {
+function snapshotSync(db, dir, { keep = 7, now = Date.now(), log = () => {} } = {}) {
   try {
     const bdir = path.join(dir, 'snapshots');
     fs.mkdirSync(bdir, { recursive: true, mode: 0o700 });
@@ -338,4 +357,4 @@ function snapshot(db, dir, { keep = 7, now = Date.now(), log = () => {} } = {}) 
   }
 }
 
-module.exports = { open, openMemory, migrate, snapshot, SCHEMA_VERSION, DB_FILE, loadDriver };
+module.exports = { open, openMemory, migrate, snapshotSync, SCHEMA_VERSION, DB_FILE, loadDriver, driverPath };

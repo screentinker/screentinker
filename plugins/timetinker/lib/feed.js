@@ -39,17 +39,34 @@ function publicEntry(sub) {
   };
 }
 
+/*
+ * Where a campaign is, as a screen should present it. A pure function of the stored row and the
+ * server clock, so a screen never has to work it out from its own clock:
+ *   draft | before (collecting, not open yet) | collecting | sealed | scheduled
+ *   | opening (reveal time passed, the scheduler has not revealed yet) | revealed | archived
+ */
+function phaseOf(c, now) {
+  if (c.status === 'archived') return isRevealed(c, now) ? 'archived' : 'sealed';
+  if (isRevealed(c, now)) return 'revealed';
+  if (c.status === 'revealed') return 'opening';            // stored early by hand or import: still sealed
+  if ((c.status === 'sealed' || c.status === 'scheduled') && c.reveal_at != null && now >= c.reveal_at) return 'opening';
+  if (c.status === 'collecting' && c.opens_at != null && now < c.opens_at) return 'before';
+  return c.status;
+}
+
 /* The campaign facts a screen or a phone may know at any time (sealed or not). Never settings. */
-function publicCampaign(c) {
+function publicCampaign(c, now = Date.now()) {
   const b = c.brandingObj || {};
   return {
     name: c.name,
     description: c.description,
     status: c.status === 'archived' ? 'revealed' : c.status,
+    phase: phaseOf(c, now),
     timezone: c.timezone,
     opens_at: c.opens_at,
     closes_at: c.closes_at,
     reveal_at: c.reveal_at,
+    expired: c.expires_at != null && now >= c.expires_at,
     demo: !!c.demo,
     branding: {
       theme: b.theme || 'classic', accent: b.accent || '#4f7cff', background: b.background || '#0b1220',
@@ -58,4 +75,4 @@ function publicCampaign(c) {
   };
 }
 
-module.exports = { DISPLAYABLE_SQL, isDisplayable, publicEntry, publicCampaign };
+module.exports = { DISPLAYABLE_SQL, isDisplayable, publicEntry, publicCampaign, phaseOf };

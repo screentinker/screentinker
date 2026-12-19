@@ -8,8 +8,9 @@
  *   - every transition is a compare-and-set (`UPDATE ... WHERE id = ? AND status = ?`) in a
  *     transaction, so the second runner changes nothing;
  *   - reveal events have a unique key, so a reveal is recorded once;
- *   - a reveal missed while the server was down happens on the first tick after boot, with its
- *     lateness recorded (reveal_events.late_ms). Late, never early.
+ *   - a reveal missed while the server was down happens on the first tick after boot, even when
+ *     the submission deadline was missed too (seal and reveal in the same pass), with its lateness
+ *     recorded (reveal_events.late_ms). Late, never early.
  *
  * Clock jumps: if the wall clock moved forward much more than the monotonic clock between two ticks
  * (a mis-set clock being corrected, or being mis-set), reveals are held for a couple of ticks and the
@@ -89,27 +90,39 @@ function createScheduler(svc, { log = () => {}, batch = 200, monotonic = () => N
         OR (status IN ('sealed','scheduled') AND reveal_at IS NOT NULL AND reveal_at <= ?)
         OR (status = 'revealed' AND expires_at IS NOT NULL AND expires_at <= ?)
       ORDER BY COALESCE(reveal_at, closes_at) LIMIT ?`).all(now, now, now, batch);
-    for (const c of due) {
-      const action = M.dueAction(c, now);
-      if (!action) continue;
-      if (action === 'reveal' && !revealsAllowed) continue;
-      const to = applyCampaign(c, action, now);
-      if (to === 'revealed') done.revealed++;
-      else if (to === 'archived') done.archived++;
-      else if (to) done.sealed++;
+    // A campaign whose deadlines have ALL passed (after downtime, say) goes through every due step in
+    // this one pass: seal, then reveal, then archive, each its own compare-and-set (finding A1).
+    for (const first of due) {
+      let c = first;
+      for (let step = 0; step < 3 && c; step++) {
+        const action = M.dueAction(c, now);
+        if (!action) break;
+        if (action === 'reveal' && !revealsAllowed) break;
+        const to = applyCampaign(c, action, now);
+        if (!to) break;
+        if (to === 'revealed') done.revealed++;
+        else if (to === 'archived') done.archived++;
+        else done.sealed++;
+        c = db.prepare('SELECT * FROM campaigns WHERE id = ?').get(c.id);
+      }
     }
 
     const caps = db.prepare(`SELECT * FROM capsules WHERE
         (status IN ('sealed','scheduled') AND reveal_at IS NOT NULL AND reveal_at <= ?)
         OR (status = 'revealed' AND expires_at IS NOT NULL AND expires_at <= ?)
       ORDER BY reveal_at LIMIT ?`).all(now, now, batch);
-    for (const cap of caps) {
-      const action = M.dueAction(cap, now);
-      if (!action || action === 'seal') continue;
-      if (action === 'reveal' && !revealsAllowed) continue;
-      const to = applyCapsule(cap, action, now);
-      if (to === 'revealed') done.revealed++;
-      else if (to) done.archived++;
+    for (const first of caps) {
+      let cap = first;
+      for (let step = 0; step < 2 && cap; step++) {
+        const action = M.dueAction(cap, now);
+        if (!action || action === 'seal') break;
+        if (action === 'reveal' && !revealsAllowed) break;
+        const to = applyCapsule(cap, action, now);
+        if (!to) break;
+        if (to === 'revealed') done.revealed++;
+        else done.archived++;
+        cap = db.prepare('SELECT * FROM capsules WHERE id = ?').get(cap.id);
+      }
     }
 
     // Retention: an archived campaign with a retention period is deleted once it has passed.

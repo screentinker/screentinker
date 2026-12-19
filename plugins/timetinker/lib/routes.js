@@ -148,6 +148,14 @@ function dashboardRoutes(svc, access, { log } = {}) {
       if (raw.length > M.LIMITS.importBytes) throw new M.HttpError(413, 'Archive is too large');
       return { status: 201, body: archive.importCampaigns(svc, ws, actor(req), bodyOf(req)) };
     }],
+    // Instance maintenance (snapshot health). Counts and times only; no paths, no data.
+    ['GET', '/maintenance', (req) => {
+      admin(req);
+      const st = typeof svc.maintenanceStatus === 'function' ? svc.maintenanceStatus() : null;
+      return { snapshots: st ? { running: st.running, last_ok_at: st.last_ok_at, last_bytes: st.last_bytes, last_ms: st.last_ms, last_error: st.last_error,
+        last_error_at: st.last_error_at, consecutive_failures: st.consecutive_failures, next_attempt_at: st.next_attempt_at, kept: st.snapshots, keep: st.keep } : null,
+        schema_version: svc.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value };
+    }],
     ['GET', '/audit', (req) => ({ audit: svc.listAudit(admin(req), { limit: q(req).limit, before: q(req).before }) })],
   ], { log });
 }
@@ -169,7 +177,7 @@ function kioskRoutes(svc, { log } = {}) {
       const c = campaignFor(req, 'submit');
       const t = svc.now();
       return { campaign: svc.participantCampaign(c), revealed: M.isRevealed(c, t), voting_enabled: !!c.settingsObj.voting_enabled,
-        server_now: t, candidates: svc.voteCandidates(c) };
+        server_now: t, candidates: svc.voteCandidates(c, { after: (req.query || {}).after || null }) };
     }],
     ['POST', '/votes', (req) => {
       const b = bodyOf(req);
@@ -179,7 +187,8 @@ function kioskRoutes(svc, { log } = {}) {
     // without a CORS preflight; it is a display code (read-only, released content only).
     ['GET', '/display', (req) => {
       const kind = ['reveal', 'then_now', 'leaderboard', 'memories', 'countdown', 'participate'].includes(String((req.query || {}).kind)) ? String(req.query.kind) : 'reveal';
-      return svc.displayFeed(campaignFor(req, 'display'), { kind: kind === 'then_now' || kind === 'leaderboard' ? kind : 'reveal' });
+      const x = req.query || {};
+      return svc.displayFeed(campaignFor(req, 'display'), { kind: kind === 'then_now' || kind === 'leaderboard' ? kind : 'reveal', after: x.after || null, limit: x.limit });
     }],
   ], { log, headers: { 'Access-Control-Allow-Origin': '*', 'Referrer-Policy': 'no-referrer' } });
 }

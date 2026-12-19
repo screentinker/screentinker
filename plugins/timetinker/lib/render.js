@@ -110,75 +110,8 @@ body{background:${c.background};color:${c.text};font-family:${c.font};font-size:
 .still .card{transition:none}`;
 }
 
-/*
- * The one client script, ES5. Polls the feed (simple GET, no custom headers, so no CORS preflight
- * from the player's opaque origin), corrects for the screen's clock with server_now, and redraws.
- */
-const CLIENT = `(function(){
-var D=document,root=D.getElementById('tt'),main=D.getElementById('main'),foot=D.getElementById('foot');
-var state={feed:null,feeds:{},offset:0,idx:0,timer:null,lastOk:0};
-if(TT.still){D.body.className+=' still';}
-function now(){return new Date().getTime()+state.offset;}
-function el(tag,cls,text){var e=D.createElement(tag);if(cls)e.className=cls;if(text!==undefined&&text!==null)e.appendChild(D.createTextNode(String(text)));return e;}
-function clear(n){while(n&&n.firstChild)n.removeChild(n.firstChild);}
-function fmtDate(ms){try{return new Date(ms).toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric',timeZone:TT.tz});}catch(e){return new Date(ms).toDateString();}}
-function origin(){if(TT.origin)return TT.origin;try{var o=location.origin;if(o&&/^https?:/.test(o))return o;}catch(e){}return '';}
-function setFoot(t){if(foot){clear(foot);foot.appendChild(el('span','',t));}}
-function poll(code,done){var o=origin();if(!o){done(null);return;}
-var x;try{x=new XMLHttpRequest();x.open('GET',o+'/api/plugin-kiosk/timetinker/display?kind='+encodeURIComponent(TT.kind)+'&k='+encodeURIComponent(code));x.timeout=15000;}catch(e){done(null);return;}
-x.onreadystatechange=function(){if(x.readyState!==4)return;if(x.status===200){try{done(JSON.parse(x.responseText));}catch(e){done(null);}}else{done(null);}};
-try{x.send();}catch(e){done(null);}}
-function nextPollMs(){var f=state.feed;if(f&&!f.revealed&&f.campaign&&f.campaign.reveal_at&&f.campaign.reveal_at-now()<120000)return 5000;return TT.pollMs;}
-function refresh(){var codes=[TT.code].concat(TT.more||[]);var pending=codes.length;var got=0;
-for(var i=0;i<codes.length;i++){(function(code,first){poll(code,function(f){if(f&&f.v===1){got++;state.feeds[code]=f;if(first){state.feed=f;var off=f.server_now-new Date().getTime();if(Math.abs(off)>1500)state.offset=off;else state.offset=0;}}
-pending--;if(pending===0){if(got)state.lastOk=new Date().getTime();draw();setTimeout(refresh,nextPollMs());}});})(codes[i],i===0);}}
-function camp(){return (state.feed&&state.feed.campaign)||TT.campaign;}
-function revealed(){return !!(state.feed&&state.feed.revealed);}
-function countdownParts(){var c=camp();if(!c||!c.reveal_at)return null;var ms=c.reveal_at-now();if(ms<0)ms=0;
-var s=Math.floor(ms/1000);return {d:Math.floor(s/86400),h:Math.floor(s%86400/3600),m:Math.floor(s%3600/60),s:s%60,done:ms===0};}
-function pad(n){return n<10?'0'+n:''+n;}
-function drawCountdown(target){var p=countdownParts();clear(target);
-if(!p){target.appendChild(el('div','big',TT.s.noDate));return;}
-if(p.done){target.appendChild(el('div','big',revealed()?TT.s.opened:TT.s.opening));return;}
-var row=el('div','cd');var units=[[p.d,TT.s.days],[pad(p.h),TT.s.hours],[pad(p.m),TT.s.minutes]];if(TT.showSeconds)units.push([pad(p.s),TT.s.seconds]);
-for(var i=0;i<units.length;i++){var b=el('div');b.appendChild(el('b','',units[i][0]));b.appendChild(el('span','',units[i][1]));row.appendChild(b);}
-target.appendChild(row);target.appendChild(el('div','muted small cdate',TT.s.revealOn+' '+fmtDate(camp().reveal_at)));}
-function entries(){if(TT.kind==='memories'){var all=[];var codes=[TT.code].concat(TT.more||[]);for(var i=0;i<codes.length;i++){var f=state.feeds[codes[i]];if(f&&f.revealed&&f.entries){for(var j=0;j<f.entries.length;j++){var e=f.entries[j];all.push({q:e.question,text:e.text,by:e.by,at:e.at,from:f.campaign.name});}}}return all;}
-var f2=state.feed;if(!f2||!f2.revealed)return [];if(TT.kind==='then_now')return f2.then_now||[];return f2.entries||[];}
-function show(node){var card=main.firstChild;if(card&&!TT.still){card.className+=' out';setTimeout(function(){clear(main);main.appendChild(node);},600);}else{clear(main);main.appendChild(node);}}
-function cardFor(e){var c=el('div','card');
-if(TT.kind==='then_now'){c.appendChild(el('div','q',e.question));var cols=el('div','cols');var a=el('div');a.appendChild(el('div','lbl',TT.s.then+' \\u00b7 '+fmtDate(e.predicted_at)));a.appendChild(el('div','txt',e.prediction));if(e.by)a.appendChild(el('div','by','\\u2014 '+e.by));
-var b=el('div');b.appendChild(el('div','lbl',TT.s.now));b.appendChild(el('div','txt',e.outcome));if(e.verdict)b.appendChild(el('div','by',TT.s.verdict+': '+(TT.s['v_'+e.verdict]||e.verdict)));
-cols.appendChild(a);cols.appendChild(b);c.appendChild(cols);return c;}
-c.appendChild(el('div','q',e.q||e.question||''));c.appendChild(el('div','txt',e.text));
-var by=[];if(e.by)by.push('\\u2014 '+e.by);if(e.from&&TT.kind==='memories')by.push(e.from);if(e.at)by.push(fmtDate(e.at));if(by.length)c.appendChild(el('div','by',by.join(' \\u00b7 ')));return c;}
-function fallback(){var c=el('div','card');
-if(revealed()||TT.kind==='memories'){c.appendChild(el('div','big',TT.kind==='then_now'?TT.s.noOutcomes:TT.s.noEntries));}
-else{c.appendChild(el('div','q',TT.s.sealedUntil));drawCountdown(c);}return c;}
-function cycle(){var list=entries();if(!list.length){if(!main.firstChild||main.firstChild.getAttribute('data-fb')!=='1'){var fb=fallback();fb.setAttribute('data-fb','1');clear(main);main.appendChild(fb);}else if(!revealed()&&TT.kind!=='memories'){var fb2=fallback();fb2.setAttribute('data-fb','1');clear(main);main.appendChild(fb2);}return;}
-state.idx=state.idx%list.length;show(cardFor(list[state.idx]));state.idx++;}
-function drawLeaderboard(){clear(main);var f=state.feed;var rows=(f&&f.revealed&&f.leaderboard)||[];
-if(!rows.length){main.appendChild(fallback());return;}var max=0;for(var i=0;i<rows.length;i++)if(rows[i].score>max)max=rows[i].score;
-var ul=el('ul','lb');for(var j=0;j<rows.length&&j<TT.rows;j++){var r=rows[j];var li=el('li');li.appendChild(el('span','r','#'+r.rank));
-var t=el('span','t',r.prediction+(r.by?' \\u2014 '+r.by:''));li.appendChild(t);var bar=el('span','bar');bar.style.width=Math.max(1,Math.round(24*r.score/(max||1)))+'vmin';li.appendChild(bar);
-li.appendChild(el('span','small',r.votes.correct+' '+TT.s.correct));ul.appendChild(li);}
-main.appendChild(ul);main.appendChild(el('div','muted small',TT.s.showOfHands));}
-var qi=0;
-function drawParticipate(){var f=state.feed;var qs=(f&&f.questions)||TT.questions||[];var q=D.getElementById('pq');var st=D.getElementById('pst');var cl=D.getElementById('pcl');
-if(q&&qs.length){q.textContent=qs[qi%qs.length].text;}
-if(st){var n=f&&f.stats?f.stats.entries:null;st.textContent=TT.showStats&&n!==null?(n+' '+TT.s.taken):'';}
-if(cl){var acc=f?f.accepting:TT.accepting;cl.textContent=acc?'':TT.s.closed;}}
-function draw(){var t=D.getElementById('ttl');if(t&&!TT.titleFixed){var c=camp();if(c&&c.name)t.textContent=c.name;}
-if(TT.kind==='countdown'){drawCountdown(main);}
-else if(TT.kind==='leaderboard'){drawLeaderboard();}
-else if(TT.kind==='participate'){drawParticipate();}
-var age=state.lastOk?Math.round((new Date().getTime()-state.lastOk)/60000):null;
-setFoot(state.lastOk?(age>2?TT.s.offline:''):(TT.origin||origin()?'':TT.s.noServer));}
-if(TT.kind==='countdown'){setInterval(function(){drawCountdown(main);},1000);}
-if(TT.kind==='participate'){setInterval(function(){qi++;drawParticipate();},TT.interval*1000);}
-if(TT.kind==='reveal'||TT.kind==='then_now'||TT.kind==='memories'){setInterval(cycle,TT.interval*1000);setTimeout(cycle,50);}
-draw();refresh();
-})();`;
+const { CLIENT } = require('./widget-client');
+const feed = require('./feed');
 
 const STRINGS = Object.freeze({
   days: 'days', hours: 'hours', minutes: 'minutes', seconds: 'seconds',
@@ -189,13 +122,15 @@ const STRINGS = Object.freeze({
   correct: 'say correct', showOfHands: 'Audience votes, a show of hands: not a verified count.',
   taken: 'messages sealed so far', closed: 'Submissions are closed', scan: 'Scan to send a message to the future',
   offline: 'Offline: showing the last update', noServer: '', demo: 'Demo', notConfigured: 'TimeTinker: paste a display code from TimeTinker into this widget.',
+  unavailable: 'This display is not available right now.', noMemories: 'Memories will appear here', noEntriesHelp: 'Nothing was shared publicly in this capsule.',
+  noVotes: 'No votes yet', loading: 'Loading...', notOpen: 'Opens soon', offlineEmpty: 'Waiting for the server...',
 });
 
 /*
  * render(type, config, ctx, svc) -> HTML. A display code from another workspace, a rotated code, or
  * none at all renders the "not configured" page: never another workspace's campaign.
  */
-function renderWidget(type, config, ctx, svc) {
+function renderWidget(type, config, ctx, svc, opts = {}) {
   const esc = ctx.escapeHtml;
   const kind = KINDS[type];
   const cfg = config || {};
@@ -233,9 +168,12 @@ function renderWidget(type, config, ctx, svc) {
     showStats: cfg.show_stats !== false,
     interval: clampInt(cfg.interval, 3, 120, kind === 'participate' ? 8 : 10),
     rows: clampInt(cfg.rows, 3, 20, 8),
-    pollMs: 30000,
+    pollMs: clampInt(opts.pollMs, 100, 600000, 30000),
+    pageSize: clampInt(opts.pageSize, 1, 100, 25),
+    intervalMs: opts.intervalMs ? clampInt(opts.intervalMs, 50, 600000, 10000) : clampInt(cfg.interval, 3, 120, kind === 'participate' ? 8 : 10) * 1000,
+    timeoutMs: clampInt(opts.timeoutMs, 100, 60000, 15000),
     accepting: c.status === 'collecting',
-    campaign: { name: c.name, reveal_at: c.reveal_at, demo: !!c.demo },
+    campaign: feed.publicCampaign(c, ctx.now instanceof Date ? ctx.now.getTime() : Date.now()),
     questions,
     s: STRINGS,
   };
@@ -244,9 +182,9 @@ function renderWidget(type, config, ctx, svc) {
   if (kind === 'participate') {
     const svgMarkup = codes.submit_url ? qr.svg(codes.submit_url) : '';
     body = `<div id="tt" class="${esc(b.theme || 'classic')}">${head}<div class="main"><div class="part">`
-      + (svgMarkup ? `<div class="qr">${svgMarkup}</div>` : '')
+      + (svgMarkup ? `<div class="qr" id="qr">${svgMarkup}</div>` : '')
       + `<div><div class="q">${esc(STRINGS.scan)}</div><div class="txt" id="pq">${esc(questions[0] ? questions[0].text : '')}</div>`
-      + `<div class="by" id="pst"></div><div class="by" id="pcl"></div>`
+      + `<div class="by" id="pst"></div><div class="by" id="pcl"></div><div class="main" id="main" hidden></div>`
       + (svgMarkup ? '' : `<div class="small muted">${esc(codes.submit_url || '')}</div>`)
       + `</div></div></div><div class="foot" id="foot"></div></div>`;
   } else {

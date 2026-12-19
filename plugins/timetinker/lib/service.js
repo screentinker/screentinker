@@ -392,7 +392,7 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     const s = c.settingsObj;
     const blocker = M.submissionBlocker(c, t);
     return {
-      ...feed.publicCampaign(c),
+      ...feed.publicCampaign(c, t),
       instructions: s.instructions,
       max_chars: s.max_chars,
       allow_anonymous: s.allow_anonymous,
@@ -586,12 +586,19 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
   /* ---------------------------------------------------------------- the display feed */
 
   /*
-   * Everything a screen may show for a campaign, right now. Entries only after the reveal, and only
-   * through feed.isDisplayable (SQL pre-filter + JS re-check). Statistics are aggregate counts.
+   * Everything a screen may show for a campaign, right now, one bounded PAGE at a time.
+   *
+   * Entries only after the reveal, and only through feed.isDisplayable (SQL pre-filter + JS re-check
+   * of every row). Pages are keyset-paginated on (created_at, id), so every eligible entry is reached
+   * eventually however many there are, two entries with the same timestamp are both reached, and an
+   * entry approved or hidden meanwhile simply appears or disappears from the next page fetched. The
+   * leaderboard is ranked in SQL over the WHOLE eligible population before its limit.
+   *
+   * `after` is the cursor a previous page returned ("<created_at>_<id>"); absent = the first page.
    */
-  function displayFeed(c, { kind = 'reveal', limit = LIMITS.feedEntries } = {}) {
+  function displayFeed(c, { kind = 'reveal', after = null, limit = LIMITS.feedPage } = {}) {
     const t = now();
-    const out = { v: 1, server_now: t, campaign: feed.publicCampaign(c), revealed: M.isRevealed(c, t), entries: [], stats: null, then_now: [], leaderboard: [] };
+    const out = { v: 1, server_now: t, campaign: feed.publicCampaign(c, t), revealed: M.isRevealed(c, t), entries: [], stats: null, then_now: [], leaderboard: [] };
     const s = c.settingsObj;
     out.questions = db.prepare('SELECT text, kind FROM questions WHERE campaign_id = ? AND active = 1 ORDER BY position, created_at').all(c.id);
     if (s.show_counts) {
@@ -599,27 +606,88 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
       out.stats = { entries: r.n, participants: r.p };
     }
     out.accepting = !M.submissionBlocker(c, t);
+    out.page = { kind, after: null, next: null, total: 0, size: 0 };
     if (!out.revealed) return out;
-    const lim = Math.min(Math.max(Number(limit) || LIMITS.feedEntries, 1), LIMITS.feedEntries);
-    const rows = db.prepare(`SELECT s.* FROM submissions s WHERE s.campaign_id = ? AND ${feed.DISPLAYABLE_SQL} ORDER BY s.created_at LIMIT ?`).all(c.id, lim);
-    out.entries = rows.filter((r) => feed.isDisplayable(r, c, t)).map(feed.publicEntry);
-    if (kind === 'then_now' || kind === 'leaderboard' || kind === 'all') {
-      const shown = new Map(rows.filter((r) => feed.isDisplayable(r, c, t)).map((r) => [r.id, r]));
-      const preds = db.prepare(`SELECT p.*, o.actual_text, o.commentary, o.verdict, o.recorded_at FROM predictions p
-        LEFT JOIN outcomes o ON o.prediction_id = p.id WHERE p.campaign_id = ? AND p.source_type = 'submission' ORDER BY p.created_at LIMIT ?`).all(c.id, lim);
-      const tally = voteTallies(preds.map((p) => p.id));
-      for (const p of preds) {
-        const sub = shown.get(p.source_id);
-        if (!sub) continue;
-        const entry = feed.publicEntry(sub);
-        const item = { id: p.id, question: entry.question, prediction: p.original_text, by: entry.by, predicted_at: p.created_at,
-          outcome: p.actual_text || null, commentary: p.commentary || '', verdict: p.verdict || null, votes: tally.get(p.id) || emptyTally() };
-        if (p.actual_text) out.then_now.push(item);
-        out.leaderboard.push(item);
+    const lim = Math.min(Math.max(Number(limit) || LIMITS.feedPage, 1), LIMITS.feedPageMax);
+    const cur = parseCursor(after);
+    out.page.after = cur ? after : null;
+    if (kind === 'then_now') {
+      const pg = predictionPage(c, t, cur, lim, { withOutcome: true });
+      out.then_now = pg.items;
+      Object.assign(out.page, { next: pg.next, total: pg.total, size: pg.items.length });
+    } else if (kind === 'leaderboard') {
+      out.leaderboard = leaderboardFor(c, t, LIMITS.leaderboardRows);
+      out.page.total = out.leaderboard.length;
+    } else {
+      const pg = entryPage(c, t, cur, lim);
+      out.entries = pg.items;
+      Object.assign(out.page, { next: pg.next, total: pg.total, size: pg.items.length });
+      if (kind === 'all') {
+        out.then_now = predictionPage(c, t, null, lim, { withOutcome: true }).items;
+        out.leaderboard = leaderboardFor(c, t, LIMITS.leaderboardRows);
       }
-      out.leaderboard = rankLeaderboard(out.leaderboard).slice(0, 20);
     }
     return out;
+  }
+
+  const CURSOR_RE = /^(\d{1,15})_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+  function parseCursor(v) {
+    if (v === undefined || v === null || v === '') return null;
+    const m = CURSOR_RE.exec(String(v));
+    if (!m) throw bad('cursor is not valid', 'bad_cursor');
+    return { at: Number(m[1]), id: m[2] };
+  }
+  const cursorOf = (at, id) => `${at}_${id}`;
+
+  function entryPage(c, t, cur, lim) {
+    const rows = cur
+      ? db.prepare(`SELECT s.* FROM submissions s WHERE s.campaign_id = ? AND ${feed.DISPLAYABLE_SQL} AND (s.created_at, s.id) > (?, ?) ORDER BY s.created_at, s.id LIMIT ?`).all(c.id, cur.at, cur.id, lim + 1)
+      : db.prepare(`SELECT s.* FROM submissions s WHERE s.campaign_id = ? AND ${feed.DISPLAYABLE_SQL} ORDER BY s.created_at, s.id LIMIT ?`).all(c.id, lim + 1);
+    const more = rows.length > lim;
+    const page = rows.slice(0, lim);
+    const last = page[page.length - 1];
+    const total = db.prepare(`SELECT COUNT(*) AS n FROM submissions s WHERE s.campaign_id = ? AND ${feed.DISPLAYABLE_SQL}`).get(c.id).n;
+    return { items: page.filter((r) => feed.isDisplayable(r, c, t)).map(feed.publicEntry), next: more && last ? cursorOf(last.created_at, last.id) : null, total };
+  }
+
+  /* Predictions whose source entry is displayable (and, for then-and-now, that have an outcome). */
+  function predictionPage(c, t, cur, lim, { withOutcome = false } = {}) {
+    const where = `p.campaign_id = ? AND p.source_type = 'submission' AND ${feed.DISPLAYABLE_SQL}${withOutcome ? ' AND o.actual_text IS NOT NULL' : ''}`;
+    const from = `FROM predictions p JOIN submissions s ON s.id = p.source_id LEFT JOIN outcomes o ON o.prediction_id = p.id`;
+    const cols = 'p.id AS p_id, p.original_text, p.created_at AS p_created_at, o.actual_text, o.commentary, o.verdict, s.*';
+    const rows = cur
+      ? db.prepare(`SELECT ${cols} ${from} WHERE ${where} AND (p.created_at, p.id) > (?, ?) ORDER BY p.created_at, p.id LIMIT ?`).all(c.id, cur.at, cur.id, lim + 1)
+      : db.prepare(`SELECT ${cols} ${from} WHERE ${where} ORDER BY p.created_at, p.id LIMIT ?`).all(c.id, lim + 1);
+    const more = rows.length > lim;
+    const page = rows.slice(0, lim);
+    const last = page[page.length - 1];
+    const total = db.prepare(`SELECT COUNT(*) AS n ${from} WHERE ${where}`).get(c.id).n;
+    const shown = page.filter((r) => feed.isDisplayable(r, c, t));
+    const tally = voteTallies(shown.map((r) => r.p_id));
+    const items = shown.map((r) => {
+      const e = feed.publicEntry(r);
+      return { id: r.p_id, question: e.question, prediction: r.original_text, by: e.by, predicted_at: r.p_created_at,
+        outcome: r.actual_text || null, commentary: r.commentary || '', verdict: r.verdict || null, votes: tally.get(r.p_id) || emptyTally() };
+    });
+    return { items, next: more && last ? cursorOf(last.p_created_at, last.p_id) : null, total };
+  }
+
+  /* Ranked in SQL across every eligible, voted prediction; only then limited. */
+  function leaderboardFor(c, t, limit) {
+    if (!M.isRevealed(c, t)) return [];
+    const rows = db.prepare(`SELECT p.id AS p_id, p.original_text, p.created_at AS p_created_at, s.*,
+        SUM(v.category = 'correct') AS v_correct, SUM(v.category = 'incorrect') AS v_incorrect, SUM(v.category = 'partial') AS v_partial,
+        SUM(v.category = 'technically') AS v_technically, SUM(v.category = 'too_early') AS v_too_early, COUNT(v.id) AS v_total
+      FROM predictions p JOIN submissions s ON s.id = p.source_id JOIN votes v ON v.prediction_id = p.id
+      WHERE p.campaign_id = ? AND p.source_type = 'submission' AND ${feed.DISPLAYABLE_SQL}
+      GROUP BY p.id
+      ORDER BY (SUM(v.category = 'correct') + 0.5 * (SUM(v.category = 'partial') + SUM(v.category = 'technically'))) DESC, COUNT(v.id) DESC, p.created_at, p.id
+      LIMIT ?`).all(c.id, limit);
+    return rows.filter((r) => feed.isDisplayable(r, c, t)).map((r, n) => {
+      const e = feed.publicEntry(r);
+      const votes = { correct: r.v_correct, incorrect: r.v_incorrect, partial: r.v_partial, technically: r.v_technically, too_early: r.v_too_early, total: r.v_total };
+      return { id: r.p_id, question: e.question, prediction: r.original_text, by: e.by, predicted_at: r.p_created_at, votes, rank: n + 1, score: score(votes) };
+    });
   }
 
   /* ---------------------------------------------------------------- predictions, outcomes, votes */
@@ -641,10 +709,6 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
   }
   // "Most right" first: correct counts fully, partially and technically correct count half.
   function score(v) { return v.correct + 0.5 * (v.partial + v.technically); }
-  function rankLeaderboard(items) {
-    return items.filter((i) => i.votes.total > 0).sort((a, b) => score(b.votes) - score(a.votes) || b.votes.total - a.votes.total || a.predicted_at - b.predicted_at)
-      .map((i, n) => ({ ...i, rank: n + 1, score: score(i.votes) }));
-  }
 
   function listPredictions(ws, campaignId, { canSeePrivate = false } = {}) {
     const c = campaignRow(ws, campaignId);
@@ -708,23 +772,18 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     return { ok: true, votes: voteTallies([p.id]).get(p.id) || emptyTally() };
   }
 
-  /* The vote page's list: every displayable prediction of a revealed campaign, with its tallies. */
-  function voteCandidates(c) {
+  /* The vote page's list: every displayable prediction of a revealed campaign, a page at a time. */
+  function voteCandidates(c, { after = null, limit = LIMITS.feedPage } = {}) {
     const t = now();
-    if (!M.isRevealed(c, t)) return [];
-    const rows = db.prepare(`SELECT p.id AS prediction_id, s.* FROM predictions p JOIN submissions s ON s.id = p.source_id
-      WHERE p.campaign_id = ? AND p.source_type = 'submission' AND ${feed.DISPLAYABLE_SQL} ORDER BY p.created_at LIMIT ?`).all(c.id, LIMITS.feedEntries);
-    const out = rows.filter((r) => feed.isDisplayable(r, c, t)).map((r) => {
-      const e = feed.publicEntry(r);
-      return { id: r.prediction_id, question: e.question, prediction: e.text, by: e.by };
-    });
-    const tally = voteTallies(out.map((x) => x.id));
-    return out.map((x) => ({ ...x, votes: tally.get(x.id) || emptyTally() }));
+    if (!M.isRevealed(c, t)) return { items: [], next: null, total: 0 };
+    const lim = Math.min(Math.max(Number(limit) || LIMITS.feedPage, 1), LIMITS.feedPageMax);
+    const pg = predictionPage(c, t, parseCursor(after), lim);
+    return { items: pg.items.map((x) => ({ id: x.id, question: x.question, prediction: x.prediction, by: x.by, votes: x.votes })), next: pg.next, total: pg.total };
   }
 
   function leaderboard(ws, campaignId) {
     const c = campaignRow(ws, campaignId);
-    return displayFeed(c, { kind: 'leaderboard' }).leaderboard;
+    return leaderboardFor(c, now(), LIMITS.leaderboardRows);
   }
 
   /* ---------------------------------------------------------------- capsules (signed-in owners) */
@@ -1066,7 +1125,10 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
   const WS_TABLES = ['audit_log', 'delivery_queue', 'reveal_events', 'votes', 'outcomes', 'predictions', 'artifact_links', 'physical_artifacts',
     'entry_revisions', 'capsule_entries', 'capsules', 'moderation_actions', 'submissions', 'participants', 'questions', 'campaigns'];
   function deleteWorkspace(ws) {
-    tx(() => { for (const tbl of WS_TABLES) db.prepare(`DELETE FROM ${tbl} WHERE workspace_id = ?`).run(String(ws)); });
+    tx(() => {
+      for (const tbl of WS_TABLES) db.prepare(`DELETE FROM ${tbl} WHERE workspace_id = ?`).run(String(ws));
+      db.prepare('DELETE FROM orphan_watch WHERE workspace_id = ?').run(String(ws));
+    });
   }
   function knownWorkspaces() {
     const set = new Set();
@@ -1075,11 +1137,37 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     }
     return [...set];
   }
-  /* Deletes only on a definite false from exists(); null (cannot tell) keeps the data. */
-  function sweep(exists) {
+  /*
+   * Workspaces deleted while the plugin was off. Deletes only after a workspace has been reported
+   * missing (a definite false; null means "cannot tell" and keeps the data) for the whole grace
+   * period, and NEVER when every workspace TimeTinker knows is missing at once: that is what a
+   * plugin-data restore onto the wrong server, or onto a core database restored from an older
+   * backup, looks like (finding A2). The workspace.deleted hook still deletes at once.
+   */
+  const ORPHAN_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+  function sweep(exists, { graceMs = ORPHAN_GRACE_MS } = {}) {
+    const t = now();
+    const known = knownWorkspaces();
+    const verdicts = known.map((ws) => [ws, exists(ws)]);
+    const missing = verdicts.filter(([, v]) => v === false).map(([ws]) => ws);
+    for (const [ws, v] of verdicts) if (v === true) db.prepare('DELETE FROM orphan_watch WHERE workspace_id = ?').run(ws);
+    if (known.length && missing.length === known.length) {
+      log(`sweep: all ${known.length} workspace(s) with TimeTinker data are missing from the core database; deleting nothing (restored onto a different server?)`);
+      return 0;
+    }
     let n = 0;
-    for (const ws of knownWorkspaces()) {
-      if (exists(ws) === false) { deleteWorkspace(ws); n++; }
+    for (const ws of missing) {
+      const row = db.prepare('SELECT first_missing_at FROM orphan_watch WHERE workspace_id = ?').get(ws);
+      if (!row) {
+        db.prepare('INSERT INTO orphan_watch (workspace_id, first_missing_at, last_checked_at) VALUES (?, ?, ?)').run(ws, t, t);
+        continue;
+      }
+      db.prepare('UPDATE orphan_watch SET last_checked_at = ? WHERE workspace_id = ?').run(t, ws);
+      if (t - row.first_missing_at >= graceMs) {
+        deleteWorkspace(ws);
+        db.prepare('DELETE FROM orphan_watch WHERE workspace_id = ?').run(ws);
+        n++;
+      }
     }
     return n;
   }
