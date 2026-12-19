@@ -614,7 +614,8 @@
       if (window.STCapabilities) {
         msg.capabilities = STCapabilities.detect();
         if (typeof STCapabilities.missingVideoCodecs === 'function') {
-          msg.missing_video_codecs = STCapabilities.missingVideoCodecs();
+          var mvc = STCapabilities.missingVideoCodecs();
+          if (mvc && mvc.length) msg.missing_video_codecs = mvc;
         }
       }
     } catch (e) {}
