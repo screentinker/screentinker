@@ -363,7 +363,7 @@
             }).catch(fail);
           } }, S.history))));
       });
-      box.appendChild(h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, all), ['', 'Visibility', 'Status', 'Received', ''].map(function (x) { return h('th', {}, x); }))), tbody));
+      box.appendChild(h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, all), ['', S.colVisibility, S.colStatus, S.colReceived, ''].map(function (x) { return h('th', {}, x); }))), tbody));
     });
   }
 
@@ -410,7 +410,7 @@
           } }, S.recordOutcome))),
           h('td', {}, Object.keys(S.verdicts).map(function (v) { return p.votes[v] ? h('div', { class: 'muted' }, S.verdicts[v] + ': ' + p.votes[v]) : null; }))));
       });
-      box.appendChild(h('table', {}, h('thead', {}, h('tr', {}, [S.prediction, 'Status', S.outcome, S.votes].map(function (x) { return h('th', {}, x); }))), tbody));
+      box.appendChild(h('table', {}, h('thead', {}, h('tr', {}, [S.prediction, S.colStatus, S.outcome, S.votes].map(function (x) { return h('th', {}, x); }))), tbody));
       box.appendChild(h('h3', {}, S.leaderboard));
       box.appendChild(h('p', { class: 'help' }, S.showOfHands));
       if (!lb.length) box.appendChild(h('p', { class: 'muted' }, S.none));
@@ -600,6 +600,19 @@
   function viewSettings() {
     clear(app);
     app.appendChild(h('div', { class: 'card' }, h('h2', {}, S.tabs.settings), h('p', { class: 'help' }, S.settingsHelp), h('p', { class: 'help' }, S.fenceNote), h('p', { class: 'help' }, S.notCrypto)));
+    if (!canAdmin()) return;
+    return api('GET', '/maintenance').then(function (m) {
+      var s = m.snapshots || {};
+      var mb = function (b) { return b == null ? '-' : (b / 1048576).toFixed(1) + ' MiB'; };
+      app.appendChild(h('div', { class: 'card' }, h('h2', {}, S.maintenance),
+        h('p', { class: 'help' }, S.snapshotHelp),
+        h('table', {}, h('tbody', {},
+          h('tr', {}, h('th', {}, S.snapLast), h('td', {}, s.last_ok_at ? fmt(s.last_ok_at) : S.none)),
+          h('tr', {}, h('th', {}, S.snapSize), h('td', {}, mb(s.last_bytes) + (s.last_ms != null ? ' · ' + s.last_ms + ' ms' : ''))),
+          h('tr', {}, h('th', {}, S.snapKept), h('td', {}, String(s.kept || 0) + ' / ' + String(s.keep || 7))),
+          h('tr', {}, h('th', {}, S.snapState), h('td', {}, s.running ? S.snapRunning : s.last_error ? h('span', { class: 'warn' }, S.snapFailed + ' (' + s.last_error + ', ' + s.consecutive_failures + 'x) · ' + S.snapNext + ' ' + fmt(s.next_attempt_at)) : S.snapOk)),
+          h('tr', {}, h('th', {}, S.schema), h('td', {}, String(m.schema_version)))))));
+    });
   }
 
   /* ------------------------------------------------------------ boot */

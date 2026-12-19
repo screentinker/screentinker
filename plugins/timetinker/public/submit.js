@@ -38,6 +38,10 @@
     app.appendChild(h('div', {}, header()));
     if (!camp.accepting) {
       app.appendChild(h('div', { class: 'card' }, h('p', {}, camp.blocker === 'not_open' ? T.notOpen : T.closed)));
+      if (camp.voting_enabled && (camp.phase === 'revealed' || camp.phase === 'archived')) {
+        // Same code, the voting page: built from a fixed path, never from data.
+        app.appendChild(h('p', {}, h('a', { href: 'vote.html#c=' + encodeURIComponent(C.code()) }, T.voteNow)));
+      }
       app.appendChild(lookupBox());
       return;
     }

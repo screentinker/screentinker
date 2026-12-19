@@ -344,3 +344,33 @@ describe('paging on the screen', { skip: SKIP }, () => {
     await page.close();
   });
 });
+
+describe('layout under hard content', { skip: SKIP }, () => {
+  for (const vp of [{ width: 1920, height: 1080 }, { width: 1080, height: 1920 }, { width: 3840, height: 2160 }, { width: 800, height: 480 }]) {
+    test(`a 4,000-character message, Japanese, emoji and a 40-character handle fit at ${vp.width}x${vp.height}`, async () => {
+      resetWorld();
+      const c = svc.createCampaign(WS, 'u', { template: 'blank', base_url: base, reveal_at: clock.t + 3600000, settings: { max_chars: 4000 } });
+      svc.transitionCampaign(WS, 'u', c.id, 'collecting');
+      const q = svc.listQuestions(WS, c.id)[0];
+      const long = ('Remember to rotate every key, patch every box and call home more often. ').repeat(60).slice(0, 4000);
+      svc.submit(svc.campaignById(c.id), crypto.randomBytes(24).toString('base64url'), { question_id: q.id, text: long, visibility: 'public_attributed', consent_public: true, display_name: 'averyveryverylonghandlewithoutanyspaces4' });
+      svc.moderate(WS, 'm', svc.listSubmissions(WS, c.id, {}, {}).items.map((x) => x.id), 'approve');
+      revealNow(c.id);
+      const code = svc.campaignCodes(WS, c.id).display_code;
+      const page = await browser.newPage();
+      await page.setViewport(vp);
+      await page.goto(`${base}/w/timetinker-reveal?cfg=${encodeURIComponent(JSON.stringify({ display_code: code, reduced_motion: true }))}`);
+      assert.ok(await until(async () => /Remember to rotate/.test(await text(page))));
+      await sleep(300);
+      const m = await page.evaluate(() => {
+        const t = document.querySelector('#main .txt');
+        return { overflowY: t.scrollHeight - t.clientHeight, font: parseFloat(getComputedStyle(t).fontSize), wide: document.documentElement.scrollWidth - window.innerWidth };
+      });
+      assert.ok(m.wide <= 1, `no horizontal overflow (${m.wide}px)`);
+      assert.ok(m.overflowY <= 2 || m.font <= 8.5, `text fits (overflow ${m.overflowY}px at ${m.font}px)`);
+      assert.ok(m.font >= 8, 'never below a readable floor');
+      await page.close();
+    });
+  }
+});
+

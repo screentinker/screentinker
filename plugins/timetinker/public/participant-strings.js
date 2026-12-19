@@ -44,6 +44,7 @@ window.TTP = {
   days: 'd', hours: 'h', minutes: 'm', seconds: 's',
   demo: 'Demo',
   vote: 'Vote on the predictions',
+  voteNow: 'The capsule is open. Vote on the predictions',
   votesClosed: 'Voting is not open for this campaign.',
   notRevealed: 'The predictions are still sealed. Come back after the reveal.',
   noPredictions: 'No predictions to vote on yet.',
