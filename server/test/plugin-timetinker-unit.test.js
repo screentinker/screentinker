@@ -22,6 +22,7 @@ const archive = require(path.join(LIB, 'archive'));
 const render = require(path.join(LIB, 'render'));
 const feed = require(path.join(LIB, 'feed'));
 const M = require(path.join(LIB, 'model'));
+const acorn = require('acorn');
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -337,12 +338,19 @@ describe('isolation, codes, widgets', () => {
         const html = render.renderWidget(wd.type, { display_code: code }, ctx(WS), w.svc);
         assert.match(html, /<!DOCTYPE html>/);
         assert.ok(!html.includes('SECRET-PREDICTION-TEXT'), `${wd.type} (${phase}) must not bake entries`);
-        assert.ok(!/\b(const|let)\s|=>|`/.test(html.split('<script>')[2] || ''), `${wd.type}: inline script is ES5`);
+        for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => acorn.parse(m[1], { ecmaVersion: 5 }), `${wd.type}: inline script is ES5 (old Tizen and webOS)`);
       }
     }
     const other = render.renderWidget('timetinker-reveal', { display_code: code }, ctx(WS2), w.svc);
     assert.match(other, /paste a display code/);
     assert.ok(!other.includes(c.name));
+  });
+
+  test('the phone pages and the shared time helper are ES5 (kiosks and old tablets)', () => {
+    for (const f of ['participant-common.js', 'participant-strings.js', 'submit.js', 'vote.js', 'tz.js']) {
+      const src = fs.readFileSync(path.join(LIB, '..', 'public', f), 'utf8');
+      assert.doesNotThrow(() => acorn.parse(src, { ecmaVersion: 5 }), f);
+    }
   });
 
   test('participation widget draws a QR code for the submission address', () => {
