@@ -289,6 +289,16 @@ const MIGRATIONS = [
     last_checked_at INTEGER NOT NULL
   );
   `,
+  // 4: what people wrote is never edited in place. A submission's text and an original prediction
+  // can be inserted and deleted (moderation hides, retention deletes) but not rewritten, even by a bug.
+  `
+  CREATE TRIGGER IF NOT EXISTS tt_submission_text_immutable BEFORE UPDATE OF text, question_text, created_at ON submissions
+    WHEN NEW.text IS NOT OLD.text OR NEW.question_text IS NOT OLD.question_text OR NEW.created_at IS NOT OLD.created_at
+    BEGIN SELECT RAISE(ABORT, 'timetinker: submissions are immutable'); END;
+  CREATE TRIGGER IF NOT EXISTS tt_prediction_original_immutable BEFORE UPDATE OF original_text, created_at, source_id ON predictions
+    WHEN NEW.original_text IS NOT OLD.original_text OR NEW.created_at IS NOT OLD.created_at OR NEW.source_id IS NOT OLD.source_id
+    BEGIN SELECT RAISE(ABORT, 'timetinker: original predictions are immutable'); END;
+  `,
 ];
 
 const SCHEMA_VERSION = MIGRATIONS.length;

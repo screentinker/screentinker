@@ -114,19 +114,7 @@ const TEMPLATES = Object.freeze({
   },
 });
 
-/* Wall-clock time in a zone -> UTC ms (Intl only, no dependency). */
-function zonedUtc(y, mo, d, hh, tz) {
-  const want = Date.UTC(y, mo, d, hh, 0);
-  let guess = want;
-  for (let i = 0; i < 3; i++) {
-    const p = {};
-    for (const x of new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess))) p[x.type] = x.value;
-    const diff = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - want;
-    if (!diff) break;
-    guess -= diff;
-  }
-  return guess;
-}
+const TZ = require('../public/tz');
 
 /* A suggested reveal time in UTC ms, at the template's local wall time (null when it suggests none). */
 function suggestedReveal(tpl, now = Date.now()) {
@@ -135,7 +123,7 @@ function suggestedReveal(tpl, now = Date.now()) {
   const tz = tpl.timezone || 'UTC';
   const d = new Date(now);
   const year = s.revealYear || (d.getUTCFullYear() + (s.revealYearOffset || 1));
-  const at = (y) => zonedUtc(y, s.revealMonth == null ? d.getUTCMonth() : s.revealMonth, s.revealDay == null ? d.getUTCDate() : s.revealDay, s.revealHour == null ? 12 : s.revealHour, tz);
+  const at = (y) => TZ.zonedUtc(y, (s.revealMonth == null ? d.getUTCMonth() : s.revealMonth) + 1, s.revealDay == null ? d.getUTCDate() : s.revealDay, s.revealHour == null ? 12 : s.revealHour, 0, tz);
   const t = at(year);
   return t > now ? t : at(year + 1);
 }

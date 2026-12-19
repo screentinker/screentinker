@@ -76,31 +76,9 @@
     } }, S.copy);
   }
 
-  /* Times: stored as UTC ms; edited as wall-clock time in the campaign's zone. */
-  function zoneParts(ms, tz) {
-    var f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    var o = {}; f.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
-    return o;
-  }
-  function toLocalInput(ms, tz) {
-    if (ms == null) return '';
-    var p = zoneParts(ms, tz || 'UTC');
-    return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
-  }
-  function fromLocalInput(v, tz) {
-    if (!v) return null;
-    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v);
-    if (!m) return null;
-    var guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-    for (var i = 0; i < 3; i++) {
-      var p = zoneParts(guess, tz || 'UTC');
-      var asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
-      var diff = asUtc - Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-      if (!diff) break;
-      guess -= diff;
-    }
-    return new Date(guess).toISOString();
-  }
+  /* Times: stored as UTC ms; edited as wall-clock time in the campaign's zone (public/tz.js). */
+  var toLocalInput = window.TTTZ.toLocalInput;
+  var fromLocalInput = window.TTTZ.fromLocalInput;
   function fmt(ms, tz) {
     if (ms == null) return '-';
     try { return new Date(ms).toLocaleString(ctx && ctx.locale ? ctx.locale : undefined, { timeZone: tz || undefined, dateStyle: 'medium', timeStyle: 'short' }) + (tz ? ' (' + tz + ')' : ''); }

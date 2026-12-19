@@ -130,6 +130,7 @@ function cleanTimezone(v) {
  * ("2028-05-01T10:00") is refused on purpose: the dashboard converts from the campaign's zone, and
  * the server never guesses which zone a string meant.
  */
+const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 function cleanTime(v, label, { required = false } = {}) {
   if (v === undefined || v === null || v === '') {
     if (required) throw bad(`${label} is required`);
@@ -137,8 +138,15 @@ function cleanTime(v, label, { required = false } = {}) {
   }
   let ms;
   if (typeof v === 'number') ms = v;
-  else if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(v)) ms = Date.parse(v);
-  else throw bad(`${label} must be an ISO time with a zone offset (for example 2028-05-01T17:00:00Z)`);
+  else if (typeof v === 'string' && ISO_RE.test(v)) {
+    // Reject impossible calendar values instead of letting them roll over (2027-02-29, 24:00, +15:00).
+    const m = ISO_RE.exec(v);
+    const [y, mo, d, hh, mi, ss] = [m[1], m[2], m[3], m[4], m[5], m[6] || '0'].map(Number);
+    const dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    if (mo < 1 || mo > 12 || d < 1 || d > dim || hh > 23 || mi > 59 || ss > 59) throw bad(`${label} is not a real date and time`);
+    if (m[8] && m[8] !== 'Z') { const [oh, om] = m[8].slice(1).split(':').map(Number); if (oh > 14 || om > 59) throw bad(`${label} has an impossible zone offset`); }
+    ms = Date.parse(v);
+  } else throw bad(`${label} must be an ISO time with a zone offset (for example 2028-05-01T17:00:00Z)`);
   if (!Number.isFinite(ms) || !Number.isInteger(ms)) throw bad(`${label} is not a valid time`);
   if (ms < Date.UTC(2000, 0, 1) || ms > Date.UTC(2200, 0, 1)) throw bad(`${label} is out of range`);
   return ms;
