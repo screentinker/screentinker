@@ -689,7 +689,6 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
         SUM(v.category = 'correct') AS v_correct, SUM(v.category = 'incorrect') AS v_incorrect, SUM(v.category = 'partial') AS v_partial,
         SUM(v.category = 'technically') AS v_technically, SUM(v.category = 'too_early') AS v_too_early, COUNT(v.id) AS v_total
       FROM predictions p JOIN submissions s ON s.id = p.source_id JOIN votes v ON v.prediction_id = p.id
-      // security-ok(sql-dynamic): feed.DISPLAYABLE_SQL is a constant fragment; the where/from/cols strings are fixed text; values are bound parameters
       WHERE p.campaign_id = ? AND p.source_type = 'submission' AND ${feed.DISPLAYABLE_SQL}
       GROUP BY p.id
       ORDER BY (SUM(v.category = 'correct') + 0.5 * (SUM(v.category = 'partial') + SUM(v.category = 'technically'))) DESC, COUNT(v.id) DESC, p.created_at, p.id
