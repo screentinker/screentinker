@@ -2164,6 +2164,7 @@ app.get('/api/content/:id/file', (req, res) => {
     const copyPath = copy && path.resolve(config.contentDir, path.basename(copy));
     if (copyPath && copyPath.startsWith(path.resolve(config.contentDir)) && fs.existsSync(copyPath)) {
       res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       hardenUploadResponse(res, copy);
       return res.sendFile(copyPath);
@@ -2172,6 +2173,7 @@ app.get('/api/content/:id/file', (req, res) => {
   // Storage backends (lib/storage): no local file, but stored copies — stream from whichever answers.
   if (!fs.existsSync(safePath) && require('./lib/storage/serve').storedElsewhere(content)) {
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     return require('./lib/storage/serve').serveFromStorage(req, res, content, 'asset', { harden: hardenUploadResponse });
   }
@@ -2184,6 +2186,7 @@ app.get('/api/content/:id/file', (req, res) => {
     return contentCache.ensure(db, config, content).then((r) => {
       if (!(r.ok && fs.existsSync(safePath))) return replicaProxy.proxyToPrimary(req, res, config);
       res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       hardenUploadResponse(res, content.filepath);
       res.setHeader('x-st-replica-cache', 'stored');
@@ -2196,6 +2199,7 @@ app.get('/api/content/:id/file', (req, res) => {
   // cross-origin — matches the /uploads/content static route; this content is already
   // served here without auth (playlist/widget-gated above).
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   hardenUploadResponse(res, content.filepath);
   res.sendFile(safePath);
@@ -2214,6 +2218,7 @@ app.get('/api/content/:id/sssp3-fit/:renditionId', (req, res) => {
   const file = require('./lib/sssp3-fit-rendition').resolveReady(content.id, req.params.renditionId);
   if (!file) return res.status(404).json({ error: 'Rendition not ready' });
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   // This is a player-gated derivative. Do not let a shared cache continue
   // serving it after assignment or authorization has changed.
@@ -2310,6 +2315,7 @@ app.get('/api/content/:id/bundle', async (req, res) => {
     if (req.query.rev) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     else res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -2349,6 +2355,7 @@ async function proxyRemoteThumbnail(url, res) {
     res.set('Content-Type', ct);
     res.set('Cache-Control', 'public, max-age=86400');
     res.set('Access-Control-Allow-Origin', '*');
+    res.set('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
     res.set('Cross-Origin-Resource-Policy', 'cross-origin'); // load in sandboxed widget iframes
     return res.send(buf);
   } catch (e) {
@@ -2375,6 +2382,7 @@ app.get('/api/content/:id/thumbnail', (req, res) => {
   if (!safePath.startsWith(path.resolve(config.contentDir))) return res.status(403).json({ error: 'Invalid path' });
   // See /file — cross-origin so sandboxed widget iframes can load it.
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   if (!fs.existsSync(safePath) && require('./lib/storage/serve').storedElsewhere(content)) {
     return require('./lib/storage/serve').serveFromStorage(req, res, content, 'thumb', { harden: hardenUploadResponse });
@@ -2403,6 +2411,7 @@ app.get('/api/content/:id/variant/:kind', (req, res) => {
   const safePath = path.resolve(config.contentDir, path.basename(v.filepath));
   if (!safePath.startsWith(path.resolve(config.contentDir)) || !fs.existsSync(safePath)) return res.status(404).json({ error: 'No TV copy yet' });
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   hardenUploadResponse(res, v.filepath);
   res.sendFile(safePath);
@@ -2426,6 +2435,7 @@ app.get('/api/content/:id/image-as-video', (req, res) => {
   hardenUploadResponse(res, file);
   res.setHeader('Content-Type', 'video/mp4');
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('Cache-Control', 'private, no-store');
   res.sendFile(file);
@@ -2451,6 +2461,7 @@ app.get('/api/content/:id/poster', (req, res) => {
   hardenUploadResponse(res, file);
   res.setHeader('Content-Type', 'image/jpeg');
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('Cache-Control', 'private, no-store');
   res.sendFile(file);
@@ -3274,6 +3285,7 @@ app.use('/fonts', (req, res, next) => {
 
 app.use('/uploads/content', (req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('Cache-Control', 'public, max-age=2592000, immutable'); // 30 days
   hardenUploadResponse(res, req.path);
@@ -3317,6 +3329,7 @@ app.use('/uploads/content', (req, res, next) => {
     const hit = require('./lib/storage/serve').rowForUploadName(require('./db/database').db, path.basename(req.path));
     if (hit) {
       res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       return require('./lib/storage/serve').serveFromStorage(req, res, hit.row, hit.kind, { harden: hardenUploadResponse, cacheControl: 'public, max-age=2592000, immutable' });
     }
@@ -3334,6 +3347,7 @@ app.use('/uploads/content', (req, res, next) => {
         const local = path.resolve(config.contentDir, path.basename(req.path));
         if (r.ok && fs.existsSync(local)) {
           res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
           res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
           res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
           hardenUploadResponse(res, local);
