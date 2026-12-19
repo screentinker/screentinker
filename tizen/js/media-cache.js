@@ -196,21 +196,21 @@
     var self = this;
     function finishWrite(written) {
       // If prune/drop removed this entry while the write was in flight, clean up the orphan file.
+      // Fire-and-forget is safe here because `busy` serialises sweeps.
       if (self.index[contentId] !== e) {
         try { self.backend.remove(contentId); } catch (errRm) {}
         return false;
       }
-      if (!(written > 0)) {
+      if (written === -1 && offset > 0) {
         // Refused resume (missing or shorter partial on disk): drop the stale entry so the next
         // sweep restarts from 0 instead of asking for the same unreachable offset forever.
-        if (offset > 0) {
-          var dropped = self.drop(contentId);
-          if (dropped && typeof dropped.then === 'function') {
-            return dropped.then(function () { return false; });
-          }
+        var dropped = self.drop(contentId);
+        if (dropped && typeof dropped.then === 'function') {
+          return dropped.then(function () { return false; });
         }
         return false;
       }
+      if (!(written > 0)) return false;
       e.bytes = offset + written;
       e.total = total || e.total;
 
@@ -222,6 +222,7 @@
         if (promoted && typeof promoted.then === 'function') {
           return promoted.then(function (res) {
             if (self.index[contentId] !== e) {
+              // Fire-and-forget is safe here because `busy` serialises sweeps.
               try { self.backend.remove(contentId); } catch (errRm2) {}
               return false;
             }
@@ -546,12 +547,12 @@
               try {
                 file = dir.resolve(contentId);
               } catch (e) {
-                if (offset > 0) { resolve(0); return; }
+                if (offset > 0) { resolve(-1); return; }
                 file = dir.createFile(contentId);
               }
               if (offset > 0 && Number(file.fileSize) < offset) {
-                // Partial is shorter than expected; refuse so commit() drops the entry and restarts from 0.
-                resolve(0);
+                // Partial is shorter than expected; signal -1 so commit() drops the entry and restarts from 0.
+                resolve(-1);
                 return;
               }
               var mode = offset > 0 ? 'rw' : 'w';

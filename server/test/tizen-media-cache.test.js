@@ -462,7 +462,7 @@ test('ADAPTER: a Tizen 4.0 panel caches, resumes and hands back a URI via resolv
     assert.deepEqual(fake.__files.get(MEDIA_DIR + 'c1'), [1, 2, 3, 4, 5]);
 
     // Shorter or missing file at offset > 0: appendPart refuses, and commit() drops the stale entry so the next sweep restarts from 0.
-    assert.equal(await b.appendPart('c1', [9, 9], 99), 0, 'offset past EOF must refuse append');
+    assert.equal(await b.appendPart('c1', [9, 9], 99), -1, 'offset past EOF must signal -1 to refuse append');
     mc.index.c1 = { rev: 1, bytes: 99, total: 120, validator: '"v1"', complete: false, path: null, uri: null };
     const committed = await mc.commit('c1', mc.index.c1, [9, 9], 99, 120);
     assert.equal(committed, false);
@@ -587,4 +587,28 @@ test('a small asset from a validator-less server still caches — it never needs
   const mc = new MediaCache(b);
   await mc.sync([{ content_id: 'c1', content_rev: 5 }], urlFor);
   assert.equal(mc.localUrl('c1', 5), 'file:///wgt-private/c1');
+});
+
+test('a failed write (0) at offset > 0 keeps the partial entry; only -1 drops and restarts', async () => {
+  let removed = 0;
+  const b = fakeBackend(asset(CHUNK * 3, 1));
+  const origRemove = b.remove.bind(b);
+  b.remove = (id) => { removed++; return origRemove(id); };
+  b.appendPart = () => 0;
+
+  const mc = new MediaCache(b);
+  const e = { rev: 5, bytes: CHUNK, total: CHUNK * 3, validator: '"v1"', complete: false, path: null, uri: null };
+  mc.index.c1 = e;
+
+  const ok0 = await mc.commit('c1', e, new Array(CHUNK).fill(2), CHUNK, CHUNK * 3);
+  assert.equal(ok0, false);
+  assert.equal(mc.index.c1, e, 'failed write (0) must keep the partial entry instead of restarting from 0');
+  assert.equal(mc.index.c1.bytes, CHUNK);
+  assert.equal(removed, 0);
+
+  b.appendPart = () => -1;
+  const okNeg = await mc.commit('c1', e, new Array(CHUNK).fill(2), CHUNK, CHUNK * 3);
+  assert.equal(okNeg, false);
+  assert.equal(mc.index.c1, undefined, 'refused resume (-1) drops the stale entry so the next sweep restarts from 0');
+  assert.equal(removed, 1);
 });
