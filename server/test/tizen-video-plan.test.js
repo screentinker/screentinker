@@ -288,11 +288,18 @@ test('WallController.onSync: Tizen 4.0 does not nudge playbackRate and throttles
   assert.equal(fakeV.playbackRate, 1.0);
   assert.equal(fakeV.currentTime, 5.0);
 
-  // Large drift (> 1.0s): hard seek once, then cooldown blocks immediate re-seek
-  wc.onSync({ wall_id: 'w1', current_index: 0, position_sec: 7.0, sent_at: Date.now() });
-  assert.ok(fakeV.currentTime >= 7.0);
+  // Wall drift > 0.4s (e.g. 0.6s): hard seek once, then cooldown blocks immediate re-seek
+  wc.onSync({ wall_id: 'w1', current_index: 0, position_sec: 5.6, sent_at: Date.now() });
+  assert.ok(fakeV.currentTime >= 5.6, 'wall seeks at > 0.4s drift on Tizen 4.0');
   assert.equal(fakeV.playbackRate, 1.0);
   fakeV.currentTime = 5.0;
   wc.onSync({ wall_id: 'w1', current_index: 0, position_sec: 7.0, sent_at: Date.now() });
   assert.equal(fakeV.currentTime, 5.0, 'seek cooldown prevents immediate re-seek');
+
+  // Group mode keeps the wider 1.0s threshold
+  const gwc = new sb.WallController(stage, player, () => null, () => 'd1', () => true);
+  gwc.config = { mode: 'group', group_id: 'g1', is_leader: false };
+  fakeV.currentTime = 5.0;
+  gwc.onSync({ group_id: 'g1', current_index: 0, position_sec: 5.6, sent_at: Date.now() });
+  assert.equal(fakeV.currentTime, 5.0, 'group tolerates 0.6s drift on Tizen 4.0');
 });

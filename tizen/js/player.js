@@ -3099,7 +3099,10 @@ WallController.prototype.onSync = function (data) {
     var nowMs = Date.now();
     try {
       if (this.player._isLegacyTizen()) {
-        if (ad > 1.0 && nowMs - (this.lastSeekAt || 0) > 5000 && isFinite(v.duration) && target < v.duration) {
+        // Walls share one picture across bezels, so tighten the seek threshold to 0.4s there
+        // while keeping 1.0s for groups; the 5s cooldown prevents decoder thrashing.
+        var seekThresh = isG ? 1.0 : 0.4;
+        if (ad > seekThresh && nowMs - (this.lastSeekAt || 0) > 5000 && isFinite(v.duration) && target < v.duration) {
           v.currentTime = target;
           this.lastSeekAt = nowMs;
         }
