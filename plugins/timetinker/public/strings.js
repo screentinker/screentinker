@@ -150,6 +150,7 @@ window.TT_STRINGS = Object.freeze({
   snapshotHelp: 'TimeTinker keeps a daily copy of its database on this server (the last 7). For disaster recovery also run tools/backup.js and keep the copy elsewhere; see the operator guide.',
   snapLast: 'Last local snapshot', snapSize: 'Size and time', snapKept: 'Snapshots kept', snapState: 'State', snapRunning: 'Running now',
   snapFailed: 'Last attempt failed', snapNext: 'next try', snapOk: 'Healthy', schema: 'Database schema version',
+  prev: 'Previous', next: 'Next',
   colVisibility: 'Visibility', colStatus: 'Status', colReceived: 'Received',
   settingsHelp: 'Instance settings (which networks phones and screens may use) are in Admin > Plugins > TimeTinker. Per-campaign settings are on each campaign.',
 });

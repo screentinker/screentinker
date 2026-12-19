@@ -710,13 +710,15 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
   // "Most right" first: correct counts fully, partially and technically correct count half.
   function score(v) { return v.correct + 0.5 * (v.partial + v.technically); }
 
-  function listPredictions(ws, campaignId, { canSeePrivate = false } = {}) {
+  function listPredictions(ws, campaignId, { canSeePrivate = false, limit = 100, offset = 0 } = {}) {
     const c = campaignRow(ws, campaignId);
     const t = now();
+    const lim = Math.min(Math.max(Number(limit) || 100, 1), LIMITS.listMax);
+    const off = Math.max(Number(offset) || 0, 0);
     const rows = db.prepare(`SELECT p.*, s.visibility, s.moderation, s.consent_public, s.question_text, s.campaign_id AS s_campaign, s.display_name,
       o.actual_text, o.commentary, o.verdict, o.recorded_at
       FROM predictions p JOIN submissions s ON s.id = p.source_id AND p.source_type = 'submission'
-      LEFT JOIN outcomes o ON o.prediction_id = p.id WHERE p.campaign_id = ? ORDER BY p.created_at LIMIT ?`).all(c.id, LIMITS.listMax * 5);
+      LEFT JOIN outcomes o ON o.prediction_id = p.id WHERE p.campaign_id = ? ORDER BY p.created_at, p.id LIMIT ? OFFSET ?`).all(c.id, lim, off);
     const tally = voteTallies(rows.map((r) => r.id));
     return rows.map((r) => {
       const sealed = r.visibility === 'private' && !(canSeePrivate && M.isRevealed(c, t));
@@ -728,6 +730,10 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
         votes: tally.get(r.id) || emptyTally(),
       };
     });
+  }
+  function countPredictions(ws, campaignId) {
+    const c = campaignRow(ws, campaignId);
+    return db.prepare("SELECT COUNT(*) AS n FROM predictions WHERE campaign_id = ? AND source_type = 'submission'").get(c.id).n;
   }
 
   /* The original prediction is never edited; an outcome is recorded next to it, after the reveal. */
@@ -1179,7 +1185,7 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     listQuestions, addQuestion, updateQuestion, deleteQuestion,
     participantCampaign, submit, receiptLookup, receiptFor,
     listSubmissions, moderate, moderationHistory, displayFeed,
-    listPredictions, recordOutcome, vote, leaderboard, voteCandidates,
+    listPredictions, countPredictions, recordOutcome, vote, leaderboard, voteCandidates,
     listCapsules, getCapsule, createCapsule, updateCapsule, deleteCapsule, addEntry, updateEntry, deleteEntry, transitionCapsule,
     sealCapsulePredictions, afterCapsuleReveal, inbox, ackInbox,
     createArtifactBatch, listArtifacts, getArtifact, claimArtifact, linkArtifact,

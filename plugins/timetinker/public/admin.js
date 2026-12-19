@@ -70,6 +70,15 @@
   var canAdmin = function () { return ctx && ctx.role === 'admin'; };
   function pill(kind, text) { return h('span', { class: 'pill ' + kind }, text); }
   function empty(icon, text, action) { return h('div', { class: 'empty' }, h('div', { class: 'big', 'aria-hidden': 'true' }, icon), h('p', {}, text), action || null); }
+  /* Prev / next for a list the server pages with limit + offset. */
+  function pager(total, offset, limit, go2) {
+    if (total <= limit) return null;
+    var from = offset + 1; var to = Math.min(offset + limit, total);
+    return h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'small', disabled: offset <= 0, onclick: function () { go2(Math.max(0, offset - limit)); } }, S.prev),
+      h('span', { class: 'muted' }, from + '-' + to + ' / ' + total),
+      h('button', { type: 'button', class: 'small', disabled: to >= total, onclick: function () { go2(offset + limit); } }, S.next));
+  }
   function copyBtn(text) {
     return h('button', { type: 'button', class: 'small', onclick: function () {
       (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('clipboard unavailable'))).then(function () { toast(S.copied); }).catch(fail);
@@ -324,11 +333,12 @@
 
   function moderationTable(campaignId, box) {
     var filt = state.modFilter || { moderation: 'pending', q: '', vis: 'public' };
-    var params = '?visibility=' + encodeURIComponent(filt.vis || '') + '&limit=100' + (filt.moderation ? '&moderation=' + encodeURIComponent(filt.moderation) : '') + (filt.q ? '&q=' + encodeURIComponent(filt.q) : '');
+    var LIM = 100; var off = filt.offset || 0;
+    var params = '?visibility=' + encodeURIComponent(filt.vis || '') + '&limit=' + LIM + '&offset=' + off + (filt.moderation ? '&moderation=' + encodeURIComponent(filt.moderation) : '') + (filt.q ? '&q=' + encodeURIComponent(filt.q) : '');
     return api('GET', '/campaigns/' + encodeURIComponent(campaignId) + '/submissions' + params).then(function (r) {
-      var modSel = h('select', { 'aria-label': 'moderation filter', onchange: function () { filt.moderation = modSel.value; state.modFilter = filt; go(); } },
+      var modSel = h('select', { 'aria-label': 'moderation filter', onchange: function () { filt.moderation = modSel.value; filt.offset = 0; state.modFilter = filt; go(); } },
         h('option', { value: '' }, S.filterAll), ['pending', 'approved', 'rejected', 'hidden'].map(function (m) { return h('option', { value: m, selected: filt.moderation === m }, S.moderation[m]); }));
-      var visSel = h('select', { 'aria-label': 'visibility filter', onchange: function () { filt.vis = visSel.value; state.modFilter = filt; go(); } },
+      var visSel = h('select', { 'aria-label': 'visibility filter', onchange: function () { filt.vis = visSel.value; filt.offset = 0; state.modFilter = filt; go(); } },
         h('option', { value: 'public', selected: filt.vis === 'public' }, S.publicEntries), h('option', { value: 'private', selected: filt.vis === 'private' }, S.privateEntries),
         h('option', { value: '', selected: !filt.vis }, S.filterAll));
       var q = h('input', { type: 'search', placeholder: S.search, value: filt.q || '' });
@@ -364,6 +374,7 @@
           } }, S.history))));
       });
       box.appendChild(h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, all), ['', S.colVisibility, S.colStatus, S.colReceived, ''].map(function (x) { return h('th', {}, x); }))), tbody));
+      box.appendChild(pager(r.total, off, LIM, function (o) { filt.offset = o; state.modFilter = filt; go(); }));
     });
   }
 
@@ -393,8 +404,9 @@
   }
 
   function predictionsTable(campaignId, box) {
-    return Promise.all([api('GET', '/campaigns/' + encodeURIComponent(campaignId) + '/predictions'), api('GET', '/campaigns/' + encodeURIComponent(campaignId) + '/leaderboard')]).then(function (res) {
-      var preds = res[0].predictions; var lb = res[1].leaderboard;
+    var LIM = 100; var off = state.predOffset || 0;
+    return Promise.all([api('GET', '/campaigns/' + encodeURIComponent(campaignId) + '/predictions?limit=' + LIM + '&offset=' + off), api('GET', '/campaigns/' + encodeURIComponent(campaignId) + '/leaderboard')]).then(function (res) {
+      var preds = res[0].predictions; var lb = res[1].leaderboard; var ptotal = res[0].total;
       if (!preds.length) { box.appendChild(empty('🔮', S.none)); return; }
       box.appendChild(h('p', { class: 'help' }, S.outcomeAfterReveal));
       var tbody = h('tbody');
@@ -411,6 +423,7 @@
           h('td', {}, Object.keys(S.verdicts).map(function (v) { return p.votes[v] ? h('div', { class: 'muted' }, S.verdicts[v] + ': ' + p.votes[v]) : null; }))));
       });
       box.appendChild(h('table', {}, h('thead', {}, h('tr', {}, [S.prediction, S.colStatus, S.outcome, S.votes].map(function (x) { return h('th', {}, x); }))), tbody));
+      box.appendChild(pager(ptotal, off, LIM, function (o) { state.predOffset = o; go(); }));
       box.appendChild(h('h3', {}, S.leaderboard));
       box.appendChild(h('p', { class: 'help' }, S.showOfHands));
       if (!lb.length) box.appendChild(h('p', { class: 'muted' }, S.none));
@@ -442,7 +455,7 @@
 
   /* ------------------------------------------------------------ cross-campaign tabs */
   function pickedView(key, render) {
-    return campaignPicker(state[key], function (id) { state[key] = id; go(); }).then(function (p) {
+    return campaignPicker(state[key], function (id) { state[key] = id; state.predOffset = 0; if (state.modFilter) state.modFilter.offset = 0; go(); }).then(function (p) {
       clear(app).appendChild(p.el);
       if (!p.id) return;
       state[key] = p.id;

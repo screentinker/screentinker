@@ -92,7 +92,11 @@ function dashboardRoutes(svc, access, { log } = {}) {
     ['GET', '/submissions/:id/history', (req, p) => ({ history: svc.moderationHistory(write(req), p.id) })],
 
     // Predictions, outcomes, leaderboard
-    ['GET', '/campaigns/:id/predictions', (req, p) => ({ predictions: svc.listPredictions(write(req), p.id, role(req)) })],
+    ['GET', '/campaigns/:id/predictions', (req, p) => {
+      const ws = write(req);
+      const x = q(req);
+      return { predictions: svc.listPredictions(ws, p.id, { ...role(req), limit: x.limit, offset: x.offset }), total: svc.countPredictions(ws, p.id) };
+    }],
     ['POST', '/predictions/:id/outcome', (req, p) => svc.recordOutcome(write(req), actor(req), p.id, bodyOf(req))],
     ['GET', '/campaigns/:id/leaderboard', (req, p) => ({ leaderboard: svc.leaderboard(read(req), p.id) })],
 

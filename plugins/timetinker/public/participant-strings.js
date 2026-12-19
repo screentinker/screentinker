@@ -48,6 +48,8 @@ window.TTP = {
   votesClosed: 'Voting is not open for this campaign.',
   notRevealed: 'The predictions are still sealed. Come back after the reveal.',
   noPredictions: 'No predictions to vote on yet.',
+  more: 'Load more',
+  predictions: 'predictions',
   showOfHands: 'One vote per phone per prediction; you can change it. This is a show of hands, not a verified count.',
   verdicts: { correct: 'Correct', incorrect: 'Incorrect', partial: 'Partially', technically: 'Technically correct', too_early: 'Too early to tell' },
 };
