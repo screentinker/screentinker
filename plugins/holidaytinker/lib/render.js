@@ -162,7 +162,7 @@ body:not(.still) .string-lights i{animation:tw 2.4s ease-in-out infinite}.string
 .fire-cap,.tree-cap{position:absolute;left:0;right:0;bottom:4vmin;text-align:center;text-shadow:0 .3vmin 1.2vmin rgba(0,0,0,.8)}
 .fire-t,.tree-t{font-size:4.4vmin;font-weight:700;color:var(--light,${p.light})}.fire-s{font-size:2.6vmin}
 .tree-cap{bottom:auto;top:4vmin}
-.dash{display:flex;flex-wrap:wrap;gap:2.4vmin;align-content:stretch}
+.dash{display:flex;flex-direction:row;flex-wrap:wrap;gap:2.4vmin;align-content:stretch;justify-content:center}
 .tile{flex:0 0 31.6%;min-width:26vmin;min-height:20vmin;background:rgba(0,0,0,.28);border:.2vmin solid rgba(255,255,255,.14);border-radius:2vmin;padding:2.4vmin;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;position:relative;overflow:hidden}
 .dash.n2 .tile,.dash.n4 .tile{flex-basis:48.6%}.dash.n1 .tile{flex-basis:100%}
 .tile-l{font-size:2vmin;letter-spacing:.22em;text-transform:uppercase;color:var(--accent,${p.accent});margin-bottom:1.2vmin}
