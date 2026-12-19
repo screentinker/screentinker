@@ -27,6 +27,7 @@ function fail(code, message) {
 }
 
 function openDb(file) {
+  // security-ok(dynamic-require): driverPath comes from the main thread (db.driverPath(), a fixed server module), never from a request
   const mod = require(driverPath);
   const Database = typeof mod === 'function' ? mod : mod.Database;
   const db = new Database(file);

@@ -382,6 +382,7 @@
     return api('GET', '/campaigns/' + encodeURIComponent(c.id) + '/codes').then(function (k) {
       var qr = h('div', { class: 'qrbox', 'aria-label': 'QR code' });
       if (k.qr_svg) {
+        // security-ok(dom-html-sink): parsed as SVG (not HTML) from our own server-built QR; only an svg root element is imported
         var doc = new DOMParser().parseFromString(k.qr_svg, 'image/svg+xml');
         if (doc.documentElement && doc.documentElement.nodeName === 'svg') qr.appendChild(document.importNode(doc.documentElement, true));
       }

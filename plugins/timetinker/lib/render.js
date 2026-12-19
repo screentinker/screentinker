@@ -74,7 +74,9 @@ const THEME_FONT = {
 function page({ title, css, body, cfg, esc }) {
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="st-widget" content="timetinker"><meta name="referrer" content="no-referrer">'
+    // security-ok(server-html-interp): title escaped; css built only from validated #rrggbb colors and a fixed font map; body built from escaped values
     + `<title>${esc(title)}</title><style>${css}</style></head><body>${body}`
+    // security-ok(server-html-interp): cfg serialised with scriptJson (escapes < > & U+2028/9); CLIENT is a constant
     + `<script>var TT=${scriptJson(cfg)};</script><script>${CLIENT}</script></body></html>`;
 }
 
@@ -182,6 +184,7 @@ function renderWidget(type, config, ctx, svc, opts = {}) {
   if (kind === 'participate') {
     const svgMarkup = codes.submit_url ? qr.svg(codes.submit_url) : '';
     body = `<div id="tt" class="${esc(b.theme || 'classic')}">${head}<div class="main"><div class="part">`
+      // security-ok(server-html-interp): svgMarkup is lib/qr.js output: numbers and validated colors only
       + (svgMarkup ? `<div class="qr" id="qr">${svgMarkup}</div>` : '')
       + `<div><div class="q">${esc(STRINGS.scan)}</div><div class="txt" id="pq">${esc(questions[0] ? questions[0].text : '')}</div>`
       + `<div class="by" id="pst"></div><div class="by" id="pcl"></div><div class="main" id="main" hidden></div>`

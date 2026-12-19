@@ -13,6 +13,7 @@ function qrcode() {
   if (lib !== undefined) return lib;
   const from = [require.main && require.main.filename ? path.dirname(require.main.filename) : null, process.cwd(),
     path.join(process.cwd(), 'server'), path.join(__dirname, '..', '..', '..', 'server')].filter(Boolean);
+  // security-ok(dynamic-require): the fixed package name qrcode resolved from the server directory; no request data
   try { lib = require(require.resolve('qrcode', { paths: from })); } catch { lib = null; }
   return lib;
 }
@@ -36,6 +37,7 @@ function svg(text, { dark = '#000000', light = '#ffffff', margin = 2 } = {}) {
     }
   }
   const safe = (c) => (/^#[0-9a-fA-F]{6}$/.test(c) ? c : '#000000');
+  // security-ok(server-html-interp): dim and the path data are integers; colors pass a #rrggbb check
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges" role="img" aria-label="QR code">`
     + `<rect width="${dim}" height="${dim}" fill="${safe(light)}"/><path d="${d}" fill="${safe(dark)}"/></svg>`;
 }

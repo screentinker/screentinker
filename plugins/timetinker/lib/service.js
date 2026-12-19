@@ -547,7 +547,9 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     }
     const lim = Math.min(Math.max(Number(limit) || 50, 1), LIMITS.listMax);
     const off = Math.max(Number(offset) || 0, 0);
+    // security-ok(sql-dynamic): where[] holds only fixed fragments with ? placeholders; every value is a bound parameter
     const rows = db.prepare(`SELECT * FROM submissions WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...args, lim, off);
+    // security-ok(sql-dynamic): where[] holds only fixed fragments with ? placeholders; every value is a bound parameter
     const total = db.prepare(`SELECT COUNT(*) AS n FROM submissions WHERE ${where.join(' AND ')}`).get(...args).n;
     return { total, items: rows.map((s) => submissionView(s, c, canSeePrivate, t)) };
   }
@@ -641,26 +643,33 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
 
   function entryPage(c, t, cur, lim) {
     const rows = cur
+      // security-ok(sql-dynamic): feed.DISPLAYABLE_SQL is a constant fragment; the where/from/cols strings are fixed text; values are bound parameters
       ? db.prepare(`SELECT s.* FROM submissions s WHERE s.campaign_id = ? AND ${feed.DISPLAYABLE_SQL} AND (s.created_at, s.id) > (?, ?) ORDER BY s.created_at, s.id LIMIT ?`).all(c.id, cur.at, cur.id, lim + 1)
+      // security-ok(sql-dynamic): feed.DISPLAYABLE_SQL is a constant fragment; the where/from/cols strings are fixed text; values are bound parameters
       : db.prepare(`SELECT s.* FROM submissions s WHERE s.campaign_id = ? AND ${feed.DISPLAYABLE_SQL} ORDER BY s.created_at, s.id LIMIT ?`).all(c.id, lim + 1);
     const more = rows.length > lim;
     const page = rows.slice(0, lim);
     const last = page[page.length - 1];
+    // security-ok(sql-dynamic): feed.DISPLAYABLE_SQL is a constant fragment; the where/from/cols strings are fixed text; values are bound parameters
     const total = db.prepare(`SELECT COUNT(*) AS n FROM submissions s WHERE s.campaign_id = ? AND ${feed.DISPLAYABLE_SQL}`).get(c.id).n;
     return { items: page.filter((r) => feed.isDisplayable(r, c, t)).map(feed.publicEntry), next: more && last ? cursorOf(last.created_at, last.id) : null, total };
   }
 
   /* Predictions whose source entry is displayable (and, for then-and-now, that have an outcome). */
   function predictionPage(c, t, cur, lim, { withOutcome = false } = {}) {
+    // security-ok(sql-dynamic): feed.DISPLAYABLE_SQL is a constant fragment; the where/from/cols strings are fixed text; values are bound parameters
     const where = `p.campaign_id = ? AND p.source_type = 'submission' AND ${feed.DISPLAYABLE_SQL}${withOutcome ? ' AND o.actual_text IS NOT NULL' : ''}`;
     const from = `FROM predictions p JOIN submissions s ON s.id = p.source_id LEFT JOIN outcomes o ON o.prediction_id = p.id`;
     const cols = 'p.id AS p_id, p.original_text, p.created_at AS p_created_at, o.actual_text, o.commentary, o.verdict, s.*';
     const rows = cur
+      // security-ok(sql-dynamic): cols/from/where are fixed text in this function (plus the constant DISPLAYABLE_SQL); values are bound parameters
       ? db.prepare(`SELECT ${cols} ${from} WHERE ${where} AND (p.created_at, p.id) > (?, ?) ORDER BY p.created_at, p.id LIMIT ?`).all(c.id, cur.at, cur.id, lim + 1)
+      // security-ok(sql-dynamic): cols/from/where are fixed text in this function (plus the constant DISPLAYABLE_SQL); values are bound parameters
       : db.prepare(`SELECT ${cols} ${from} WHERE ${where} ORDER BY p.created_at, p.id LIMIT ?`).all(c.id, lim + 1);
     const more = rows.length > lim;
     const page = rows.slice(0, lim);
     const last = page[page.length - 1];
+    // security-ok(sql-dynamic): cols/from/where are fixed text in this function (plus the constant DISPLAYABLE_SQL); values are bound parameters
     const total = db.prepare(`SELECT COUNT(*) AS n ${from} WHERE ${where}`).get(c.id).n;
     const shown = page.filter((r) => feed.isDisplayable(r, c, t));
     const tally = voteTallies(shown.map((r) => r.p_id));
@@ -675,10 +684,12 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
   /* Ranked in SQL across every eligible, voted prediction; only then limited. */
   function leaderboardFor(c, t, limit) {
     if (!M.isRevealed(c, t)) return [];
+    // security-ok(sql-dynamic): cols/from/where are fixed text in this function (plus the constant DISPLAYABLE_SQL); values are bound parameters
     const rows = db.prepare(`SELECT p.id AS p_id, p.original_text, p.created_at AS p_created_at, s.*,
         SUM(v.category = 'correct') AS v_correct, SUM(v.category = 'incorrect') AS v_incorrect, SUM(v.category = 'partial') AS v_partial,
         SUM(v.category = 'technically') AS v_technically, SUM(v.category = 'too_early') AS v_too_early, COUNT(v.id) AS v_total
       FROM predictions p JOIN submissions s ON s.id = p.source_id JOIN votes v ON v.prediction_id = p.id
+      // security-ok(sql-dynamic): feed.DISPLAYABLE_SQL is a constant fragment; the where/from/cols strings are fixed text; values are bound parameters
       WHERE p.campaign_id = ? AND p.source_type = 'submission' AND ${feed.DISPLAYABLE_SQL}
       GROUP BY p.id
       ORDER BY (SUM(v.category = 'correct') + 0.5 * (SUM(v.category = 'partial') + SUM(v.category = 'technically'))) DESC, COUNT(v.id) DESC, p.created_at, p.id
@@ -1017,6 +1028,7 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     if (batch) { where.push('batch = ?'); args.push(String(batch).slice(0, 80)); }
     if (q) { where.push("serial LIKE ? ESCAPE '\\'"); args.push(`%${String(q).toUpperCase().slice(0, 40).replace(/[\\%_]/g, (m) => '\\' + m)}%`); }
     const lim = Math.min(Math.max(Number(limit) || 100, 1), LIMITS.listMax);
+    // security-ok(sql-dynamic): where[] holds only fixed fragments with ? placeholders; every value is a bound parameter
     const rows = db.prepare(`SELECT a.id, a.serial, a.batch, a.label, a.claimed_at, a.created_at,
       (SELECT COUNT(*) FROM artifact_links l WHERE l.artifact_id = a.id) AS links FROM physical_artifacts a
       WHERE ${where.join(' AND ')} ORDER BY a.serial LIMIT ? OFFSET ?`).all(...args, lim, Math.max(Number(offset) || 0, 0));

@@ -38,6 +38,7 @@ function loadDriver() {
   const searchFrom = [require.main && require.main.filename ? path.dirname(require.main.filename) : null, process.cwd(), path.join(process.cwd(), 'server')].filter(Boolean);
   try {
     const resolved = require.resolve('better-sqlite3', { paths: searchFrom });
+    // security-ok(dynamic-require): resolved from fixed locations next to the running server (require.main, cwd, the bundled path); never request data
     cachedDriver = require(resolved);
     cachedDriverPath = resolved;
     return cachedDriver;
