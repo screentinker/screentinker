@@ -303,6 +303,17 @@ const _closeOverlayPlayById = lazyStatement(`
   UPDATE play_logs SET ended_at = ?, duration_sec = MAX(0, ? - started_at), completed = ?
   WHERE rowid = ? AND ended_at IS NULL AND trigger_type = ?
 `);
+/*
+ * A player shows one overlay of a type at a time, so a new start proves any earlier open row of that
+ * type on the device ended by then: its play_end was lost (a dropped link, a crash, another node).
+ * Closed there as cut short rather than left for the stranded-play sweep, which would credit a cover
+ * (no stored length) with up to an hour. Other overlay types are left alone: a trigger can fire while
+ * a cover is up. Rows of this type that started later are not touched.
+ */
+const _closeEarlierOverlayPlays = lazyStatement(`
+  UPDATE play_logs SET ended_at = ?, duration_sec = MAX(0, ? - started_at), completed = 0
+  WHERE device_id = ? AND trigger_type = ? AND ended_at IS NULL AND started_at <= ?
+`);
 
 /* Close by rowid — the whole point of remembering it. */
 const _closePlayById = db.prepare(`
@@ -2799,7 +2810,9 @@ const EVENT_APPLIERS = Object.freeze({
         const cid = content_id && contentExists.get(content_id) ? content_id : null;
         const f = playOverlay.overlayFields(data);
         const name = playOverlay.cleanText(content_name) || (overlay === 'trigger' ? 'Trigger' : 'Cover');
-        const info = _insertOverlayPlay.run(device_id, cid, name, Math.floor(atMs / 1000), overlay,
+        const startSec = Math.floor(atMs / 1000);
+        _closeEarlierOverlayPlays.run(startSec, startSec, device_id, overlay, startSec);
+        const info = _insertOverlayPlay.run(device_id, cid, name, startSec, overlay,
           f.overlay_id, f.overlay_name, device_id);
         openOverlayRow.set(device_id, { rowid: info.lastInsertRowid, type: overlay });
       } else if (overlay && event === 'play_end') {

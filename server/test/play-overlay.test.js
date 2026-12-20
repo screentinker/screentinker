@@ -167,6 +167,23 @@ test('a trigger row is closed by its own end, never the playlist row of the same
   } finally { s.close(); }
 });
 
+test('a trigger start with no end before it closes the earlier trigger row as cut short', async () => {
+  clear();
+  const s = await connect();
+  try {
+    await wait(2200);   // clear of the previous test's throttle
+    ev(s, { event: 'play_start', content_id: S.card, content_name: 'card.zip', trigger_type: 'trigger', overlay_name: 'First' });
+    await wait(1300);   // its play_end is lost
+    ev(s, { event: 'play_start', content_id: S.ad, content_name: 'juice-ad.mp4', trigger_type: 'trigger', overlay_name: 'Second' });
+    await wait(300);
+    const all = rows(), first = all.find((r) => r.overlay_name === 'First'), second = all.find((r) => r.overlay_name === 'Second');
+    assert.ok(first.ended_at != null, 'the earlier trigger row is closed');
+    assert.equal(first.ended_at, second.started_at, 'at the moment the next one started');
+    assert.equal(first.completed, 0);
+    assert.equal(second.ended_at, null);
+  } finally { s.close(); }
+});
+
 test('an unknown trigger_type is an ordinary play, as before', async () => {
   clear();
   const s = await connect();
