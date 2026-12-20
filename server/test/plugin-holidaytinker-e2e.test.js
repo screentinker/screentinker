@@ -299,6 +299,34 @@ describe('holidaytinker enabled', () => {
     c = c2;
   });
 
+  const outer = { get U() { return c.U; } };
+  test('roles over real routes: editors cannot replace everything; viewers see approved items without unchosen nicknames', async () => {
+    const c = client(srv.base);            // the server restarted in an earlier test: talk to the current one
+    Object.assign(c.U, outer.U);
+    await c.register('eddie');
+    await c.register('vicky');
+    const db = new Database(path.join(dataDir, 'db', 'remote_display.db'));
+    db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_editor')").run(c.U.alice.ws, c.U.eddie.id);
+    db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'workspace_viewer')").run(c.U.alice.ws, c.U.vicky.id);
+    db.close();
+    c.U.eddieInA = { token: c.U.eddie.token, ws: c.U.alice.ws };
+    c.U.vickyInA = { token: c.U.vicky.token, ws: c.U.alice.ws };
+    const backup = (await c.call('alice', 'GET', HT + '/export')).body;
+    assert.equal((await c.call('eddieInA', 'POST', HT + '/import', { backup, replace: true })).status, 403, 'replace everything is admin-only');
+    // Guest messages: one approved without a chosen nickname, one still pending.
+    const send = (b) => c.call(null, 'POST', KIOSK + '/join/message', { sid: 'g_e2eGuestSessionRoles01', consent: true, ...b }, key(exp.join_code));
+    assert.equal((await send({ text: 'ROLES-NAMELESS approved', nick: 'Secret Nick' })).status, 201);
+    assert.equal((await send({ text: 'ROLES-PENDING waiting', nick: 'Secret Nick' })).status, 201);
+    const all = (await c.call('alice', 'GET', HT + '/state')).body.messages;
+    const nameless = all.find((m) => m.text === 'ROLES-NAMELESS approved');
+    assert.equal((await c.call('eddieInA', 'POST', HT + '/moderation', { action: 'approve', ids: [nameless.id] })).status, 200);
+    const seen = (await c.call('vickyInA', 'GET', HT + '/state')).body.messages;
+    assert.ok(seen.every((m) => m.status === 'approved'), 'viewers see approved messages only');
+    assert.ok(!seen.some((m) => m.text === 'ROLES-PENDING waiting'));
+    assert.equal(seen.find((m) => m.text === 'ROLES-NAMELESS approved').nick, '', 'no nickname the guest did not choose to show');
+    assert.ok((await c.call('eddieInA', 'GET', HT + '/state')).body.messages.some((m) => m.text === 'ROLES-PENDING waiting'), 'editors see the moderation queue');
+  });
+
   test('deleting a workspace deletes its HolidayTinker data (hook workspace.deleted)', async () => {
     const dir = path.join(dataDir, 'plugin-data', 'holidaytinker');
     const files = () => fs.readdirSync(dir).filter((f) => /^ws-.*\.json$/.test(f));
