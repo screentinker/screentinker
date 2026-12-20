@@ -68,6 +68,10 @@ function phaseOf(c, now) {
   if (isRevealed(c, now)) return 'revealed';
   if (c.status === 'revealed') return 'opening';            // stored early by hand or import: still sealed
   if ((c.status === 'sealed' || c.status === 'scheduled') && c.reveal_at != null && now >= c.reveal_at) return 'opening';
+  // Still "collecting" in the database after its deadlines (the server was down; the scheduler's
+  // next pass will catch up): tell screens what is true now, never "come and take part".
+  if (c.status === 'collecting' && c.reveal_at != null && now >= c.reveal_at) return 'opening';
+  if (c.status === 'collecting' && c.closes_at != null && now >= c.closes_at) return 'sealed';
   if (c.status === 'collecting' && c.opens_at != null && now < c.opens_at) return 'before';
   return c.status;
 }
