@@ -7,7 +7,7 @@ predictions now, by scanning a QR code on a screen or in the dashboard, and they
 on your screens, on their phones, and in the dashboard. Its first outing is CypherCon 2027, revealed
 at CypherCon 2028.
 
-Status: **experimental first-party plugin, 1.0.0-experimental.** Optional, off by default, and
+Status: **experimental first-party plugin, 1.1.0-experimental.** Optional, off by default, and
 independent of the ScreenTinker release it ships beside. No core ScreenTinker code is changed.
 
 - No licence system, no paywall, no external service, no AI, no telemetry. Works on a LAN with no
@@ -40,6 +40,12 @@ package; it installs nothing.
 
 Replace the folder, restart. Database migrations run once at start, forward only; a database written
 by a newer TimeTinker is refused rather than downgraded. Take a backup first (`tools/backup.js`).
+
+From 1.0.0-experimental to 1.1.0-experimental: migration 5 adds the reuse consent column (every
+existing entry gets "no", so nothing already collected becomes exportable), and public archives now
+carry `consent_model: explicit-reuse-v1`. HolidayTinker 0.10 imports only such archives: export the
+public archive again after upgrading. Rolling back to 1.0.0 after migration 5 is refused by design;
+restore the backup you took before upgrading instead.
 
 ## Remove
 
