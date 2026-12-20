@@ -60,7 +60,26 @@ function safe(fn, label) {
 /* ---------------------------------------------------------------- feed and clock */
 
 var FEED = CFG.snapshot || null;
-var NET = { offset: 0, state: FEED ? 'snapshot' : 'init', fails: 0, revoked: false, everOk: false, lastOk: 0, seq: 0, applied: 0 };
+var NET = { offset: 0, state: FEED ? 'snapshot' : 'init', fails: 0, revoked: false, everOk: false, lastOk: 0, seq: 0, applied: 0, inflight: false, timer: 0, soon: false };
+/*
+ * Memory paging (P3): the feed sends memories a page at a time. The memories scene calls
+ * memAdvance() when it has shown every memory of the current page; the next poll asks for the page
+ * after it (or the first again after the last), and is brought forward so the rotation flows on.
+ */
+var PAGER = { memAfter: null };
+function memAdvance() {
+  var p = FEED && FEED.mem_page;
+  var next = p && p.next ? p.next : null;
+  if (next === PAGER.memAfter) return;   // one page only: nothing to fetch
+  PAGER.memAfter = next;
+  pollSoon();
+}
+function pollSoon() {
+  if (R.dead || CFG.preview) return;
+  if (NET.inflight) { NET.soon = true; return; }
+  if (NET.timer) cancel(NET.timer);
+  NET.timer = later(poll, 150);
+}
 var listeners = [];
 function onFeed(fn) { listeners.push(fn); }
 
@@ -101,13 +120,19 @@ function applyFeed(f, rtt) {
  * A stale answer (an older request finishing after a newer one) is ignored.
  */
 function poll() {
+  NET.timer = 0;
   if (R.dead || CFG.preview) return;
   var o = origin();
   if (!o || !CFG.code) { NET.state = 'offline'; return; }
-  var my = ++NET.seq, t0 = new Date().getTime(), x;
+  var my = ++NET.seq, t0 = new Date().getTime(), x, finished = false, dog = 0;
+  NET.inflight = true;
   function done(kind, body) {
-    if (my <= NET.applied) return;
+    if (finished) return;
+    finished = true;
+    if (dog) cancel(dog);
+    if (R.dead || my <= NET.applied) return;
     NET.applied = my;
+    NET.inflight = false;
     if (kind === 'ok') {
       NET.fails = 0; NET.everOk = true; NET.lastOk = new Date().getTime(); NET.state = 'ok'; NET.revoked = false;
       applyFeed(body, new Date().getTime() - t0);
@@ -117,13 +142,16 @@ function poll() {
     } else {
       NET.fails++; NET.state = 'offline';
     }
-    later(poll, nextPollMs());
+    NET.timer = later(poll, NET.soon && kind === 'ok' ? 150 : nextPollMs());
+    NET.soon = false;
   }
   try {
     x = new XMLHttpRequest();
-    x.open('GET', o + '/api/plugin-kiosk/holidaytinker/display?k=' + encodeURIComponent(CFG.code), true);
+    x.open('GET', o + '/api/plugin-kiosk/holidaytinker/display?k=' + encodeURIComponent(CFG.code) + (PAGER.memAfter ? '&mem_after=' + encodeURIComponent(PAGER.memAfter) : ''), true);
     x.timeout = 15000;
   } catch (e) { done('transient'); return; }
+  // Some old engines ignore xhr.timeout: never let one stuck request end polling for good.
+  dog = later(function () { try { x.abort(); } catch (e) { /* */ } done('transient'); }, 20000);
   x.onreadystatechange = function () {
     if (x.readyState !== 4) return;
     if (x.status === 200) {
@@ -175,6 +203,7 @@ function setQuality(name) {
 function chooseQuality(feedQ) {
   var want = CFG.quality && CFG.quality !== 'inherit' ? CFG.quality : (feedQ || 'auto');
   Q.still = !!(CFG.reduced_motion || (FEED && FEED.exp && FEED.exp.reduced_motion) || prefersReducedMotion());
+  D.body.className = D.body.className.replace(/(^|\s)still(?=\s|$)/g, ' ');
   if (Q.still) { Q.auto = false; setQuality('static'); D.body.className += ' still'; return; }
   Q.auto = want === 'auto';
   setQuality(Q.auto ? 'standard' : want);
@@ -204,6 +233,23 @@ function measureFrame(interval) {
   }
 }
 
+/*
+ * Old TV engines (Tizen 4 to 6, webOS 4 to 6) lack flexbox gap and aspect-ratio: the stylesheet has
+ * fallbacks behind these two body classes.
+ */
+(function features() {
+  try {
+    var f = D.createElement('div');
+    f.style.display = 'flex'; f.style.flexDirection = 'column'; f.style.rowGap = '1px'; f.style.position = 'absolute';
+    f.appendChild(D.createElement('div')); f.appendChild(D.createElement('div'));
+    D.body.appendChild(f);
+    var gap = f.scrollHeight === 1;
+    D.body.removeChild(f);
+    if (!gap) D.body.className += ' nogap';
+    if (!('aspectRatio' in D.body.style)) D.body.className += ' noar';
+  } catch (e) { /* keep the modern layout */ }
+})();
+
 /* ---------------------------------------------------------------- canvas and the loop */
 
 var CV = D.getElementById('bg'), CX = null, CVS = D.getElementById('bgs'), CXS = null, VW = 0, VH = 0;
@@ -222,7 +268,8 @@ function resize() {
   }
   if (BG.current && BG.current.resize) safe(function () { BG.current.resize(VW, VH); }, 'resize');
   paintStill();
-  BG.needsFrame = true;
+  // Setting a canvas size clears it: always ask for a frame, or a static screen stays blank.
+  requestFrame();
 }
 /* The still layer: painted once per background, resize or explicit change. */
 function paintStill() {
@@ -243,6 +290,7 @@ var TICKERS = [];   // per-frame DOM animations of the current scene (cleared on
 function frame(ts) {
   R.raf = 0;
   if (R.dead) return;
+  BG.needsFrame = false;   // cleared first: a resize during this frame asks for the next one
   var t = new Date().getTime();
   var minGap = Q.fps ? 1000 / Q.fps : 0;
   if (Q.fps && t - LOOP.lastDraw < minGap - 2) { schedule(); return; }
@@ -256,7 +304,6 @@ function frame(ts) {
   }
   for (var i = 0; i < TICKERS.length; i++) safe(function () { TICKERS[i]((t - LOOP.t0) / 1000, dt / 1000); }, 'tick');
   if (interval < 1000) measureFrame(interval);   // a long gap is a hidden tab or a stall, not slowness
-  BG.needsFrame = false;
   schedule();
 }
 function schedule() {
@@ -272,6 +319,7 @@ function setBackground(b) {
   if (BG.current === b) return;
   if (BG.current && BG.current.stop) safe(function () { BG.current.stop(); }, 'bg stop');
   BG.current = b; BG.failed = false;
+  if (CX) D.body.className = D.body.className.replace(/(^|\s)nocanvas(?=\s|$)/g, ' ');   // a new background gets a fresh chance
   if (b && b.init) safe(function () { b.init(VW, VH); }, 'bg init');
   paintStill();
   requestFrame();

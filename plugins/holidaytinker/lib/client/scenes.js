@@ -111,31 +111,48 @@ function Countdown(opts) {
   };
 }
 
-/* A rotating set of cards: messages, memories, greetings. */
-function Rotator(container, items, render, seconds) {
-  var i = 0, gen = 0, timer = 0, self = this;
+/*
+ * A rotating set of cards: messages, memories, greetings. Items are identified by id (or text), so
+ * when the list changes the rotation carries on where it was, and an item that disappears (hidden,
+ * removed, revoked) leaves the screen at once instead of staying until its turn is over. onWrap is
+ * called each time every item has been shown once (the memories scene uses it to page).
+ */
+function Rotator(container, items, render, seconds, onWrap) {
+  var i = 0, gen = 0, timer = 0, self = this, period = CFG.rot_ms || Math.max(4, seconds || 9) * 1000, shownKey = null, cur = null;
   this.items = items || [];
+  function keyOf(x) { return x ? (x.id || x.text || x.art || '') : ''; }
   function show() {
     var my = ++gen;
-    if (!self.items.length) return;
-    var card = render(self.items[i % self.items.length], i % self.items.length);
-    if (Q.still) { clear(container); container.appendChild(card); }
+    if (!self.items.length) { clear(container); cur = null; shownKey = null; return; }
+    var item = self.items[i % self.items.length];
+    var card = render(item, i % self.items.length);
+    shownKey = keyOf(item);
+    if (Q.still) { clear(container); container.appendChild(card); cur = card; }
     else {
-      var old = container.firstChild;
+      // Only the card on screen fades out; anything older still fading is dropped now.
+      for (var k = container.childNodes.length - 1; k >= 0; k--) if (container.childNodes[k] !== cur) container.removeChild(container.childNodes[k]);
+      var old = cur;
+      cur = card;
       card.className += ' fade';
       container.appendChild(card);
-      later(function () { if (my !== gen) return; card.className = card.className.replace(' fade', ''); if (old && old.parentNode === container) { old.className += ' fade'; later(function () { if (old.parentNode === container) container.removeChild(old); }, 700); } }, 30);
+      later(function () { if (my !== gen) return; card.className = card.className.replace(' fade', ''); if (old && old.parentNode === container) { old.className += ' fade'; later(function () { if (old.parentNode === container && old !== cur) container.removeChild(old); }, 700); } }, 30);
     }
     i++;
+    if (onWrap && self.items.length && i % self.items.length === 0) safe(onWrap, 'wrap');
   }
-  this.start = function () { show(); timer = every(show, Math.max(4, seconds || 9) * 1000); };
+  function restartTimer() { if (timer) cancel(timer); timer = every(show, period); }
+  this.start = function () { show(); restartTimer(); };
   this.set = function (list) {
     var was = self.items.length;
     self.items = list || [];
-    if (!was && self.items.length) show();
-    if (!self.items.length) clear(container);
+    if (!self.items.length) { if (was) { clear(container); cur = null; shownKey = null; } return; }
+    var still = false;
+    for (var k = 0; k < self.items.length; k++) if (keyOf(self.items[k]) === shownKey) { still = true; break; }
+    if (!was || !still) { show(); restartTimer(); }
   };
-  this.stop = function () { if (timer) cancel(timer); gen++; };
+  /* A different page of items: it starts from its first item at the next turn (the card on screen keeps its time). */
+  this.reset = function (list) { self.items = list || []; i = 0; if (!cur || !self.items.length) { show(); restartTimer(); } };
+  this.stop = function () { if (timer) cancel(timer); timer = 0; gen++; };
 }
 
 function messageCard(m) {
@@ -268,22 +285,32 @@ SCENES.messages = function () {
 };
 
 SCENES.photos = function () {
-  var root, wall, timer, idx = 0, gen = 0;
+  var root, wall, timer, idx = 0, gen = 0, curSet = null, shown = [];
   function per() { return VW > VH * 1.2 ? 3 : (VW > VH ? 2 : 2); }
   function show() {
     var list = photos(), my = ++gen;
     var n = Math.min(per(), list.length);
-    if (!n) { clear(wall); wall.appendChild(el('div', 'empty muted', str('no_photos'))); return; }
+    shown = [];
+    if (!n) { clear(wall); curSet = null; wall.appendChild(el('div', 'empty muted', str('no_photos'))); return; }
+    for (var k = wall.childNodes.length - 1; k >= 0; k--) if (wall.childNodes[k] !== curSet) wall.removeChild(wall.childNodes[k]);
     var set = el('div', 'pola-set n' + n);
     for (var i = 0; i < n; i++) {
-      var p = polaroid(list[(idx + i) % list.length], n === 1);
+      var it = list[(idx + i) % list.length];
+      shown.push(it.id || it.art || '');
+      var p = polaroid(it, n === 1);
       p.style.transform = Q.still ? '' : 'rotate(' + (((idx + i) * 37) % 9 - 4) + 'deg)';
       set.appendChild(p);
     }
     idx = (idx + n) % list.length;
-    if (Q.still) { clear(wall); wall.appendChild(set); return; }
-    var old = wall.firstChild; set.className += ' fade'; wall.appendChild(set);
-    later(function () { if (my !== gen) return; set.className = set.className.replace(' fade', ''); if (old) { old.className += ' fade'; later(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 800); } }, 40);
+    if (Q.still) { clear(wall); wall.appendChild(set); curSet = set; return; }
+    var old = curSet; curSet = set; set.className += ' fade'; wall.appendChild(set);
+    later(function () { if (my !== gen) return; set.className = set.className.replace(' fade', ''); if (old) { old.className += ' fade'; later(function () { if (old.parentNode && old !== curSet) old.parentNode.removeChild(old); }, 800); } }, 40);
+  }
+  function stale() {
+    var list = photos(), ids = {}, i;
+    for (i = 0; i < list.length; i++) ids[list[i].id || list[i].art || ''] = 1;
+    for (i = 0; i < shown.length; i++) if (!ids[shown[i]]) return true;
+    return false;
   }
   return {
     bg: function () { return backgroundFor(themeRenderer().renderer); },
@@ -299,7 +326,8 @@ SCENES.photos = function () {
       show();
       timer = every(show, Math.max(5, CFG.opts.interval || 8) * 1000);
     },
-    update: function () { if (!wall.firstChild || wall.firstChild.className.indexOf('empty') >= 0) show(); },
+    // Show again at once when the wall is empty, or a photo on it was hidden or removed.
+    update: function () { if (!curSet || stale()) { show(); if (timer) cancel(timer); timer = every(show, Math.max(5, CFG.opts.interval || 8) * 1000); } },
     second: function () {},
     unmount: function () { if (timer) cancel(timer); gen++; }
   };
@@ -384,14 +412,22 @@ SCENES.dinner = function () {
 };
 
 SCENES.memories = function () {
-  var root, rot, empty, years;
+  var root, rot, empty, years, pageKey = '';
+  // The years with memories: the whole collection's (from the feed's page info), not just this page's.
+  function allYears() {
+    var p = !CUR.demo && FEED && FEED.mem_page;
+    if (p && p.years) return p.years;
+    var list = sortMem(memories()), seen = {}, out = [];
+    for (var i = 0; i < list.length; i++) if (list[i].year && !seen[list[i].year]) { seen[list[i].year] = 1; out.push(list[i].year); }
+    return out;
+  }
+  function pageOf() { var p = !CUR.demo && FEED && FEED.mem_page; return p ? p.at + '/' + p.total : ''; }
   // A strip of the years along the bottom, the current memory's year lit.
   function markYear(y) {
-    var list = sortMem(memories()), seen = {}, i, key = '';
-    for (i = 0; i < list.length; i++) if (list[i].year && !seen[list[i].year]) { seen[list[i].year] = 1; key += list[i].year + ','; }
+    var ys = allYears(), i, key = ys.join(',');
     if (years.getAttribute('data-k') !== key) {
       years.setAttribute('data-k', key); clear(years);
-      for (var yy in seen) if (seen.hasOwnProperty(yy)) years.appendChild(el('span', 'mem-yr', 'Christmas ' + yy));
+      for (i = 0; i < ys.length; i++) years.appendChild(el('span', 'mem-yr', 'Christmas ' + ys[i]));
     }
     for (i = 0; i < years.children.length; i++) years.children[i].className = 'mem-yr' + (years.children[i].textContent === 'Christmas ' + y ? ' on' : '');
   }
@@ -407,7 +443,7 @@ SCENES.memories = function () {
       root.appendChild(main); r.appendChild(root);
       years = el('div', 'mem-years');
       root.appendChild(years);
-      rot = new Rotator(box, sortMem(memories()), function (m) {
+      rot = new Rotator(box, CUR.demo ? sortMem(memories()) : memories(), function (m) {
         markYear(m.year);
         var c = el('div', 'card mem');
         if (m.year) c.appendChild(el('div', 'mem-y', 'Christmas ' + m.year));
@@ -415,11 +451,17 @@ SCENES.memories = function () {
         c.appendChild(el('div', 'msg-t', m.text));
         if (m.nick) c.appendChild(el('div', 'msg-by', m.nick));
         return c;
-      }, CFG.opts.interval || 10);
+      }, CFG.opts.interval || 10, function () { if (!CUR.demo) memAdvance(); });
+      pageKey = pageOf();
       rot.start();
       this.update();
     },
-    update: function () { rot.set(sortMem(memories())); empty.style.display = memories().length ? 'none' : ''; },
+    update: function () {
+      var k = pageOf();
+      // A new page starts from its first memory; the same page carries on where it was.
+      if (k !== pageKey) { pageKey = k; rot.reset(memories()); } else rot.set(memories());
+      empty.style.display = memories().length ? 'none' : '';
+    },
     second: function () {},
     unmount: function () { if (rot) rot.stop(); }
   };
@@ -510,7 +552,7 @@ SCENES.activities = function () {
     if (key === last) return;
     last = key;
     if (kind !== 'roulette') wheel = null;
-    if (kind === 'trivia') { clear(main); var tsc = SCENES.trivia(); tsc.mount(main); return; }
+    // Trivia is shown by the trivia scene itself (desired() switches to it), never nested in here.
     clear(main);
     if (kind === 'poll' && FEED.poll) {
       var p = FEED.poll;
@@ -883,6 +925,9 @@ SCENES.morning = function (anchor) {
   }
   function set(p) {
     if (phase === p) return false;
+    // Leaving the settled view (a replay starts again at night): stop its rotators, allow confetti again.
+    if (settled && p !== 'settled') { settled[0].stop(); settled[1].stop(); settled = null; }
+    if (p === 'night') celebrated = false;
     // Night, connection, checklist and success share the night sky; the celebration brings the theme.
     if ((p === 'night' || p === 'connect' || p === 'check' || p === 'success') && !(BG.current instanceof NightBg)) setBackground(new NightBg());
     phase = p; list = checklist(); clear(box); return true;
@@ -1006,11 +1051,15 @@ function desired() {
   var a = forced ? { scene: forced, theme: null, since: null, sections: null } : TM.activeScene(e, now(), offsetMin());
   if (forced === 'demo' || a.scene === 'demo') {
     var seq = (CFG.pack && CFG.pack.demo && CFG.pack.demo.sequence) || [];
-    var pos = forced === 'demo' && (!e.demo || e.demo.state === 'stopped') ? now() - (CFG.demo_epoch || LOOP.t0) : TM.demoPosition(e.demo, now());
+    // A standalone demo runs on this player's own clock from when the page started (both ends of the
+    // subtraction on the same clock); a hosted demo follows the server's clock.
+    var pos = forced === 'demo' && (!e.demo || e.demo.state === 'stopped') ? new Date().getTime() - (CFG.demo_epoch || LOOP.t0) : TM.demoPosition(e.demo, now());
     var st = TM.demoStep(seq, pos);
     if (!st) return { scene: 'countdown', key: 'countdown' };
     return { scene: st.step.scene, demo: true, demoT: st.t, demoLen: st.length, key: 'demo|' + st.step.id + '|' + st.loop, paused: e.demo && e.demo.state === 'paused' };
   }
+  // The activities scene with a trivia game on is the trivia scene (one header, its own timer bar).
+  if (a.scene === 'activities' && e.activity && e.activity.kind === 'trivia') return { scene: 'trivia', key: 'activities-trivia|' + (a.since || '') };
   var sections = a.sections || CFG.opts.sections || e.sections || ['clock', 'countdown', 'messages', 'photos'];
   return { scene: a.scene, theme: a.theme, since: a.since, sections: sections, key: a.scene + '|' + (a.theme || '') + '|' + (a.scene === 'dashboard' ? sections.join(',') : '') + '|' + (a.since || '') };
 }
@@ -1028,7 +1077,9 @@ function build(d) {
 }
 
 function swap(d) {
-  var old = CUR.scene, oldRoot = STAGE.firstChild;
+  var old = CUR.scene, oldRoot = CUR.holder || null;
+  // Only the scene on screen fades out; an older one still fading (two swaps in quick succession) goes now.
+  for (var k = STAGE.childNodes.length - 1; k >= 0; k--) if (STAGE.childNodes[k] !== oldRoot) STAGE.removeChild(STAGE.childNodes[k]);
   CUR.key = d.key; CUR.name = d.scene; CUR.demo = !!d.demo; CUR.demoT = d.demoT || 0; CUR.demoLen = d.demoLen || 1; CUR.demoScene = d.scene;
   CUR.themeId = d.theme || null;
   if (old) safe(function () { old.unmount(); }, 'unmount');
@@ -1038,12 +1089,13 @@ function swap(d) {
   CUR.scene = sc;
   safe(function () { setBackground(sc.bg()); }, 'background');
   var holder = el('div', 'holder' + (Q.still ? '' : ' fade'));
+  CUR.holder = holder;
   STAGE.appendChild(holder);
   safe(function () { sc.mount(holder); }, 'mount ' + d.scene);
   if (Q.still) { if (oldRoot) STAGE.removeChild(oldRoot); }
   else {
     later(function () { holder.className = 'holder'; }, 30);
-    if (oldRoot) { oldRoot.className += ' fade'; later(function () { if (oldRoot.parentNode) oldRoot.parentNode.removeChild(oldRoot); }, 700); }
+    if (oldRoot) { oldRoot.className += ' fade'; later(function () { if (oldRoot.parentNode && oldRoot !== CUR.holder) oldRoot.parentNode.removeChild(oldRoot); }, 700); }
   }
   requestFrame();
 }

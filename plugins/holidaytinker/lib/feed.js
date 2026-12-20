@@ -17,8 +17,43 @@
 const M = require('./model');
 const T = require('./timeline');
 
+// Screens show the newest approved messages (a deliberate window: a guest wants to see what they
+// just sent; older messages stay in the dashboard and can be saved as memories). Every approved
+// photo fits (an experience holds at most LIMITS.photos). Memories are PAGED so that every one is
+// reached, in a fixed order, a bounded page at a time (finding P3).
 const MAX_MESSAGES = 60;
 const MAX_PHOTOS = 150;
+
+/* Memories in display order: by year (undated first), then when they were added, then id. */
+function memCmp(a, b) {
+  const ya = a.year || 0, yb = b.year || 0;
+  if (ya !== yb) return ya - yb;
+  if ((a.created_at || 0) !== (b.created_at || 0)) return (a.created_at || 0) - (b.created_at || 0);
+  return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+}
+const cursorOf = (m) => `${m.year || 0}.${m.created_at || 0}.${m.id}`;
+function parseCursor(v) {
+  const m = typeof v === 'string' && v.length <= 120 ? /^(\d{1,4})\.(\d{1,16})\.([A-Za-z0-9-]{8,64})$/.exec(v) : null;
+  return m ? { year: Number(m[1]), created_at: Number(m[2]), id: m[3] } : null;
+}
+/*
+ * One page of displayable memories after `after` (exclusive). A cursor past the end, or one that is
+ * not valid, starts again from the first memory, so a screen whose memories were removed simply
+ * wraps. `years` lists every year that has a memory, so the year strip is right on every page.
+ */
+function memoryPage(exp, after, size = M.LIMITS.memPage) {
+  const list = (exp.memories || []).filter((m) => !m.hold).sort(memCmp);
+  const years = [...new Set(list.map((m) => m.year).filter(Boolean))].sort((a, b) => a - b);
+  const c = parseCursor(after);
+  let start = 0;
+  if (c) { start = list.findIndex((m) => memCmp(m, c) > 0); if (start < 0) start = list.length; }
+  if (start >= list.length) start = 0;
+  const items = list.slice(start, start + size);
+  return {
+    items: items.map((m) => ({ id: m.id, year: m.year, q: m.q, text: m.text, nick: m.nick })),
+    page: { at: start, next: start + size < list.length ? cursorOf(items[items.length - 1]) : null, total: list.length, size, years },
+  };
+}
 
 function themeOf(pack, id) {
   return (pack && (pack.themes.find((t) => t.id === id) || pack.themes[0])) || null;
@@ -84,7 +119,7 @@ function experiencePublic(exp, pack, nowMs) {
   };
 }
 
-function display(state, exp, pack, nowMs) {
+function display(state, exp, pack, nowMs, codesFor, { memAfter = null } = {}) {
   const approved = (x) => x.exp === exp.id && x.status === 'approved';
   const showNick = exp.guests.attribution;
   const messages = state.messages.filter(approved).slice(-MAX_MESSAGES).map((m) => ({
@@ -95,6 +130,7 @@ function display(state, exp, pack, nowMs) {
   const gw = exp.guesswho;
   const round = gw.current >= 0 ? gw.rounds[gw.current] : null;
   const bingoCalled = exp.bingo.called.map((i) => exp.bingo.phrases[i]).filter(Boolean);
+  const mem = memoryPage(exp, memAfter);
   return {
     v: 1,
     server_now: nowMs,
@@ -102,7 +138,8 @@ function display(state, exp, pack, nowMs) {
     exp: experiencePublic(exp, pack, nowMs),
     messages,
     photos,
-    memories: exp.memories.filter((m) => !m.hold).slice(-100).map((m) => ({ year: m.year, q: m.q, text: m.text, nick: m.nick })),   // held: consent not established
+    memories: mem.items,
+    mem_page: mem.page,
     trivia: triviaPublic(exp),
     poll: pollPublic(poll),
     roulette: { names: exp.roulette.names, current: exp.roulette.current, remaining: exp.roulette.remaining.length, turns: exp.roulette.history.length },
@@ -137,4 +174,4 @@ function nowShowing(exp, nowMs) {
   return T.activeScene(exp, nowMs, M.offsetMinutes(exp.timezone, nowMs));
 }
 
-module.exports = { display, join, nowShowing, experiencePublic, themeOf };
+module.exports = { display, join, nowShowing, experiencePublic, themeOf, memoryPage, memCmp };

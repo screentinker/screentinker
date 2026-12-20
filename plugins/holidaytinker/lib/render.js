@@ -158,7 +158,7 @@ body:not(.still) .string-lights i{animation:tw 2.4s ease-in-out infinite}.string
 .pola.big{width:auto;max-width:100%;max-height:100%}
 .pola-img{background:#ddd;position:relative;overflow:hidden;aspect-ratio:4/3;width:100%}
 .pola-img img,.pola-img canvas{display:block;width:100%;height:100%;object-fit:cover}
-.pola.big .pola-img{width:min(60vw,70vh);max-width:100%}
+.pola.big .pola-img{width:70vh;width:min(60vw,70vh);max-width:100%}
 .pola-c{font-family:${FONTS.serif};font-style:italic;font-size:2.4vmin;text-align:center;padding:1.2vmin 0 1.6vmin;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pola.broken .pola-img{background:linear-gradient(135deg,#d9d4c7,#b9b2a2)}.pola.broken img{visibility:hidden}
 .fire-cap,.tree-cap{position:absolute;left:0;right:0;bottom:4vmin;text-align:center;text-shadow:0 .3vmin 1.2vmin rgba(0,0,0,.8)}
@@ -169,7 +169,7 @@ body:not(.still) .string-lights i{animation:tw 2.4s ease-in-out infinite}.string
 .dash.n2 .tile,.dash.n4 .tile{flex-basis:48.6%}.dash.n1 .tile{flex-basis:100%}
 .tile-l{font-size:2vmin;letter-spacing:.22em;text-transform:uppercase;color:var(--accent,${p.accent});margin-bottom:1.2vmin}
 .tile .rot-box{min-height:14vmin}.tile .msg-t{font-size:3vmin}.tile .card{padding:1.6vmin 2vmin}
-.tile .rot-box.photo .pola{max-width:90%}.tile .pola.big .pola-img{width:min(34vw,30vh)}
+.tile .rot-box.photo .pola{max-width:90%}.tile .pola.big .pola-img{width:30vh;width:min(34vw,30vh)}
 .clk{font-size:12vmin;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;color:var(--light,${p.light})}.clk-d{font-size:2.8vmin;margin-top:1vmin}
 .agenda{list-style:none;margin:0;padding:0;text-align:left;font-size:2.3vmin}.agenda li{margin:.8vmin 0}.agenda b{color:var(--accent,${p.accent})}
 .tq-n{font-size:2.4vmin;letter-spacing:.2em;text-transform:uppercase}
@@ -187,7 +187,7 @@ body:not(.still) .string-lights i{animation:tw 2.4s ease-in-out infinite}.string
 .poll-o{width:30vw;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.poll-b{display:block;height:4vmin;border-radius:1vmin;background:var(--accent,${p.accent});transition:width .8s ease}.poll-n{min-width:5vmin;text-align:left}
 .wheel{width:52vmin;height:52vmin;margin:1vmin 0}
 .bingo{display:flex;flex-wrap:wrap;gap:1.4vmin;justify-content:center;max-width:86vw;margin-top:2vmin}.bingo-c{font-size:2.4vmin;padding:1.2vmin 1.8vmin}.bingo-c.last{font-size:4vmin;background:rgba(232,196,106,.35)}
-.gw{display:flex;gap:4vmin;align-items:center;justify-content:center}.gw .pola.big .pola-img{width:min(40vw,52vh)}
+.gw{display:flex;gap:4vmin;align-items:center;justify-content:center}.gw .pola.big .pola-img{width:52vh;width:min(40vw,52vh)}
 .np-title{font-family:${FONTS.mono};letter-spacing:.15em}
 .np{flex-direction:row;gap:2.4vmin;align-items:stretch;margin-top:2vmin}
 .np-map{flex:1.6;position:relative;overflow:hidden;min-height:30vh}.np-map canvas{position:absolute;left:0;top:0;width:100%;height:100%}
@@ -224,7 +224,10 @@ body:not(.still) .m-success{animation:pulse 1.2s ease-in-out infinite}
  .choices{width:90vw}.choice{flex-basis:100%}.poll{width:90vw}.poll-o{width:34vw}.lb{width:88vw}.m-lines{min-width:88vw;font-size:2.8vmin}
 }
 @media (prefers-reduced-motion:reduce){.holder,.card,.pola-set,.cd-v,.choice{transition:none!important}.string-lights i,.m-success{animation:none!important}}
-.still .holder,.still .card,.still .pola-set,.still .cd-v{transition:none!important}`);
+.still .holder,.still .card,.still .pola-set,.still .cd-v{transition:none!important}
+.q-static .string-lights i,.q-static .m-success{animation:none!important}.q-static .holder,.q-static .card,.q-static .pola-set,.q-static .cd-v{transition:none!important}
+.nogap .hd>*,.nogap .cd>*,.nogap .split>*,.nogap .pola-set>*,.nogap .dash>*,.nogap .choices>*,.nogap .choice>*,.nogap .tq-foot>*,.nogap .lb li>*,.nogap .poll-r>*,.nogap .bingo>*,.nogap .gw>*,.nogap .np>*,.nogap .np-side>*,.nogap .np-row>*,.nogap .np-foot>*,.nogap .mem-years>*,.nogap .side>*{margin:1vmin}
+.noar .pola-img{height:0;padding-bottom:75%}.noar .pola-img img,.noar .pola-img canvas{position:absolute;left:0;top:0}`);
 }
 
 function notConfigured(esc, message) {
@@ -270,7 +273,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
     const full = feed.display(state, exp, pack, nowMs, svc.codesFor);
     // Pages are cached by players for up to a year: no guest content and no personal names either
     // (first names, roulette names, the people in Secret Santa); they arrive from the feed at run time.
-    snapshot = { ...full, exp: { ...full.exp, names: [] }, messages: [], photos: [], memories: [], trivia: { state: 'idle' }, poll: null, guesswho: null,
+    snapshot = { ...full, exp: { ...full.exp, names: [] }, messages: [], photos: [], memories: [], mem_page: null, trivia: { state: 'idle' }, poll: null, guesswho: null,
       roulette: { names: [], current: null, remaining: 0, turns: 0 }, bingo: { phrases: 0, called: [], called_count: 0, players: 0 }, santa: { drawn: false, people: 0 } };
   }
   if (!snapshot) {
@@ -311,6 +314,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
     origin: exp && exp.base_url ? exp.base_url : '',
     poll_ms: clampInt(opts.pollMs, 200, 600000, 20000),
     live_poll_ms: clampInt(opts.livePollMs, 200, 60000, 4000),
+    rot_ms: opts.rotMs ? clampInt(opts.rotMs, 50, 600000, 0) : 0,   // tests only (never from widget config)
     quality: ['auto', 'high', 'standard', 'low', 'static'].includes(cfg.quality) ? cfg.quality : 'inherit',
     reduced_motion: cfg.reduced_motion === true || cfg.reduced_motion === 'true',
     theme: themeId,

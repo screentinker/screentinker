@@ -120,6 +120,7 @@ function dashboardRoutes(ctx) {
         x.now = F.nowShowing(e, t);
         // Removal records are bookkeeping: the dashboard needs only how many there are.
         x.mem_tombstones = { removed: (e.mem_tombstones || []).filter((z) => z.kind === 'removed').length, withdrawn: (e.mem_tombstones || []).filter((z) => z.kind === 'withdrawn').length };
+        x.mem_shown = F.memoryPage(e, null, 1).page.total;
         x.offset_min = M.offsetMinutes(e.timezone, t);
         Object.assign(x, c);
         return x;
@@ -347,7 +348,7 @@ function kioskRoutes(ctx) {
       const k = who(req, 'display');
       const s = svc.store.load(req.kioskWorkspaceId);
       const e = liveExp(s, k.expId);
-      return F.display(s, e, packOf(e), svc.now(), svc.codesFor);
+      return F.display(s, e, packOf(e), svc.now(), svc.codesFor, { memAfter: req.query && typeof req.query.mem_after === 'string' ? req.query.mem_after : null });
     }],
     // A photo: approved, of this experience. Either code may load it (both kinds of page show photos).
     ['GET', '/photo/:pid', (req, p) => {

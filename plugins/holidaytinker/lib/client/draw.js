@@ -409,6 +409,8 @@ Fireplace.prototype.draw = function (ctx, w, h, t, dt) {
   ctx.drawImage(glowSprite('#ffcf7a', 128), L.ox + L.ow * 0.2, baseY - L.oh * 0.35, L.ow * 0.6, L.oh * 0.5);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
+  // Sparks too stay inside the opening (the clip above): never over the stonework or the mantel.
+  this.sparks.draw(ctx, w, h, t, dt);
   ctx.restore();
   // Logs and the glowing bed beneath them.
   var lx = L.ox + L.ow * 0.18, ly = L.oy + L.oh * 0.80, lw = L.ow * 0.64, lh = L.oh * 0.09;
@@ -424,7 +426,6 @@ Fireplace.prototype.draw = function (ctx, w, h, t, dt) {
     ctx.strokeStyle = '#8a5a34'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ww / 2 - lh * 0.5, 0, lh * 0.22, 0, 6.2832); ctx.stroke();
     ctx.restore();
   }
-  this.sparks.draw(ctx, w, h, t, dt);
 };
 
 /* ---------------------------------------------------------------- the tree */
