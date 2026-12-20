@@ -161,8 +161,6 @@ class MainActivity : AppCompatActivity() {
     private var currentOrientation: String? = null
 
     private val handler = Handler(Looper.getMainLooper())
-    private var remoteStreaming = false
-    private var screenshotStreamRunnable: Runnable? = null
     private var playbackStarted = false
 
     // Multi-tap BACK/ESC for hidden settings menu.
@@ -1794,14 +1792,6 @@ class MainActivity : AppCompatActivity() {
             try { offlinePersistExecutor.execute(updateCache) } catch (_: Throwable) { updateCache.run() }
         }
 
-        wsService?.onScreenshotRequest = {
-            // Handled by service now
-        }
-
-        wsService?.onRemoteStart = {
-            // Handled by service now
-        }
-
         // Provide screenshot callback to service (composite capture on main thread).
         // Capture the window content (not just rootView) so the reparented #109 PiP layer
         // is included in remote-view screenshots.
@@ -1816,11 +1806,6 @@ class MainActivity : AppCompatActivity() {
         }
         wsService?.onCaptureScreenshot = {
             capturePlayerScreenshot()
-        }
-
-        wsService?.onRemoteStop = {
-            remoteStreaming = false
-            stopScreenshotStreaming()
         }
 
         // #talk: duck the playlist (mute + freeze video) while a call/PA is active, so the
@@ -2696,17 +2681,6 @@ class MainActivity : AppCompatActivity() {
         showStatus(suspendGate.cardText, force = true)
     }
 
-    private fun captureAndSendScreenshot() {
-        Log.i("MainActivity", "Capturing screenshot")
-        val base64 = capturePlayerScreenshot()
-        if (base64 != null) {
-            Log.i("MainActivity", "Screenshot captured, size=${base64.length} chars, sending...")
-            wsService?.sendScreenshot(base64)
-        } else {
-            Log.e("MainActivity", "Screenshot capture returned null!")
-        }
-    }
-
     /** Blocking capture (WebSocketService calls it from its own background thread). */
     private fun capturePlayerScreenshot(): String? =
         screenshotCapture.captureView(captureRoot, 40, ::nativeVideoSurface)
@@ -2715,24 +2689,6 @@ class MainActivity : AppCompatActivity() {
         if (::mediaPlayer.isInitialized && mediaPlayer.isUsingNativeVideoPlane()) {
             nativePlayerView.videoSurfaceView as? android.view.SurfaceView
         } else null
-
-    private fun startScreenshotStreaming() {
-        stopScreenshotStreaming()
-        screenshotStreamRunnable = object : Runnable {
-            override fun run() {
-                if (remoteStreaming) {
-                    captureAndSendScreenshot()
-                    handler.postDelayed(this, 1000) // ~1 FPS
-                }
-            }
-        }
-        handler.post(screenshotStreamRunnable!!)
-    }
-
-    private fun stopScreenshotStreaming() {
-        screenshotStreamRunnable?.let { handler.removeCallbacks(it) }
-        screenshotStreamRunnable = null
-    }
 
     private fun handleRemoteKey(keycode: String) {
         // Use shell `input keyevent` for system keys (HOME, BACK, etc.)
@@ -3388,7 +3344,6 @@ class MainActivity : AppCompatActivity() {
         try { wsService?.onPowerWindow = null } catch (e: Throwable) { }
         try { wsService?.onBeforeBlank = null } catch (e: Throwable) { }
         try { wsService?.onCaptureScreenshot = null } catch (e: Throwable) { }
-        remoteStreaming = false
         // #talk video: drop the bus listener (it holds `this`) and release the renderer.
         try { com.remotedisplay.player.remote.TalkVideoBus.listener = null } catch (e: Throwable) { }
         try { talkRenderer?.let { pipLayout.removeView(it); it.release() }; talkRenderer = null } catch (e: Throwable) { }
@@ -3424,10 +3379,7 @@ class MainActivity : AppCompatActivity() {
         zoneManager?.cleanup()
         wallZones?.stop()
         if (::pipOverlay.isInitialized) pipOverlay.clear(null) // #109: tear down overlay WebView
-        if (::mediaPlayer.isInitialized) {
-            stopScreenshotStreaming()
-            mediaPlayer.release()
-        }
+        if (::mediaPlayer.isInitialized) mediaPlayer.release()
         if (::screenshotCapture.isInitialized) screenshotCapture.release()
         if (bound) {
             try { unbindService(connection) } catch (_: Exception) {}
