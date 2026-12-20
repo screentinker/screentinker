@@ -10,8 +10,18 @@ off). It adds no dependencies: it uses Node built-ins and two things the server 
 - **Docker or a package install:** copy the folder to `$DATA_DIR/plugins/holidaytinker`
   (a drop-folder install survives upgrades). Optionally click **Pin** in Admin > Plugins to lock the
   tree to its current hash.
-- **Not supported:** uploading it as a dashboard zip. The zip allowlist accepts only `index.js` on the
-  server side, and HolidayTinker is split into `lib/` modules on purpose.
+- **Not supported:** uploading it as a dashboard zip (Admin > Plugins upload). Core's zip allowlist
+  accepts only `plugin.json`, `index.js`, `README.md`, `LICENSE` and `public/**`, at most 64 files;
+  HolidayTinker has `lib/`, `packs/` and `docs/`. The release package is a zip to **extract** into the
+  drop folder, not to upload.
+
+## Upgrading from 0.9.0-experimental
+
+Replace the folder and restart. Stored data upgrades itself on first load: memories imported from
+TimeTinker or saved from messages by 0.9 are **held off the screens** until confirmed (their authors'
+consent to reuse was never recorded); see TIMETINKER-INTEGRATION.md, "Memories from before 0.10".
+TimeTinker archives must come from TimeTinker 1.1 or later. A HolidayTinker 0.10 backup restored into
+0.9 would lose the new memory fields; take a backup before upgrading and keep it to roll back.
 
 ## 2. Enable
 
