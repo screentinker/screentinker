@@ -353,8 +353,10 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
   const title = (exp && exp.name) || pack.demo.title;
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="st-widget" content="holidaytinker"><meta name="referrer" content="no-referrer">'
+    // security-ok(server-html-interp): title escaped; palette colors validated #rrggbb by the pack loader
     + `<title>${esc(title)}</title><style>${css(theme.palette)}</style></head>`
     + `<body class="f-${esc(theme.font)} r-${esc(theme.renderer)}"><canvas id="bgs"></canvas><canvas id="bg"></canvas><div id="vig"></div><div id="stage"></div>`
+    // security-ok(server-html-interp): scriptJson escapes < > & and line separators; timeline and engine are this plugin's own source files
     + `<script>var HT_CFG=${scriptJson(htCfg)};</script><script>${timeline}</script><script>${engine}</script></body></html>`;
 }
 

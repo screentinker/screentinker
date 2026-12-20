@@ -517,6 +517,7 @@
       ['holidaytinker-tree', 'Tree'], ['holidaytinker-photos', 'Photo wall'], ['holidaytinker-messages', 'Messages'], ['holidaytinker-dinner', 'Dinner countdown'], ['holidaytinker-trivia', 'Trivia'],
       ['holidaytinker-activities', 'Games'], ['holidaytinker-memories', 'Memories'], ['holidaytinker-northpole', 'North Pole Operations'], ['holidaytinker-morning', 'Christmas morning'], ['holidaytinker-demo', 'Five-Minute Christmas']];
     function refresh() {
+      // security-ok(dom-html-sink): the server's own widget render (every value escaped there) into an iframe sandboxed without allow-same-origin
       call('POST', ep('/preview'), { widget: previewOpts.widget, scene: previewOpts.scene, theme: previewOpts.theme, quality: previewOpts.quality }).then(function (j) { frame.srcdoc = j.html; }).catch(function (er) { toast(er.message, true); });
     }
     setTimeout(refresh, 0);

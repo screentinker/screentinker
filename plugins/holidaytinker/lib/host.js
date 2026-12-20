@@ -31,6 +31,7 @@ function find(key, resolver) {
 }
 
 function qrcode() {
+  // security-ok(dynamic-require): the fixed package name qrcode, resolved from the ScreenTinker server directory; no request data
   return find('qrcode', () => require(require.resolve('qrcode', { paths: serverDirs() })));
 }
 
@@ -38,6 +39,7 @@ function coreLib(name) {
   return find('lib:' + name, () => {
     for (const d of serverDirs()) {
       const file = path.join(d, 'lib', `${name}.js`);
+      // security-ok(dynamic-require): name is one of the fixed literals image-ops or image-dims (below), joined to the server's own lib directory
       try { require.resolve(file); return require(file); } catch { /* next */ }
     }
     return null;
