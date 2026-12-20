@@ -1043,6 +1043,7 @@ SCENES.closing = function () {
 function startAudio() {
   if (!CFG.opts.audio_url || CFG.preview) return;
   try {
+    // security-ok(url-sink): audio_url is resolved on the server from the operator's own content library and kept only if it starts with http(s):// or /uploads/ (lib/render.js)
     var a = new Audio(); a.loop = true; a.volume = clamp(Number(CFG.opts.volume) || 0.4, 0, 1); a.src = CFG.opts.audio_url;
     var pr = a.play(); if (pr && pr['catch']) pr['catch'](function () { /* autoplay refused: stay silent */ });
     R.audio = a;

@@ -26,7 +26,8 @@ function svg(text, { dark = '#000000', light = '#ffffff', margin = 2 } = {}) {
     }
   }
   const safe = (c) => (/^#[0-9a-fA-F]{6}$/.test(c) ? c : '#000000');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges" role="img" aria-label="QR code">`
+  // security-ok(server-html-interp): dim and the path data are integers; colors pass a #rrggbb check
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges" role="img" aria-label="QR code">`   // security-ok(server-html-interp): integers and #rrggbb colors only, as above
     + `<rect width="${dim}" height="${dim}" fill="${safe(light)}"/><path d="${d}" fill="${safe(dark)}"/></svg>`;
 }
 
