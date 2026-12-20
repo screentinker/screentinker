@@ -1,0 +1,20 @@
+[
+  { "lang": "English", "text": "Merry Christmas" },
+  { "lang": "Spanish", "text": "Feliz Navidad" },
+  { "lang": "French", "text": "Joyeux Noël" },
+  { "lang": "German", "text": "Frohe Weihnachten" },
+  { "lang": "Italian", "text": "Buon Natale" },
+  { "lang": "Portuguese", "text": "Feliz Natal" },
+  { "lang": "Dutch", "text": "Vrolijk kerstfeest" },
+  { "lang": "Swedish", "text": "God jul" },
+  { "lang": "Finnish", "text": "Hyvää joulua" },
+  { "lang": "Polish", "text": "Wesołych Świąt" },
+  { "lang": "Irish", "text": "Nollaig Shona" },
+  { "lang": "Welsh", "text": "Nadolig Llawen" },
+  { "lang": "Hawaiian", "text": "Mele Kalikimaka" },
+  { "lang": "Māori", "text": "Meri Kirihimete" },
+  { "lang": "Swahili", "text": "Krismasi Njema" },
+  { "lang": "Mandarin", "text": "圣诞快乐" },
+  { "lang": "Japanese", "text": "メリークリスマス" },
+  { "lang": "Greek", "text": "Καλά Χριστούγεννα" }
+]

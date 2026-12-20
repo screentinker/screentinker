@@ -1,0 +1,67 @@
+# Christmas 2026: the guide
+
+## Five minutes to a Christmas screen
+
+1. Plugins > HolidayTinker: answer the five wizard questions.
+2. Display designer: copy the display code.
+3. Widgets > New widget > "HolidayTinker: whole experience" > paste the code > save.
+4. Add the widget to the TV's playlist. Done: it follows the Christmas schedule by itself.
+
+Want to see everything now? Overview > **Load the demonstration family**, then **Start demo**: every
+screen with this experience plays The Five-Minute Christmas.
+
+## The four looks
+
+- **Classic Christmas:** deep evergreen, warm gold and burgundy, ornaments swinging along the top,
+  soft bokeh lights and snow.
+- **Winter Wonderland:** midnight blue and silver, a moon with its halo, layered snowy hills and
+  pines, mist and three depths of snow, frosted-glass cards.
+- **North Pole Operations:** a mission-control screen; terminal cards, a scan line, a grid.
+- **Cozy Christmas:** a warm room glow, a string of bulbs, drifting embers.
+
+## Scenes
+
+- **Countdown:** days, hours, minutes, seconds, ticking digits; "Merry Christmas" (with first names if
+  you allowed them) all of Christmas Day; then counts to next year.
+- **Dashboard:** up to six tiles: clock, countdown, dinner, greeting, messages, photos, coming up, QR,
+  a family tile.
+- **Fireplace:** stone surround, mantel and stockings, flickering flame tongues, logs, rising embers,
+  the room lit by the fire. Fire intensity: gentle, cozy, roaring. Silent unless you choose a crackle
+  sound from your content library (paste its id into the widget).
+- **Tree:** five tiers, garland, light patterns (twinkle, chase, steady, rainbow, warm), baubles, a
+  glowing star, presents, snow. Optionally an ornament per approved message or trivia player.
+- **North Pole Operations:** an original map of fictional islands, the route flown so far, a radar
+  sweep around the sleigh, sleigh and reindeer status, cookie reserves, present inventory, next stop,
+  the arrival countdown, presents delivered, cookies enjoyed, flight weather, a log and greetings in
+  many languages. Always labelled "A playful holiday simulation". The last stop is the general area
+  you typed (default "Your neighborhood"); no address, no GPS, no real location.
+- **Christmas morning:** "Christmas Eve..." under the night sky, connecting to the North Pole, the
+  checklist ticked line by line (with the funny messages if you keep them), DELIVERY SUCCESSFUL,
+  confetti and your greeting, then photos and messages. Plays when its schedule line starts, when you
+  show it, or when you press Replay. A screen that joins later goes straight to the greeting.
+  Reduced motion shows the finished checklist, then the greeting, without confetti or flashing.
+- **Dinner countdown:** counts to the meal, then "Christmas dinner is ready!"; override from Overview.
+  Optional phone poll "Ready for dinner?".
+- **Trivia, games, memories, messages, photos, greeting:** see the operator guide.
+
+## The schedule
+
+| When (local) | Scene |
+| --- | --- |
+| Dec 1 00:00 to Dec 24 00:00 | Dashboard: countdown, photos, messages, greeting |
+| Dec 24 00:00 to 17:00 | Fireplace |
+| Dec 24 17:00 to Dec 25 06:00 | North Pole Operations (departure 18:00, arrival 00:30 by default) |
+| Dec 25 06:00 to 10:00 | Christmas morning |
+| Dec 25 10:00 to Dec 26 00:00 | Dashboard: dinner, photos, messages, coming up |
+| Dec 26 to Dec 31 | Memories |
+| Otherwise | Countdown |
+
+Every line can be changed, disabled or added to (Schedule tab).
+
+## The Five-Minute Christmas
+
+About 5 minutes 15 seconds: introduction, countdown (accelerated), tree, photo wall (illustrations,
+not photographs), trivia, North Pole Operations (the whole night in 45 seconds), sleigh arrival,
+delivery checklist, the morning reveal, messages, memories, the closing greeting, then it repeats.
+All fictional. Its clock is its own; the real time, the schedule and your data are untouched. The
+"Five-Minute Christmas" widget plays it on its own, with no code, for a shop window or a demo booth.

@@ -416,6 +416,10 @@ the stored value. Widget/data-source config of type `password` behaves the same.
 - `plugins/family-apps` - home kit: chores with reward coins, groceries and a dinner planner, and a
   notes board. Dashboard pages, a data source for slides, its own storage, and a fenced kiosk door
   for a touch wall.
+- `plugins/holidaytinker` - experimental seasonal experiences (Christmas 2026 first): fourteen widget
+  types drawn by an ES5 scene engine, declarative experience packs, a fenced kiosk door for screens
+  and guests' phones, its own storage. Split into `lib/` modules, so it installs bundled or as a
+  drop-folder, not as a zip.
 - `plugins/hello-page` - dashboard page. A Plugins sidebar link that opens a page in the dashboard and
   shows the context it was sent.
 - `plugins/timetinker` - experimental digital time capsules: QR submissions through a fenced kiosk

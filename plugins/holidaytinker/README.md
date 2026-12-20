@@ -1,0 +1,55 @@
+# HolidayTinker (experimental)
+
+**Make every celebration a little more memorable.**
+
+HolidayTinker turns the screens ScreenTinker already drives (a living-room TV, a lobby sign, a video
+wall, a tablet on the fridge) into seasonal experiences. **Christmas 2026** is the first experience
+pack: a countdown, a decorated tree, an animated fireplace, North Pole Operations on Christmas Eve, a
+Christmas morning "delivery confirmed" reveal, family photos and messages, and games guests join from
+their phones. Everything runs on your own server, offline, with no accounts, ads, telemetry or cloud.
+
+It is free and open source like the rest of ScreenTinker, optional, and **off by default**.
+
+## Install and enable
+
+HolidayTinker is split into `lib/` modules, so it installs **bundled** (it ships in `plugins/`) or as
+a **drop-folder** copy in `$DATA_DIR/plugins/holidaytinker`. It cannot be uploaded as a dashboard
+zip (the zip allowlist accepts only `index.js` on the server side).
+
+1. Set `PLUGINS_ENABLED=true` and restart.
+2. Admin > Plugins > HolidayTinker > Enable, then restart again.
+3. Open **Plugins > HolidayTinker** in the sidebar. The setup wizard takes about five minutes.
+4. Widgets > New widget > pick a "HolidayTinker" type > paste the display code from
+   **Display designer** > add it to a playlist or layout.
+
+Guests' phones and screens use the plugin's kiosk door, which only answers on the networks your LAN
+fence allows (by default: private networks such as home Wi-Fi). See `docs/INSTALLATION.md`.
+
+## What is in it
+
+| Widget | What it shows |
+| --- | --- |
+| Whole experience | Follows the Christmas schedule: countdown, dashboard, fireplace, North Pole, morning, memories |
+| Christmas countdown | Days, hours, minutes and seconds; "Merry Christmas" all of Christmas Day; rolls to next year |
+| Christmas dashboard | Clock, countdown, dinner, greeting, messages, photos, coming up, QR, a family tile |
+| Animated fireplace | Procedural fire, logs, embers, stockings; silent unless you pick a crackle file |
+| Christmas tree | Twinkle, chase, steady, rainbow or warm lights; an ornament per message or player |
+| Family photo wall | Polaroids under string lights |
+| Message wall | Approved holiday messages with an optional QR to send one |
+| Dinner countdown | Counts to the meal, then "Dinner is ready!"; manual override |
+| Christmas trivia | The host screen for a phone-played quiz, with scores |
+| Games | Polls, gift-opening roulette, bingo, Guess Who |
+| Christmas memories | "Christmas through the years" |
+| North Pole Operations | A playful, clearly labelled simulation of the sleigh's journey |
+| Christmas morning | The delivery checklist, the reveal and the greeting |
+| The Five-Minute Christmas | Every major scene in about five minutes, with fictional data |
+
+## Documentation
+
+`docs/` has the architecture, installation, operator guide, Christmas guide, experience-pack SDK,
+family and TimeTinker integration notes, privacy, and known limitations.
+
+## Licence and provenance
+
+MIT, like ScreenTinker. No bundled image, font, audio or video files: every visual is drawn by this
+plugin's own code (see `packs/christmas/assets/PROVENANCE.md`).

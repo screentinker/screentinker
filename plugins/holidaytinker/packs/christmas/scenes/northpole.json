@@ -1,0 +1,76 @@
+{
+  "departure": "12-24T18:00",
+  "arrival": "12-25T00:30",
+  "region": "Your neighborhood",
+  "presents_total": 2400000000,
+  "cookies_per_stop": 1,
+  "route": [
+    {
+      "name": "North Pole Workshop",
+      "x": 0.5,
+      "y": 0.1
+    },
+    {
+      "name": "Aurora Ridge",
+      "x": 0.8,
+      "y": 0.22
+    },
+    {
+      "name": "Frost Harbor",
+      "x": 0.9,
+      "y": 0.48
+    },
+    {
+      "name": "Lantern Islands",
+      "x": 0.78,
+      "y": 0.76
+    },
+    {
+      "name": "Coral Bay",
+      "x": 0.56,
+      "y": 0.88
+    },
+    {
+      "name": "Sunbright Coast",
+      "x": 0.32,
+      "y": 0.82
+    },
+    {
+      "name": "Maple Hollow",
+      "x": 0.13,
+      "y": 0.62
+    },
+    {
+      "name": "Snowcap Mountains",
+      "x": 0.12,
+      "y": 0.34
+    },
+    {
+      "name": "Evergreen Valley",
+      "x": 0.29,
+      "y": 0.22
+    },
+    {
+      "name": "Your neighborhood",
+      "x": 0.48,
+      "y": 0.48
+    }
+  ],
+  "weather": [
+    "Light snow, perfect visibility",
+    "Tailwind from the north",
+    "Aurora shimmer ahead",
+    "Clear skies, bright stars",
+    "Gentle flurries over the rooftops"
+  ],
+  "log": [
+    "Sleigh runners polished and waxed",
+    "Reindeer snack break completed",
+    "Navigation stars aligned",
+    "Bell harness tuned to perfect pitch",
+    "Gift bag reorganized by street",
+    "Hot cocoa thermos refilled",
+    "Chimney sensors calibrated",
+    "Snowfall dampeners engaged for a quiet landing"
+  ]
+}

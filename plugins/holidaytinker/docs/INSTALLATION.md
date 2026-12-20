@@ -1,0 +1,56 @@
+# Installing HolidayTinker
+
+HolidayTinker needs ScreenTinker 3.4.0 or later, self-hosted (hosted screentinker.com keeps plugins
+off). It adds no dependencies: it uses Node built-ins and two things the server already has
+(`qrcode`, and core's `lib/image-ops` worker for photos).
+
+## 1. Get the files in place
+
+- **Git checkout:** it is already in `plugins/holidaytinker` (bundled).
+- **Docker or a package install:** copy the folder to `$DATA_DIR/plugins/holidaytinker`
+  (a drop-folder install survives upgrades). Optionally click **Pin** in Admin > Plugins to lock the
+  tree to its current hash.
+- **Not supported:** uploading it as a dashboard zip. The zip allowlist accepts only `index.js` on the
+  server side, and HolidayTinker is split into `lib/` modules on purpose.
+
+## 2. Enable
+
+```
+PLUGINS_ENABLED=true
+```
+
+Restart. In **Admin > Plugins**, enable **HolidayTinker**, then restart again. A **Plugins >
+HolidayTinker** link appears in the sidebar for workspace members.
+
+## 3. Let screens and phones reach it
+
+Screens and guests' phones talk to `/api/plugin-kiosk/holidaytinker`, which core fences:
+
+- If your server or workspace has a **LAN fence** covering "screens", that fence decides.
+- Otherwise the plugin setting **"Networks screens and guests' phones may use"** decides; the default
+  `private` admits private networks such as home Wi-Fi. Only private, link-local or loopback ranges
+  may be named there. To admit a public address, put it in the workspace LAN fence.
+- Behind a reverse proxy, list it in `VIEW_TRUSTED_PROXIES` so the real client address is used.
+
+Guests on mobile data cannot join. That is deliberate: HolidayTinker does not weaken the fence.
+
+## 4. Set up
+
+Open **Plugins > HolidayTinker**. The wizard asks for a home or event name, time zone, the countdown
+moment, a theme, whether guests may join, and the address phones use to reach this server (for the
+QR code). Then add widgets: **Widgets > New widget > HolidayTinker: ...**, paste the display code
+from **Display designer**, and put the widget in a playlist or layout.
+
+## Removing it
+
+Disable it in Admin > Plugins and restart. Widgets of its types then show a quiet blank until it is
+back (core's behaviour). To remove its data first, use **Settings > Delete all HolidayTinker data**
+in each workspace, or delete `$DATA_DIR/plugin-data/holidaytinker`.
+
+## Environment variables (tests and tuning)
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HOLIDAYTINKER_POLL_MS` | 20000 (4000 live) | How often screens poll the feed |
+| `HOLIDAYTINKER_SWEEP_MS` | 45000 | Delay of the first orphan sweep after boot |
+| `HOLIDAYTINKER_SERVER_DIR` | (auto) | Where to find the server's `qrcode` and `lib/` if not found automatically |

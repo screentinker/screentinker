@@ -1,0 +1,63 @@
+/* HolidayTinker dashboard page. Colors come from the dashboard's own tokens (/plugins/_sdk.js links
+   /css/variables.css and sets data-theme), so it matches light and dark mode. */
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,Ubuntu,sans-serif;font-size:14px;line-height:1.45;background:var(--bg-primary,#0f1115);color:var(--text-primary,#e8eaf0)}
+a{color:var(--accent,#4f7cff)}
+.pad{padding:24px}
+.muted{color:var(--text-secondary,#9aa3b2)}
+.small{font-size:12px}
+h1{font-size:22px;margin:0}h2{font-size:17px;margin:0 0 12px}h3{font-size:14px;margin:16px 0 8px}
+.top{display:flex;align-items:center;gap:14px;padding:16px 20px;border-bottom:1px solid var(--border-color,#2a2f3a);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px}.brand .logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#14402b,#8c1c2b);display:flex;align-items:center;justify-content:center;font-size:19px}
+.brand small{display:block;font-size:12px;color:var(--text-secondary,#9aa3b2)}
+.grow{flex:1}
+.tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--border-color,#2a2f3a);overflow-x:auto}
+.tabs button{background:none;border:none;border-bottom:2px solid transparent;color:var(--text-secondary,#9aa3b2);padding:11px 12px;font:inherit;cursor:pointer;white-space:nowrap}
+.tabs button.on{color:var(--text-primary,#e8eaf0);border-bottom-color:var(--accent,#4f7cff)}
+.tabs .count{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:#c0392b;color:#fff;font-size:11px;text-align:center}
+main{padding:20px;max-width:1180px}
+.card{background:var(--bg-secondary,#161a22);border:1px solid var(--border-color,#2a2f3a);border-radius:12px;padding:16px;margin-bottom:16px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.row>*{min-width:0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+label{display:block;font-size:12px;color:var(--text-secondary,#9aa3b2);margin:10px 0 4px}
+input[type=text],input[type=number],input[type=url],input[type=time],input[type=date],select,textarea{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-color,#2a2f3a);background:var(--bg-input,#0f1115);color:inherit;font:inherit;min-height:38px}
+textarea{min-height:90px;resize:vertical}
+.check{display:flex;gap:8px;align-items:center;margin:10px 0;color:inherit;font-size:14px}
+.check input{width:18px;height:18px}
+button.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;min-height:38px;border-radius:8px;border:1px solid var(--border-color,#2a2f3a);background:var(--bg-tertiary,#1e2330);color:inherit;font:inherit;cursor:pointer}
+button.btn:hover{filter:brightness(1.15)}
+button.btn.primary{background:var(--accent,#4f7cff);border-color:var(--accent,#4f7cff);color:#fff}
+button.btn.danger{border-color:#c0392b;color:#ff8a80}
+button.btn.small{padding:4px 10px;min-height:30px;font-size:13px}
+button.btn:disabled{opacity:.5;cursor:not-allowed}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.pill{display:inline-block;padding:2px 9px;border-radius:10px;font-size:12px;background:var(--bg-tertiary,#1e2330);border:1px solid var(--border-color,#2a2f3a)}
+.pill.ok{background:rgba(46,160,90,.2);border-color:rgba(46,160,90,.5)}.pill.warn{background:rgba(230,160,40,.2);border-color:rgba(230,160,40,.5)}.pill.bad{background:rgba(192,57,43,.2);border-color:rgba(192,57,43,.5)}
+.now{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.now .big{font-size:20px;font-weight:700}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--border-color,#2a2f3a);vertical-align:top}th{font-size:12px;color:var(--text-secondary,#9aa3b2);font-weight:600}
+td input,td select{min-height:32px;padding:4px 6px}
+.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all;background:var(--bg-input,#0f1115);border:1px solid var(--border-color,#2a2f3a);border-radius:8px;padding:8px}
+.preview{position:relative;width:100%;aspect-ratio:16/9;border-radius:10px;overflow:hidden;border:1px solid var(--border-color,#2a2f3a);background:#000}
+.preview.portrait{aspect-ratio:9/16;max-width:420px}
+.preview iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.themes{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.theme{display:flex;flex-direction:column;justify-content:flex-start;border:2px solid var(--border-color,#2a2f3a);border-radius:10px;padding:10px;cursor:pointer;background:none;color:inherit;font:inherit;text-align:left}
+.theme.on{border-color:var(--accent,#4f7cff)}
+.swatch{display:flex;height:34px;border-radius:6px;overflow:hidden;margin-bottom:8px}.swatch i{flex:1}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.ph{border:1px solid var(--border-color,#2a2f3a);border-radius:10px;overflow:hidden;background:var(--bg-tertiary,#1e2330)}
+.ph img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#222}
+.ph .meta{padding:8px;font-size:12px}
+.msgs .m{border:1px solid var(--border-color,#2a2f3a);border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:flex-start}
+.msgs .m .t{flex:1;white-space:pre-wrap;word-break:break-word}
+.steps{display:flex;gap:6px;margin-bottom:14px}.steps i{flex:1;height:4px;border-radius:2px;background:var(--border-color,#2a2f3a)}.steps i.on{background:var(--accent,#4f7cff)}
+.wizard{max-width:640px;margin:30px auto}
+.hint{font-size:12px;color:var(--text-secondary,#9aa3b2);margin-top:4px}
+.notice{border-left:3px solid var(--accent,#4f7cff);padding:8px 12px;background:var(--bg-tertiary,#1e2330);border-radius:6px;margin:10px 0;font-size:13px}
+#toast{position:fixed;right:16px;bottom:16px;max-width:420px;padding:10px 14px;border-radius:10px;background:#222a;color:#fff;backdrop-filter:blur(6px);opacity:0;transition:opacity .25s;pointer-events:none}
+#toast.show{opacity:1}#toast.err{background:#8e2a1f}
+.santa-codes td{font-family:ui-monospace,monospace}
+@media (max-width:640px){main{padding:12px}.tabs button{padding:10px 8px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
