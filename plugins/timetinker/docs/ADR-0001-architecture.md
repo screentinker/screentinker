@@ -53,13 +53,17 @@ What the repository offers a plugin (read from `docs/plugins.md`, `server/lib/pl
 
 5. **Tokens are derived, not stored.** The plugin keeps one random 32-byte secret in its data dir
    (`secret.key`, mode 0600). Submission and display codes are `HMAC(secret, purpose|campaign|rotation)`,
-   so rotating a campaign's codes (bump `rotation`) revokes every printed QR code at once. Receipts and
-   challenge coin claim codes are random 128-bit values stored only as SHA-256 hashes.
+   so rotating a campaign's codes (bump `rotation`) revokes every printed QR code at once. Receipts are
+   derived too (`HMAC(secret, receipt|entry id)`, 120 bits shown to the participant) and stored only as
+   SHA-256; challenge coin claim codes are random 128-bit values stored only as SHA-256. Whoever holds
+   the database and `secret.key` (a disaster-recovery backup) can recompute receipts, and can read
+   every entry anyway.
 
 6. **Private by default.** A new capsule is `private`; a participant's default visibility is
    `private`. Private capsules are readable only by their owner (the signed-in user), and only after
-   their reveal once sealed. Campaign submissions marked private are not shown to moderators before
-   the reveal and are never displayed. A scheduled reveal is a policy enforced by this server, not
+   their reveal once sealed. The text of campaign submissions marked private is not shown to
+   moderators before the reveal (the name entered, the question and the time are) and is never
+   displayed; workspace admins can read it after the reveal, and their full backups contain it. A scheduled reveal is a policy enforced by this server, not
    cryptographic time-locking: an operator with the database can read everything.
 
 7. **Bounded everything.** Text limits, per-participant caps, list limits, paginated queries, a
@@ -89,6 +93,14 @@ What the repository offers a plugin (read from `docs/plugins.md`, `server/lib/pl
 13. **What people wrote is immutable in the database.** Triggers refuse rewriting a submission's text
    or an original prediction; dates are validated as real calendar values; one shared wall-clock
    conversion (`public/tz.js`) for server and dashboard.
+
+14. **Display eligibility and portable eligibility are separate (1.1.0).** `feed.isDisplayable` decides
+   what this event's screens show (including `event_display`); `feed.isPortable` decides what may leave
+   the event in a public archive: displayable, `public_anonymous` or `public_attributed` only, and a
+   separate reuse consent (`submissions.consent_reuse`, migration 5, 0 for every existing row).
+   Consent can be withdrawn and never broadened, nor visibility changed (trigger). Public archives
+   state `withdrawn` ids and per-campaign `complete` so an importer can reconcile explicitly; there is
+   no live cross-plugin API to do it automatically. Found by an independent review (P1, P2).
 
 ## Out of scope for 1.0 (documented follow-ups)
 

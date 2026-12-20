@@ -42,6 +42,9 @@
 - The scheduler runs every 15 seconds. If the server was down across the deadline and the reveal
   time, the first pass after start seals AND reveals (tested), and Scheduled reveals shows how late
   it was. Reveals are recorded once, however many passes or processes run.
+  Until that first pass, screens are already told the truth: "closed" after the deadline (no more
+  invitations to take part) and "opening" after the reveal time, with no entry text until the reveal
+  is recorded.
 - Time comes from the server's own clock: keep it synchronised (NTP). If the wall clock jumps forward
   by more than 5 minutes between passes, reveals are held for two passes (about 30 seconds) and the
   jump is logged; after that the new time is trusted, because a server cannot tell a correction from a
@@ -56,6 +59,14 @@
 | Codes revoked, campaign or workspace deleted, plugin disabled, screen outside the fence (401, 403, 404, 410) | Drops that campaign's entries at once, including the one on screen, and shows "This display is not available right now"; the QR code is hidden. It keeps asking (every minute) and recovers by itself when access returns |
 | An entry hidden or rejected after the reveal | Gone at the next refresh (30 seconds) |
 | Physically offline when access is revoked | Cannot know: it keeps showing what it had until it reconnects or reloads. Revocation reaches a screen only when it can talk to the server |
+
+## Removing an entry when its author asks
+
+Moderation > the entry's row: **Hide** takes it off every screen at the next refresh but keeps it
+(moderators and backups still have it). **Delete** (workspace admins) erases it for good, with its
+prediction, votes and coin links. Neither reaches copies made before: if the entry was in a public
+archive you downloaded, or HolidayTinker imported it, export a fresh public archive and run
+HolidayTinker's **Reconcile** (it lists the withdrawn entry and removes its copy).
 
 ## After the reveal
 
@@ -89,6 +100,14 @@ clock. Delete it afterwards (Campaigns > open it > Delete). The API accepts othe
 New campaign from **Christmas: Dear Future Me** (reveal suggested for 25 December 2027, 09:00 UTC; set
 your zone). For a family wall, use a private capsule per person (My capsules) instead: those stay
 private to each signed-in member.
+
+## Public archives and other collections
+
+Import and export > **Download public archive** gives only entries whose authors chose a public
+visibility (never event-only, never private), that a moderator approved, that are revealed, and whose
+authors ticked "keep it for future memories". It is what HolidayTinker imports as memories. Each
+archive also lists, per campaign, entries that were shared but are now hidden, rejected or pending
+(`withdrawn`), so the importer can remove its copies; it does not contain their text.
 
 ## Backup and restore
 

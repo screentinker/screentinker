@@ -1,4 +1,4 @@
-# Proposed release notes: TimeTinker 1.0.0-experimental
+# Proposed release notes: TimeTinker 1.1.0-experimental
 
 **New (experimental, optional): TimeTinker, digital time capsules for your screens.** Capture today.
 Discover tomorrow.
@@ -14,10 +14,16 @@ Discover tomorrow.
 - Self-hosted only: enable with `PLUGINS_ENABLED=true` and Admin > Plugins. Phones and screens must
   be on the site network (LAN fence). Not available on screentinker.com hosted.
 
+- Event-only entries stay at the event: they are shown on that event's screens and never written to
+  a public archive. Keeping an entry for future memories (another collection, next year's screens)
+  is a separate, optional consent on the phone; older entries never gain it.
+- Public archives say which earlier entries were withdrawn, so HolidayTinker can reconcile its copies.
+- Organizers can delete a single entry for good when its author asks.
 - Disaster-recovery backup and restore tools (`plugins/timetinker/tools/`); ScreenTinker's own
   backup script does not include plugin data, so add them to your routine.
 
-Known limitations: text only (no photos or video yet); no email delivery; internet-facing submissions
+Known limitations: copies already downloaded or imported elsewhere are not changed when an entry is
+hidden or deleted here (reconcile them from a fresh archive); text only (no photos or video yet); no email delivery; internet-facing submissions
 need a separate ingress that is not part of this version; a screen that is physically offline
 keeps showing what it had until it reconnects, even if access was revoked meanwhile; sharing a private capsule with chosen
 people is not available yet; ScreenTinker's backup script does not include plugin data (see the
