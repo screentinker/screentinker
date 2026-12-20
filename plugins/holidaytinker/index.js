@@ -101,7 +101,10 @@ function activate(api) {
       if (n) log(`removed the HolidayTinker data of ${n} deleted workspace(s)`);
     } catch (e) { log('sweep failed:', e && e.message); }
   };
-  const s1 = setTimeout(sweep, SWEEP_FIRST_MS);
+  const s1 = setTimeout(() => {
+    try { const n = store.sweepTemps(); if (n) log(`removed ${n} leftover temporary file(s)`); } catch (e) { log('cleanup failed:', e && e.message); }
+    sweep();
+  }, SWEEP_FIRST_MS);
   if (s1.unref) s1.unref();
   const s2 = setInterval(sweep, SWEEP_EVERY_MS);
   if (s2.unref) s2.unref();

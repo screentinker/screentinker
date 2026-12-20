@@ -197,7 +197,7 @@ describe('holidaytinker enabled', () => {
     assert.equal((await send({ text: 'no consent', consent: false })).status, 400);
     assert.equal((await send({ text: 'x'.repeat(281) })).status, 400);
     assert.equal((await c.call(null, 'POST', KIOSK + '/join/message', 'x'.repeat(20000), { ...key(exp.join_code), 'Content-Type': 'application/json' })).status, 413, 'the 16 KiB door limit');
-    const r = await send({ text: 'Merry Christmas from Bram <img src=x onerror=alert(1)>', nick: 'Bram' });
+    const r = await send({ text: 'Merry Christmas from Bram <img src=x onerror=alert(1)>', nick: 'Bram', show_name: true });   // named only by explicit choice
     assert.equal(r.status, 201);
     let d = await c.call(null, 'GET', KIOSK + '/display', undefined, key(exp.display_code));
     assert.equal(d.body.messages.length, 0, 'pending never reaches a screen');

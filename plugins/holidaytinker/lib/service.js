@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const M = require('./model');
 const T = require('./timeline');
 const A = require('./activities');
+const integrations = require('./integrations');
 const { sessionKey } = require('./codes');
 
 const L = M.LIMITS;
@@ -29,6 +30,18 @@ function normalise(s) {
   if (!s.settings || typeof s.settings !== 'object') s.settings = { setup_done: false };
   // Experiences saved by an older build get any fields added since.
   s.experiences = s.experiences.map((e) => ({ ...A.emptyActivities(), ...e }));
+  for (const e of s.experiences) {
+    if (!Array.isArray(e.memories)) e.memories = [];
+    if (!Array.isArray(e.mem_imports)) e.mem_imports = [];
+    if (!Array.isArray(e.mem_tombstones)) e.mem_tombstones = [];
+    for (const m of e.memories) {
+      // Saved by a build before provenance and reuse consent (P1, P2, H1): whether the author ever
+      // agreed to reuse cannot be known, so the copy is held off the screens until the operator
+      // re-imports it from a current TimeTinker archive (which confirms it) or removes it.
+      if (m.source === 'timetinker' && !m.src && !m.legacy) { m.legacy = 'timetinker'; m.hold = true; }
+      if (m.source === 'messages' && !m.msg && !m.kept_at && !m.legacy) { m.legacy = 'messages'; m.hold = true; }
+    }
+  }
   return s;
 }
 
@@ -82,7 +95,7 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
       demo: { state: 'stopped', started_at: null, position_ms: 0, speed: 1 },
       demo_data: false,
       codes: { display: 1, join: 1 },
-      memories: [],
+      memories: [], mem_imports: [], mem_tombstones: [],
       ...A.emptyActivities(),
     };
     applyExperience(e, b, p, { creating: true });
@@ -231,7 +244,7 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
       copy.roulette.names = src.roulette.names.slice();
       copy.roulette.remaining = src.roulette.names.slice();
       copy.dinner = { ...src.dinner, votes: {}, state: 'auto' };
-      copy.memories = [];
+      copy.memories = []; copy.mem_imports = []; copy.mem_tombstones = [];
       s.experiences.push(copy);
       store.indexSet(copy.id, ws);
       audit(s, 'experience.duplicate', copy.id);
@@ -340,6 +353,11 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
     const keep = new Map(s.experiences.map((e) => [e.id, (e.guests.retention_days || 30) * DAY]));
     const before = s.messages.length;
     s.messages = s.messages.filter((m) => m.source !== 'guest' || !keep.has(m.exp) || t - m.created_at < keep.get(m.exp));
+    // Guest sessions (a nickname and when the phone was last seen) follow the same period.
+    for (const e of s.experiences) {
+      const limit = keep.get(e.id);
+      for (const [k, v] of Object.entries(e.sessions || {})) if (!v || !Number.isFinite(v.seen) || t - v.seen >= limit) delete e.sessions[k];
+    }
     return before - s.messages.length;
   }
 
@@ -370,8 +388,10 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
       if (s.messages.filter((m) => m.exp === e.id).length >= L.messages) throw M.conflict('the message wall is full');
       const msg = {
         id: crypto.randomUUID(), exp: e.id, text: M.cleanText(b.text, L.message, 'message', { multiline: true }),
-        nick: M.optText(b.nick, L.nickname, 'nickname'), attributed: b.show_name !== false, status: 'pending', source: 'guest',
-        consent: true, session: sk, created_at: now(), decided_at: null,
+        // Named only when the guest saw and ticked "show my nickname" (the box exists only when the
+        // experience shows nicknames). Kept as a memory only with its own, separate consent.
+        nick: M.optText(b.nick, L.nickname, 'nickname'), attributed: !!(e.guests.attribution && b.show_name === true), status: 'pending', source: 'guest',
+        consent: true, keep: b.keep_memory === true, session: sk, created_at: now(), decided_at: null,
       };
       s.messages.push(msg);
       A.touchSession(e, sk, b.nick);
@@ -392,6 +412,11 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
       const state = { approve: 'approved', reject: 'rejected', hide: 'hidden' }[action];
       for (const it of items) { if (state) { it.status = state; it.decided_at = now(); } }
       const gone = [];
+      if (kind === 'message' && action !== 'approve') {
+        // A memory saved from a message goes when the message is hidden, rejected or removed.
+        const ids2 = new Set(items.map((x) => x.id));
+        for (const ex of s.experiences) ex.memories = ex.memories.filter((m) => !(m.msg && ids2.has(m.msg)));
+      }
       if (action === 'remove') {
         const set = new Set(items.map((x) => x.id));
         if (kind === 'message') s.messages = s.messages.filter((m) => !set.has(m.id));
@@ -445,10 +470,16 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
    */
   function addMemory(s, e, m) {
     if (e.memories.length >= L.memories) throw M.bad(`at most ${L.memories} memories`);
-    e.memories.push({
+    const rec = {
       id: crypto.randomUUID(), year: m.year, q: M.optText(m.q, 160, 'question'), text: M.cleanText(m.text, L.message, 'memory', { multiline: true }),
-      nick: M.optText(m.nick, L.nickname, 'name'), source: m.source || 'admin', created_at: now(),
-    });
+      nick: M.optText(m.nick, L.nickname, 'name'), source: m.source || 'admin', created_at: Number.isFinite(m.created_at) ? m.created_at : now(),
+    };
+    if (m.src) rec.src = m.src;          // where an imported memory came from (lib/integrations.js)
+    if (m.msg) rec.msg = m.msg;          // the message it was saved from
+    if (m.kept_at) rec.kept_at = m.kept_at;   // when it was saved with consent (survives the message's own retention)
+    if (m.legacy) { rec.legacy = m.legacy; rec.hold = true; }
+    e.memories.push(rec);
+    return rec;
   }
 
   function memoryAdd(ws, id, b) {
@@ -464,10 +495,16 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
       const e = findExp(s, id);
       const y = M.cleanInt(year, 1900, 2200, 'year');
       const have = new Set(e.memories.map((m) => m.text));
+      const saved = new Set(e.memories.filter((m) => m.msg).map((m) => m.msg));
       let n = 0;
       for (const msg of s.messages) {
-        if (msg.exp !== e.id || msg.status !== 'approved' || have.has(msg.text)) continue;
-        addMemory(s, e, { year: y, q: '', text: msg.text, nick: msg.attributed ? msg.nick : '', source: 'messages' });
+        if (msg.exp !== e.id || msg.status !== 'approved' || have.has(msg.text) || saved.has(msg.id)) continue;
+        // A guest's message becomes a memory only if the guest ticked "keep it as a memory"; the
+        // demo's fictional messages never do. Hosts' own messages may.
+        if (msg.source === 'demo' || (msg.source === 'guest' && msg.keep !== true)) continue;
+        if (e.memories.length >= L.memories) break;
+        const nick = msg.source === 'guest' ? (e.guests.attribution && msg.attributed ? msg.nick : '') : msg.nick;
+        addMemory(s, e, { year: y, q: '', text: msg.text, nick, source: 'messages', msg: msg.id, kept_at: now() });
         n++;
       }
       audit(s, 'memory.from_messages', e.id, String(n));
@@ -478,9 +515,12 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
   function memoryDelete(ws, id, memId) {
     store.mutate(ws, (s) => {
       const e = findExp(s, id);
-      const before = e.memories.length;
-      e.memories = e.memories.filter((m) => m.id !== memId);
-      if (e.memories.length === before) throw M.notFound('Memory');
+      const m = e.memories.find((x) => x.id === memId);
+      if (!m) throw M.notFound('Memory');
+      e.memories = e.memories.filter((x) => x.id !== memId);
+      // An imported memory removed by hand stays removed: no file can bring it back silently.
+      if (m.src && m.src.key) integrations.tombstone(e, m.src.key, 'removed', null, now());
+      audit(s, 'memory.delete', e.id);
     });
   }
 
@@ -550,13 +590,17 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
     };
   }
 
-  function importWorkspace(ws, doc, { replace = false } = {}) {
+  function importWorkspace(ws, doc, { replace = false, onRemovedPhotos = () => {} } = {}) {
     if (!doc || doc.format !== 'holidaytinker-backup' || doc.version !== 1) throw M.bad('not a HolidayTinker backup file');
     if (!Array.isArray(doc.experiences) || doc.experiences.length > L.experiences) throw M.bad('the backup has too many experiences');
     return store.mutate(ws, (s) => {
+      let removedPhotos = [];
       if (replace) {
+        // Replace means replace: the photos of the experiences being replaced go too, records and
+        // files (a backup has photo records only, never files).
         for (const e of s.experiences) store.indexSet(e.id, null);
-        s.experiences = []; s.messages = []; // photo files of replaced experiences are swept by the orphan check
+        removedPhotos = s.photos.map((p) => p.id);
+        s.experiences = []; s.messages = []; s.photos = [];
       }
       const idMap = new Map();
       let added = 0;
@@ -578,27 +622,65 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
         if (raw.bingo && Array.isArray(raw.bingo.phrases) && raw.bingo.phrases.length >= 24) A.setBingoPhrases(e, raw.bingo.phrases, p);
         if (Array.isArray(raw.polls)) { e.polls = []; for (const pl of raw.polls.slice(0, L.polls)) A.addPoll(e, pl); }
         if (raw.santa && Array.isArray(raw.santa.participants)) A.setSanta(e, { names: raw.santa.participants.map((x) => x && x.name), exclusions: raw.santa.exclusions || [] });
-        if (Array.isArray(raw.memories)) for (const m of raw.memories.slice(0, L.memories)) addMemory(s, e, { year: Number.isInteger(m.year) ? m.year : null, q: m.q, text: m.text, nick: m.nick, source: m.source === 'timetinker' ? 'timetinker' : 'import' });
+        if (Array.isArray(raw.memories)) {
+          for (const m of raw.memories.slice(0, L.memories)) {
+            try { addMemory(s, e, restoredMemory(m)); } catch { /* a memory that does not validate is skipped */ }
+          }
+        }
+        e.mem_imports = cleanImports(raw.mem_imports);
+        e.mem_tombstones = cleanTombstones(raw.mem_tombstones);
         s.experiences.push(e);
         store.indexSet(e.id, ws);
         if (raw.id) idMap.set(raw.id, e.id);
         added++;
       }
+      const msgMap = new Map();
       for (const m of Array.isArray(doc.messages) ? doc.messages.slice(0, L.messages * L.experiences) : []) {
         const exp = idMap.get(m && m.exp);
         if (!exp) continue;
         try {
+          const nid = crypto.randomUUID();
+          if (typeof m.id === 'string') msgMap.set(m.id, nid);
           s.messages.push({
-            id: crypto.randomUUID(), exp, text: M.cleanText(m.text, L.message, 'message', { multiline: true }), nick: M.optText(m.nick, L.nickname, 'nickname'),
+            id: nid, exp, keep: m.keep === true, text: M.cleanText(m.text, L.message, 'message', { multiline: true }), nick: M.optText(m.nick, L.nickname, 'nickname'),
             attributed: m.attributed !== false, status: M.MOD_STATES.includes(m.status) ? m.status : 'pending',
             source: ['admin', 'guest', 'demo'].includes(m.source) ? m.source : 'admin', consent: m.source === 'guest' ? m.consent === true : undefined,
             created_at: Number.isFinite(m.created_at) ? m.created_at : now(), decided_at: Number.isFinite(m.decided_at) ? m.decided_at : null,
           });
         } catch { /* a message that does not validate is skipped */ }
       }
+      // Memories saved from messages follow their message's new id (or keep only their consent time).
+      for (const ex of s.experiences) for (const m of ex.memories) if (m.msg) { const nid = msgMap.get(m.msg); if (nid) m.msg = nid; else delete m.msg; }
       audit(s, 'backup.import', null, String(added));
+      onRemovedPhotos(removedPhotos);
       return added;
     });
+  }
+
+  /* A memory from a backup file, re-validated; provenance kept only when it is well formed. */
+  const KEY_RE = /^tt:[A-Za-z0-9_-]{8,64}:[A-Za-z0-9_-]{8,64}$/;
+  const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+  function restoredMemory(m) {
+    const src = m.src && typeof m.src === 'object' && KEY_RE.test(String(m.src.key)) && ID_RE.test(String(m.src.campaign)) && ID_RE.test(String(m.src.entry))
+      && m.src.key === `tt:${m.src.campaign}:${m.src.entry}` && ['public_anonymous', 'public_attributed'].includes(m.src.visibility)
+      ? { key: m.src.key, campaign: m.src.campaign, entry: m.src.entry, export_id: String(m.src.export_id || '').slice(0, 64),
+        exported_at: Number(m.src.exported_at) || 0, imported_at: Number(m.src.imported_at) || 0, batch: String(m.src.batch || '').slice(0, 64), visibility: m.src.visibility }
+      : null;
+    const source = ['admin', 'messages', 'timetinker', 'import', 'demo'].includes(m.source) ? m.source : 'import';
+    const out = { year: Number.isInteger(m.year) ? m.year : null, q: m.q, text: m.text, nick: m.nick, source, created_at: m.created_at };
+    if (src) out.src = src;
+    if (typeof m.msg === 'string') out.msg = m.msg;
+    if (Number.isFinite(m.kept_at)) out.kept_at = m.kept_at;
+    if (m.legacy || (source === 'timetinker' && !src) || (source === 'messages' && !out.msg && !out.kept_at)) out.legacy = m.legacy === 'messages' || source === 'messages' ? 'messages' : 'timetinker';
+    return out;
+  }
+  function cleanTombstones(v) {
+    return (Array.isArray(v) ? v : []).filter((x) => x && KEY_RE.test(String(x.key)) && ['removed', 'withdrawn'].includes(x.kind)).slice(-L.memTombstones)
+      .map((x) => ({ key: x.key, kind: x.kind, at: Number(x.at) || now(), source_exported_at: Number(x.source_exported_at) || null }));
+  }
+  function cleanImports(v) {
+    return (Array.isArray(v) ? v : []).filter((x) => x && ID_RE.test(String(x.id))).slice(-100)
+      .map((x) => ({ id: x.id, at: Number(x.at) || 0, exported_at: Number(x.exported_at) || 0, export_id: String(x.export_id || '').slice(0, 64), generator: String(x.generator || '').slice(0, 40), added: Number(x.added) || 0 }));
   }
 
   /* "Delete all HolidayTinker data" for this workspace: everything goes, the workspace can start over. */

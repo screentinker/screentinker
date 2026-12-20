@@ -118,12 +118,16 @@ function dashboardRoutes(ctx) {
         x.dinner = { ...e.dinner, votes: undefined, yes: Object.values(e.dinner.votes || {}).filter((v) => v === 'yes').length, no: Object.values(e.dinner.votes || {}).filter((v) => v === 'no').length };
         if (x.trivia.session) x.trivia.session = { ...F.display(s, e, packOf(e), t).trivia, players: Object.keys(e.sessions || {}).length };
         x.now = F.nowShowing(e, t);
+        // Removal records are bookkeeping: the dashboard needs only how many there are.
+        x.mem_tombstones = { removed: (e.mem_tombstones || []).filter((z) => z.kind === 'removed').length, withdrawn: (e.mem_tombstones || []).filter((z) => z.kind === 'withdrawn').length };
         x.offset_min = M.offsetMinutes(e.timezone, t);
         Object.assign(x, c);
         return x;
       }),
-      messages: s.messages.map((m) => ({ id: m.id, exp: m.exp, text: m.text, nick: m.nick, attributed: m.attributed, status: m.status, source: m.source, created_at: m.created_at })),
-      photos: s.photos.map((p) => ({ id: p.id, exp: p.exp, caption: p.caption, nick: p.nick, year: p.year, memory: p.memory, width: p.width, height: p.height, bytes: p.bytes, status: p.status, created_at: p.created_at })),
+      // Viewers see what the screens may show: approved items, a guest's nickname only when they agreed.
+      messages: s.messages.filter((m) => access.canWrite(req) || m.status === 'approved')
+        .map((m) => ({ id: m.id, exp: m.exp, text: m.text, nick: access.canWrite(req) || m.source !== 'guest' || m.attributed ? m.nick : '', attributed: m.attributed, keep: !!m.keep, status: m.status, source: m.source, created_at: m.created_at })),
+      photos: s.photos.filter((p) => access.canWrite(req) || p.status === 'approved').map((p) => ({ id: p.id, exp: p.exp, caption: p.caption, nick: p.nick, year: p.year, memory: p.memory, width: p.width, height: p.height, bytes: p.bytes, status: p.status, created_at: p.created_at })),
       photo_usage: svc.photoUsage(s),
       audit: s.audit.slice(-60).reverse(),
       capabilities: { photos: photos.available(), qr: qr.available() },
@@ -202,7 +206,8 @@ function dashboardRoutes(ctx) {
     ['GET', '/photos/:pid/:variant', (req, p) => {
       const ws = read(req);
       const s = svc.store.load(ws);
-      const ph = s.photos.find((x) => x.id === p.pid);
+      // Viewers see approved photos only; editors and admins see the moderation queue.
+      const ph = s.photos.find((x) => x.id === p.pid && (access.canWrite(req) || x.status === 'approved'));
       const file = ph ? svc.store.photoPath(ws, ph.id, p.variant) : null;
       if (!file) throw M.notFound('Photo');
       return { file, type: 'image/jpeg', cache: 'private, max-age=600' };
@@ -266,13 +271,39 @@ function dashboardRoutes(ctx) {
     ['DELETE', '/experiences/:id/memories/:mid', (req, p) => { const ws = write(req); svc.memoryDelete(ws, p.id, p.mid); return state(ws, req); }],
     ['POST', '/experiences/:id/memories/import-timetinker', (req, p) => {
       const ws = write(req);
-      const out = svc.store.mutate(ws, (s) => integrations.importTimeTinker(svc, s, exp(s, p.id), B(req).archive, B(req).year_from));
+      const b = B(req);
+      const out = svc.store.mutate(ws, (s) => integrations.importTimeTinker(svc, s, exp(s, p.id), b.archive, { year_from: b.year_from, include_removed: b.include_removed === true }));
       return { ...out, state: state(ws, req) };
+    }],
+    // Reconcile with a fresh archive: a preview unless apply is true. Removes only what the file states.
+    ['POST', '/experiences/:id/memories/reconcile-timetinker', (req, p) => {
+      const ws = write(req);
+      const b = B(req);
+      const out = svc.store.mutate(ws, (s) => integrations.reconcileTimeTinker(svc, s, exp(s, p.id), b.archive, { apply: b.apply === true }));
+      return { ...out, state: state(ws, req) };
+    }],
+    ['DELETE', '/experiences/:id/memories/imports/:bid', (req, p) => {
+      const ws = write(req);
+      const n = svc.store.mutate(ws, (s) => integrations.removeImported(svc, s, exp(s, p.id), { batch: M.cleanId(p.bid, 'Import') }));
+      return { removed: n, state: state(ws, req) };
+    }],
+    ['DELETE', '/experiences/:id/legacy-memories', (req, p) => {
+      const ws = write(req);
+      const n = svc.store.mutate(ws, (s) => integrations.removeImported(svc, s, exp(s, p.id), { legacy: true }));
+      return { removed: n, state: state(ws, req) };
     }],
 
     // Backup and data
     ['GET', '/export', (req) => ({ status: 200, headers: { 'Content-Disposition': 'attachment; filename="holidaytinker-backup.json"' }, body: svc.exportWorkspace(write(req)) })],
-    ['POST', '/import', (req) => { const ws = write(req); const b = B(req); const n = svc.importWorkspace(ws, b.backup, { replace: b.replace === true }); return { added: n, state: state(ws, req) }; }],
+    // Merging a backup adds experiences (editors); replacing deletes everything first (admins only).
+    ['POST', '/import', async (req) => {
+      const b = B(req);
+      const ws = b.replace === true ? admin(req) : write(req);
+      let gone = [];
+      const added = svc.importWorkspace(ws, b.backup, { replace: b.replace === true, onRemovedPhotos: (ids) => { gone = ids; } });
+      for (const id of gone) await svc.store.removePhotoFiles(ws, id);
+      return { added, state: state(ws, req) };
+    }],
     ['GET', '/experiences/:id/export', (req, p) => {
       const ws = write(req);
       const doc = svc.exportWorkspace(ws);

@@ -12,7 +12,7 @@
   var KIOSK = '/api/plugin-kiosk/holidaytinker';
   var app = document.getElementById('app');
   var code = String(location.hash || '').replace(/^#/, '').trim();
-  var view = 'home', st = null, msg = { text: '', show: true }, nick = '', note = null, timer = null, card = null, picked = {};
+  var view = 'home', st = null, msg = { text: '', show: false, keep: false }, nick = '', note = null, timer = null, card = null, picked = {};
   var sid = getSid();
 
   function getSid() {
@@ -116,7 +116,7 @@
     var agree = false, sendBtn;
     sendBtn = h('button', { class: 'primary', disabled: true, onclick: function () {
       sendBtn.disabled = true;
-      call('POST', '/join/message', { sid: sid, nick: nick, text: msg.text, show_name: msg.show, consent: true })
+      call('POST', '/join/message', { sid: sid, nick: nick, text: msg.text, show_name: !!(e.attribution && msg.show), keep_memory: !!msg.keep, consent: true })
         .then(function () { msg.text = ''; go('sent'); }).catch(function (er) { note = { err: er.message }; draw(); });
     }, text: 'Send for approval' });
     return [h('button', { class: 'back', onclick: function () { go('message'); }, text: '← Edit' }),
@@ -124,6 +124,8 @@
         msg.show && nick && e.attribution ? h('div', { class: 'by', text: '– ' + nick }) : null),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: function (ev) { agree = ev.target.checked; sendBtn.disabled = !agree; } }),
         h('span', { text: 'I am happy for this to be shown on the screens here after the hosts approve it.' })),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: msg.keep, onchange: function (ev) { msg.keep = ev.target.checked; } }),
+        h('span', { text: 'Also keep it as a Christmas memory, so the hosts may show it again in future years (optional).' })),
       sendBtn, notice()];
   }
 

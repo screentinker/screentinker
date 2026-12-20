@@ -24,9 +24,10 @@ function themeOf(pack, id) {
   return (pack && (pack.themes.find((t) => t.id === id) || pack.themes[0])) || null;
 }
 
+/* A guest's nickname on the scoreboard only when the experience shows nicknames. */
 function playerName(exp, sk, i) {
   const s = exp.sessions && exp.sessions[sk];
-  return (s && s.nick) || `Player ${i + 1}`;
+  return (exp.guests && exp.guests.attribution && s && s.nick) || `Player ${i + 1}`;
 }
 
 function triviaPublic(exp, { forPhone = false } = {}) {
@@ -101,7 +102,7 @@ function display(state, exp, pack, nowMs) {
     exp: experiencePublic(exp, pack, nowMs),
     messages,
     photos,
-    memories: exp.memories.slice(-100).map((m) => ({ year: m.year, q: m.q, text: m.text, nick: m.nick })),
+    memories: exp.memories.filter((m) => !m.hold).slice(-100).map((m) => ({ year: m.year, q: m.q, text: m.text, nick: m.nick })),   // held: consent not established
     trivia: triviaPublic(exp),
     poll: pollPublic(poll),
     roulette: { names: exp.roulette.names, current: exp.roulette.current, remaining: exp.roulette.remaining.length, turns: exp.roulette.history.length },

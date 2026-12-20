@@ -44,6 +44,8 @@ const LIMITS = Object.freeze({
   santa: 40,
   santaExclusions: 200,
   memories: 500,
+  memPage: 100,              // memories per screen feed page (every memory is reached, page by page)
+  memTombstones: 5000,       // removed or withdrawn imported memories remembered, so an old file cannot bring them back
   sessions: 400,             // guest sessions remembered per experience (votes, scores)
   audit: 300,
   checklist: 12,
@@ -69,7 +71,7 @@ const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 class HttpError extends Error {
   constructor(status, message, code) { super(message); this.status = status; if (code) this.code = code; }
 }
-const bad = (msg) => new HttpError(400, msg);
+const bad = (msg, code) => new HttpError(400, msg, code);
 const notFound = (what) => new HttpError(404, `${what} not found`);
 const conflict = (msg) => new HttpError(409, msg);
 

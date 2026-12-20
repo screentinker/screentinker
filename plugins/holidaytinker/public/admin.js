@@ -15,6 +15,7 @@
   var SCENES = ['countdown', 'dashboard', 'fireplace', 'tree', 'photos', 'messages', 'dinner', 'trivia', 'activities', 'memories', 'northpole', 'morning', 'greeting'];
   var SECTIONS = ['clock', 'countdown', 'dinner', 'greeting', 'messages', 'photos', 'activities', 'qr', 'family'];
 
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
   function t(k, vars) { var s = S[k] !== undefined ? S[k] : k; return String(s).replace(/\{(\w+)\}/g, function (m, x) { return vars && vars[x] !== undefined ? vars[x] : m; }); }
   function h(tag, attrs) {
     var e = document.createElement(tag), i, k;
@@ -536,22 +537,70 @@
   function vMemories(e) {
     var nm = { year: new Date().getFullYear(), q: '', text: '', nick: '' };
     var fileIn = h('input', { type: 'file', accept: 'application/json,.json', 'aria-label': t('tt_import') });
-    return h('div', null, h('div', { class: 'card' }, h('h2', { text: t('mem_add') }),
-      h('div', { class: 'cols' }, field(t('year'), input(nm.year, { type: 'number', min: 1900, max: 2200, oninput: function (ev) { nm.year = Number(ev.target.value); } })),
-        field(t('mem_q'), input('', { maxlength: 160, placeholder: 'What made you happiest this year?', oninput: function (ev) { nm.q = ev.target.value; } })),
-        field(t('mem_text'), h('textarea', { maxlength: 280, rows: 3, oninput: function (ev) { nm.text = ev.target.value; } })),
-        field(t('msg_from'), input('', { maxlength: 30, oninput: function (ev) { nm.nick = ev.target.value; } }))),
-      h('div', { class: 'btns' }, btn(t('add'), function () { act('POST', ep('/memories'), nm); }, 'primary'),
-        btn(t('mem_from_messages'), function () { act('POST', ep('/memories/from-messages'), { year: nm.year }); }))),
-      h('div', { class: 'card' }, h('h2', { text: t('tt_import') }), h('p', { class: 'muted', text: t('tt_hint') }), fileIn,
-        h('div', { class: 'btns' }, btn(t('import'), function () {
-          var f = fileIn.files && fileIn.files[0]; if (!f) return;
-          if (f.size > 8 * 1024 * 1024) { toast('That file is larger than 8 MB', true); return; }
-          var fr = new FileReader(); fr.onload = function () { act('POST', ep('/memories/import-timetinker'), { archive: String(fr.result) }); }; fr.readAsText(f);
-        }, 'primary'))),
+    var incRemoved = false, result = h('div', { class: 'tt-result', role: 'status' });
+    function readFile(then) {
+      var f = fileIn.files && fileIn.files[0];
+      if (!f) { toast(t('tt_choose'), true); return; }
+      if (f.size > 8 * 1024 * 1024) { toast('That file is larger than 8 MB', true); return; }
+      var fr = new FileReader(); fr.onload = function () { then(String(fr.result)); }; fr.readAsText(f);
+    }
+    function showImport(r) {
+      if (!r) return;
+      var refused = 0; for (var k in r.refused) if (r.refused.hasOwnProperty(k)) refused += r.refused[k];
+      var lines = [t('tt_added', { n: r.added }), t('tt_already', { n: r.already })];
+      if (r.confirmed_legacy) lines.push(t('tt_confirmed', { n: r.confirmed_legacy }));
+      if (refused) lines.push(t('tt_refused', { n: refused }) + ' (' + Object.keys(r.refused).map(function (k) { return t('why_' + k) + ': ' + r.refused[k]; }).join(', ') + ')');
+      if (r.previously_removed) lines.push(t('tt_prev_removed', { n: r.previously_removed }));
+      if (r.withdrawn_earlier) lines.push(t('tt_withdrawn_earlier', { n: r.withdrawn_earlier }));
+      if (r.full) lines.push(t('tt_full', { n: r.full }));
+      clear(result).appendChild(h('ul', null, lines.map(function (x) { return h('li', { text: x }); })));
+      if (r.reconcile) result.appendChild(h('p', { class: 'warn', text: t('tt_reconcile_hint', { n: r.reconcile }) }));
+    }
+    function reconcile(apply) {
+      readFile(function (txt) {
+        act('POST', ep('/memories/reconcile-timetinker'), { archive: txt, apply: apply }, false).then(function (r) {
+          if (!r) return;
+          clear(result);
+          if (!r.remove.length) { result.appendChild(h('p', { text: t('tt_reconcile_none') })); return; }
+          result.appendChild(h('p', { text: (apply ? t('tt_reconcile_done') : t('tt_reconcile_preview')) + ' ' + r.remove.length }));
+          result.appendChild(h('ul', null, r.remove.map(function (x) { return h('li', { text: (x.year || '') + ' ' + x.text + ' (' + t('why_' + x.reason) + ')' }); })));
+          if (!apply) result.appendChild(h('div', { class: 'btns' }, btn(t('tt_reconcile_apply', { n: r.remove.length }), function () { reconcile(true); }, 'danger')));
+        });
+      });
+    }
+    var held = e.memories.filter(function (m) { return m.hold; });
+    var imports = (e.mem_imports || []).slice().reverse();
+    return h('div', null,
+      h('div', { class: 'card' }, h('h2', { text: t('mem_add') }),
+        h('div', { class: 'cols' }, field(t('year'), input(nm.year, { type: 'number', min: 1900, max: 2200, oninput: function (ev) { nm.year = Number(ev.target.value); } })),
+          field(t('mem_q'), input('', { maxlength: 160, placeholder: 'What made you happiest this year?', oninput: function (ev) { nm.q = ev.target.value; } })),
+          field(t('mem_text'), h('textarea', { maxlength: 280, rows: 3, oninput: function (ev) { nm.text = ev.target.value; } })),
+          field(t('msg_from'), input('', { maxlength: 30, oninput: function (ev) { nm.nick = ev.target.value; } }))),
+        h('div', { class: 'btns' }, btn(t('add'), function () { act('POST', ep('/memories'), nm); }, 'primary'),
+          btn(t('mem_from_messages'), function () { act('POST', ep('/memories/from-messages'), { year: nm.year }); })),
+        h('p', { class: 'hint', text: t('mem_from_messages_hint') })),
+      h('div', { class: 'card' }, h('h2', { text: t('tt_import') }), h('p', { class: 'muted', text: t('tt_hint') }),
+        h('p', { class: 'warn', text: t('tt_copies') }),
+        h('label', { class: 'field-l', text: t('tt_file') }), fileIn,
+        checkbox(false, t('tt_include_removed'), { onchange: function (ev) { incRemoved = ev.target.checked; } }),
+        h('div', { class: 'btns' },
+          btn(t('import'), function () { readFile(function (txt) { act('POST', ep('/memories/import-timetinker'), { archive: txt, include_removed: incRemoved }, false).then(showImport); }); }, 'primary'),
+          btn(t('tt_reconcile'), function () { reconcile(false); })),
+        h('p', { class: 'hint', text: t('tt_reconcile_about') }),
+        result,
+        imports.length ? h('div', null, h('h3', { text: t('tt_batches') }), h('table', null, h('tbody', null, imports.map(function (b) {
+          return h('tr', null, h('td', { text: new Date(b.at).toLocaleString() }), h('td', { class: 'small muted', text: t('tt_batch_line', { n: b.added, when: new Date(b.exported_at).toLocaleDateString() }) }),
+            h('td', null, btn(t('tt_remove_batch'), function () { if (window.confirm(t('tt_remove_batch_confirm', { n: b.added }))) act('DELETE', ep('/memories/imports/' + b.id)); }, 'small danger')));
+        })))) : null,
+        e.mem_tombstones && (e.mem_tombstones.removed || e.mem_tombstones.withdrawn) ? h('p', { class: 'small muted', text: t('tt_tombstones', { r: e.mem_tombstones.removed, w: e.mem_tombstones.withdrawn }) }) : null),
+      held.length ? h('div', { class: 'card warn-card' }, h('h2', { text: t('mem_held_title', { n: held.length }) }), h('p', { text: t('mem_held_body') }),
+        h('div', { class: 'btns' }, btn(t('mem_held_remove', { n: held.length }), function () { if (window.confirm(t('mem_held_remove_confirm', { n: held.length }))) act('DELETE', ep('/legacy-memories')); }, 'danger'))) : null,
       h('div', { class: 'card' }, h('h2', { text: t('memories') + ' (' + e.memories.length + ')' }),
+        h('p', { class: 'hint', text: t('mem_screens', { n: e.mem_shown === undefined ? e.memories.length : e.mem_shown }) }),
         h('table', null, h('tbody', null, e.memories.slice().sort(function (a, b) { return (a.year || 0) - (b.year || 0); }).map(function (m) {
-          return h('tr', null, h('td', { text: String(m.year || '') }), h('td', null, m.q ? h('div', { class: 'small muted', text: m.q }) : null, m.text), h('td', { class: 'small muted', text: (m.nick || '') + ' · ' + m.source }),
+          var origin = m.hold ? t('mem_src_held') : m.src ? t('mem_src_tt') : m.source === 'messages' ? t('mem_src_msg') : m.source === 'demo' ? t('mem_src_demo') : t('mem_src_admin');
+          return h('tr', null, h('td', { text: String(m.year || '') }), h('td', null, m.q ? h('div', { class: 'small muted', text: m.q }) : null, m.text),
+            h('td', { class: 'small muted', text: (m.nick ? m.nick + ' · ' : '') + origin }),
             h('td', null, btn(t('delete'), function () { act('DELETE', ep('/memories/' + m.id)); }, 'small danger')));
         })))));
   }

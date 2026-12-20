@@ -204,16 +204,60 @@ function createStore(dirFn, { log = () => {}, flushDelayMs = 60, emptyState, nor
     fs.promises.rm(photoDir(ws), { recursive: true, force: true }).catch((e) => log('could not remove photos:', e.message));
   }
 
-  function sweep(exists) {
-    let n = 0;
+  /*
+   * The orphan sweep, a backstop for the workspace.deleted hook. A workspace core says is gone is
+   * first only noted; its data is deleted when it is still gone a grace period later (7 days). If
+   * core says EVERY workspace is gone, nothing happens: that is a restore next to the wrong (or an
+   * older) ScreenTinker database, not seven deletions. "Unknown" answers change nothing.
+   */
+  function sweep(exists, { graceMs = 7 * 86400000, now = Date.now() } = {}) {
+    const watchFile = path.join(root(), 'orphan-watch.json');
+    let watch = {};
+    try { watch = JSON.parse(fs.readFileSync(watchFile, 'utf8')) || {}; } catch { watch = {}; }
+    const missing = [], present = new Set();
+    let checked = 0;
     for (const f of wsFiles()) {
       let d;
       try { d = mem.get(f) || readFile(f); } catch { continue; }
       if (!d || typeof d.ws !== 'string') continue;
+      present.add(d.ws);
       let alive;
       try { alive = exists(d.ws); } catch { alive = null; }
-      if (alive === false) { deleteWorkspace(d.ws); n++; }
+      if (alive === null || alive === undefined) continue;
+      checked++;
+      if (alive === false) missing.push(d.ws); else delete watch[d.ws];
     }
+    let n = 0;
+    if (!(checked > 0 && missing.length === checked)) {
+      for (const ws of missing) {
+        if (!Number.isFinite(watch[ws])) watch[ws] = now;
+        else if (now - watch[ws] >= graceMs) { deleteWorkspace(ws); delete watch[ws]; n++; }
+      }
+    }
+    for (const ws of Object.keys(watch)) if (!present.has(ws)) delete watch[ws];
+    try {
+      const tmp = `${watchFile}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(watch), { mode: 0o600 });
+      fs.renameSync(tmp, watchFile);
+    } catch (e) { log('could not save the orphan watch list:', e && e.message); }
+    return n;
+  }
+
+  /*
+   * Leftovers of an interrupted write or upload: a photo's original (with its EXIF and location data)
+   * is kept only while it is being re-encoded; a crash at that moment must not leave it on disk.
+   */
+  function sweepTemps() {
+    let n = 0;
+    const rmIf = (file) => { try { fs.rmSync(file, { force: true }); n++; } catch { /* */ } };
+    try {
+      for (const f of fs.readdirSync(root())) if (/\.tmp$/.test(f)) rmIf(path.join(root(), f));
+      const pdir = path.join(root(), 'photos');
+      for (const d of fs.existsSync(pdir) ? fs.readdirSync(pdir) : []) {
+        const full = path.join(pdir, d);
+        try { for (const f of fs.readdirSync(full)) if (/\.upload\.tmp$/.test(f)) rmIf(path.join(full, f)); } catch { /* not a folder */ }
+      }
+    } catch (e) { log('temporary file cleanup failed:', e && e.message); }
     return n;
   }
 
@@ -230,7 +274,7 @@ function createStore(dirFn, { log = () => {}, flushDelayMs = 60, emptyState, nor
 
   return {
     load, mutate, live, flush, close, deleteWorkspace, sweep, workspaces,
-    indexSet, workspaceOfExperience, photoPath, removePhotoFiles, ensurePhotoDir, photoDir,
+    indexSet, workspaceOfExperience, photoPath, removePhotoFiles, ensurePhotoDir, photoDir, sweepTemps,
     root, fileOf, indexFile,
   };
 }

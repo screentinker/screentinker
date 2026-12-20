@@ -431,7 +431,7 @@ describe('lib/feed.js: what screens and phones may receive', () => {
     h.svc.updateExperience('ws1', id, { guests: { enabled: true }, personalization: { names: ['Holly'] } });
     h.svc.updateExperience('ws1', other, { guests: { enabled: true } });
     const sid = 'g_abcdefghijklmnopqrstuv';
-    for (const t of ['pending one', 'approved one', 'rejected one', 'hidden one']) h.svc.guestMessage('ws1', id, sid + t.length, { text: t, consent: true, nick: 'Bram' });
+    for (const t of ['pending one', 'approved one', 'rejected one', 'hidden one']) h.svc.guestMessage('ws1', id, sid + t.length, { text: t, consent: true, nick: 'Bram', show_name: true });
     h.svc.guestMessage('ws1', other, sid, { text: 'other experience', consent: true });
     const s0 = h.store.load('ws1');
     const by = (t) => s0.messages.find((m) => m.text === t).id;
@@ -555,8 +555,11 @@ describe('storage, backup and restore', () => {
     const h = harness();
     h.svc.createExperience('gone', {}); h.svc.createExperience('kept', {}); h.svc.createExperience('unknown', {});
     await h.store.flush();
-    const n = h.store.sweep((ws) => (ws === 'gone' ? false : ws === 'kept' ? true : null));
-    assert.equal(n, 1);
+    const answer = (ws) => (ws === 'gone' ? false : ws === 'kept' ? true : null);
+    const t0 = Date.parse('2026-12-20T00:00:00Z');
+    assert.equal(h.store.sweep(answer, { now: t0 }), 0, 'first noticed: nothing is deleted yet (a restore may be in progress)');
+    const n = h.store.sweep(answer, { now: t0 + 8 * 86400000 });
+    assert.equal(n, 1, 'still gone after the grace period: deleted');
     await h.store.flush();
     assert.deepEqual(h.store.workspaces().sort(), ['kept', 'unknown']);
   });
@@ -565,8 +568,11 @@ describe('storage, backup and restore', () => {
 /* ------------------------------------------------------------------ TimeTinker import */
 
 describe('TimeTinker import (optional, file based)', () => {
-  const archive = (scope, entries) => ({ format: 'timetinker-archive', version: 1, scope, campaigns: [{ name: 'CypherCon', revealed_at: '2027-04-01T00:00:00Z', entries }] });
-  const entry = (o) => ({ original_text: 'text', consent_public: true, visibility: 'public_attributed', author: { display_name: 'Ada', attributed: true }, created_at: '2026-12-25T00:00:00Z', category: 'What are you thankful for?', ...o });
+  // Current TimeTinker public archives (consent_model explicit-reuse-v1, entries with ids and reuse consent).
+  let n = 0;
+  const archive = (scope, entries) => ({ format: 'timetinker-archive', version: 1, scope, consent_model: 'explicit-reuse-v1', exported_at: '2026-12-01T00:00:00Z',
+    campaigns: [{ id: 'camp-0001-aaaa', name: 'CypherCon', reveal_at: '2026-04-01T00:00:00Z', revealed_at: '2026-04-01T00:00:00Z', complete: true, withdrawn: [], entries }] });
+  const entry = (o) => ({ id: `entry-${String(++n).padStart(4, '0')}-bbbb`, original_text: 'text', consent_public: true, consent_reuse: true, visibility: 'public_attributed', author: { display_name: 'Ada', attributed: true }, created_at: '2026-12-25T00:00:00Z', category: 'What are you thankful for?', ...o });
 
   test('only a PUBLIC archive, only consented public entries, names only when attributed', () => {
     const h = harness();
@@ -579,9 +585,15 @@ describe('TimeTinker import (optional, file based)', () => {
       entry({ original_text: 'no consent', consent_public: false }),
       entry({ original_text: 'shared and named' }),
     ]))));
-    assert.deepEqual(out, { added: 2, skipped: 3 });
+    assert.equal(out.added, 2);
+    assert.equal(out.already, 1, 'the same text and year again is not a second memory');
+    assert.deepEqual(out.refused, { not_public: 1, no_consent: 1 });
     const mem = h.store.load('ws1').experiences[0].memories;
     assert.deepEqual(mem.map((m) => [m.text, m.nick, m.year, m.source]), [['shared and named', 'Ada', 2026, 'timetinker'], ['anonymous', '', 2026, 'timetinker']]);
+    // An archive from before TimeTinker asked about reuse is refused as a whole.
+    const old = archive('public', [entry({ original_text: 'old format' })]);
+    delete old.consent_model;
+    assert.throws(() => h.store.mutate('ws1', (s) => integrations.importTimeTinker(h.svc, s, s.experiences[0], old)), (e) => e.code === 'old_archive');
   });
 });
 

@@ -268,7 +268,10 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
   let snapshot = opts.snapshot || null;
   if (!snapshot && exp) {
     const full = feed.display(state, exp, pack, nowMs, svc.codesFor);
-    snapshot = { ...full, messages: [], photos: [], memories: [], trivia: { state: 'idle' }, poll: null, guesswho: null };
+    // Pages are cached by players for up to a year: no guest content and no personal names either
+    // (first names, roulette names, the people in Secret Santa); they arrive from the feed at run time.
+    snapshot = { ...full, exp: { ...full.exp, names: [] }, messages: [], photos: [], memories: [], trivia: { state: 'idle' }, poll: null, guesswho: null,
+      roulette: { names: [], current: null, remaining: 0, turns: 0 }, bingo: { phrases: 0, called: [], called_count: 0, players: 0 }, santa: { drawn: false, people: 0 } };
   }
   if (!snapshot) {
     const theme = pack.themes.find((t) => t.id === pack.default_theme) || pack.themes[0];
