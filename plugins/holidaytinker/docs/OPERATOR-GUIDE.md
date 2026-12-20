@@ -1,7 +1,8 @@
 # HolidayTinker operator guide
 
-Everything is under **Plugins > HolidayTinker**. Viewers can look; workspace editors change things;
-only workspace admins draw Secret Santa names or delete all data.
+Everything is under **Plugins > HolidayTinker**. Viewers can look (approved items only); workspace
+editors change things and moderate; only workspace admins draw Secret Santa names, delete all data, or
+restore a backup with "replace everything".
 
 | Tab | What you do there |
 | --- | --- |
@@ -14,8 +15,8 @@ only workspace admins draw Secret Santa names or delete all data.
 | Messages | Add your own messages; hide or delete any. |
 | Schedule | The Christmas timeline: local, yearly lines that pick a scene. First enabled match wins. |
 | Display designer | Live preview of every widget in either orientation and each theme and quality; the display code to paste into widgets; a new display code if needed. |
-| Moderation | Guest messages waiting for approval; approve or reject one or all. |
-| Memories | Add memories, save this year's approved messages as memories, import a TimeTinker public archive. |
+| Moderation | Guest messages waiting for approval; approve or reject one or all. Hiding or removing a message also removes a memory saved from it. |
+| Memories | Add memories; save this year's approved messages as memories (guests' only when they ticked "keep it as a Christmas memory"); import a TimeTinker public archive and **reconcile** with a fresh one (see TIMETINKER-INTEGRATION.md); remove one memory or a whole import; review memories held from 0.9. The list says where each memory came from. |
 | Settings | The address phones use, time zone, backup and restore, delete all data, recent activity. |
 
 ## Screens

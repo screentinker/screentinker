@@ -1,4 +1,4 @@
-# HolidayTinker: known limitations (0.9 experimental)
+# HolidayTinker: known limitations (0.10 experimental)
 
 ## Not built, by design or because the plugin API does not allow it safely
 
@@ -7,8 +7,12 @@
   its own size limit, fence and quarantine would make guest photos possible.
 - **Internet-facing participation.** Guests must be on a network the LAN fence allows.
 - **Zip install.** The plugin has `lib/` modules; install bundled or as a drop-folder.
-- **A live TimeTinker connection.** Only the explicit public-archive import exists; a cross-plugin
-  interface is proposed in TIMETINKER-INTEGRATION.md.
+- **A live TimeTinker connection.** Only the explicit public-archive import exists. Imported
+  memories are copies: a later hide or delete in TimeTinker reaches HolidayTinker screens only when
+  the operator reconciles with a fresh archive. A cross-plugin interface is proposed in
+  TIMETINKER-INTEGRATION.md.
+- **Signed archives.** HolidayTinker re-checks every rule in a TimeTinker archive but cannot prove the
+  file was not edited.
 - **Dashboard translations.** Plugin pages have no i18n mechanism; all strings are in
   `public/strings.js` (English), keyed for translation. Screen strings come from the pack's
   `strings/en.json`.
@@ -17,11 +21,19 @@
 
 ## Built, with limits
 
-- **Hardware.** Tested in headless desktop Chrome at six screen sizes, and in a
-  sandboxed iframe as players mount widgets. **Not tested on real Android, Tizen, webOS, BrightSign,
-  Raspberry Pi or Fire TV players.** The engine is ES5 (checked) and avoids newer DOM and CSS where it
-  matters, but performance and rendering on low-end players are unmeasured. Start low-end players at
-  "Low power" or "Static".
+- **Hardware.** Tested in headless desktop Chrome at many screen sizes (800x480 to 3840x2160,
+  portrait, ultrawide), with CPU throttling, and in a sandboxed iframe as players mount widgets.
+  **Not tested on real Android, Tizen, webOS, BrightSign, Raspberry Pi or Fire TV players** (see the
+  hardware acceptance checklist). The engine is ES5 (checked); flexbox `gap`, `aspect-ratio` and
+  `min()` have feature-detected fallbacks for Tizen 4 to 6 and webOS 4 to 6, which were not seen on
+  those engines. Start low-end players at "Low power" or "Static".
+- **Messages on screens** are the 60 most recent approved ones (a deliberate window, so a guest sees
+  their new message soon). Older approved messages stay in the dashboard and can be saved as memories.
+- **Memories on screens** are all of them, 100 per page, in year order; a full pass through 500
+  memories at 10 seconds each takes about 80 minutes. The year strip shows up to 12 years around the
+  memory on screen.
+- **Saving is write-behind.** A change is in memory at once and on disk a moment later (coalesced,
+  atomic). A power cut in that moment loses that last change, never the file.
 - **CJK and Greek greetings** in the rotating greeting list need fonts the device may not have.
 - **The poll endpoint is not real time.** Screens poll every 20 seconds (4 seconds while a demo or a
   game is live), so a reveal or a vote appears within a few seconds, not instantly.
