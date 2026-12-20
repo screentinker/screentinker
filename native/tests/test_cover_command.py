@@ -100,6 +100,33 @@ def test_the_door_still_wants_the_secret_and_the_switch():
     assert _post(m, {"type": "shell"})[0] == 403
 
 
+def _raw(m, body, query=None, ip="127.0.0.1"):
+    return m._local_api("POST", "/api/command", query or {}, {"authorization": "Bearer " + "s" * 24}, body, ip)
+
+
+@pytest.mark.parametrize("body", ['["cover_start"]', '"cover_start"', "42", "null", "{not json"])
+def test_a_body_that_is_not_an_object_is_a_clean_400_never_a_500(body):
+    m, app = _door()
+    status, out, after = _raw(m, body)
+    assert status == 400 and out["error"] == "type required" and after is None
+    assert app.ui == []
+
+
+def test_a_non_object_body_with_the_type_in_the_query_still_runs_safely():
+    m, app = _door()
+    status, out, after = _raw(m, '["junk"]', query={"type": "cover_start"})
+    assert status == 200 and out["type"] == "cover_start"
+    after()                                       # queued with an empty payload; parse() fills the defaults
+    assert len(app.ui) == 1
+
+
+def test_cover_commands_share_the_local_api_rate_limit():
+    m, app = _door()
+    codes = [_post(m, {"type": "cover_start", "name": "x"})[0] for _ in range(20)]
+    assert codes[0] == 200 and 429 in codes, codes
+    assert _post(m, {"type": "set_volume", "level": 1})[0] == 429, "and they spend the same budget as room control"
+
+
 # ---------------------------------------------------------------------------- the session (Qt)
 QtCore = pytest.importorskip("PySide6.QtCore")
 

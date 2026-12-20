@@ -186,6 +186,27 @@ test('a trigger start with no end before it closes the earlier trigger row as cu
   } finally { s.close(); }
 });
 
+test('a cover start closes a lost earlier cover, and a trigger start leaves an open cover alone', async () => {
+  clear();
+  const s = await connect();
+  try {
+    await wait(2200);
+    ev(s, { event: 'play_start', content_name: 'Price card', trigger_type: 'cover', overlay_name: 'Price card', overlay_id: '111' });
+    await wait(300);
+    ev(s, { event: 'play_start', content_id: S.card, content_name: 'card.zip', trigger_type: 'trigger', overlay_name: 'T' });
+    await wait(1300);
+    let cover = rows().find((r) => r.overlay_id === '111');
+    assert.equal(cover.ended_at, null, 'a trigger can fire while a cover is up');
+    ev(s, { event: 'play_start', content_name: 'Price card', trigger_type: 'cover', overlay_name: 'Price card', overlay_id: '222' });
+    await wait(300);
+    const all = rows(), next = all.find((r) => r.overlay_id === '222');
+    cover = all.find((r) => r.overlay_id === '111');
+    assert.equal(cover.ended_at, next.started_at, 'the lost cover ends when the next one starts');
+    assert.equal(cover.completed, 0);
+    assert.equal(all.find((r) => r.trigger_type === 'trigger').ended_at, null, 'and the trigger is untouched');
+  } finally { s.close(); }
+});
+
 test('an unknown trigger_type is an ordinary play, as before', async () => {
   clear();
   const s = await connect();
