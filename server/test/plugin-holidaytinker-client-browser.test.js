@@ -7,8 +7,8 @@
  * A harness server renders widget pages with lib/render.js and answers the screen's feed requests
  * from a real HolidayTinker service (own temporary storage). It checks, by what is actually on the
  * screen:
- *   P3  every memory of a 230-memory collection is shown, walking the feed's pages, with the full
- *       year strip;
+ *   P3  every memory of a 230-memory collection is shown, walking the feed's pages; the year strip
+ *       (at most 12 years, following the memory on screen) lights every year of the collection;
  *   C2  a memory removed in the dashboard leaves the screen at the next poll, not after its turn;
  *   C1  a static (low power / reduced motion) fireplace still has its fire after the first feed
  *       (setting a canvas size clears it; the engine used not to repaint);
@@ -94,17 +94,21 @@ describe('HolidayTinker screen engine in a browser', { skip: SKIP }, () => {
     await store.flush();
     feedRequests.length = 0;
     const page = await open('holidaytinker-memories', { quality: 'static' }, { rot: 40 });
-    const seen = new Set();
+    const seen = new Set(), lit = new Set();
+    let widest = 0;
     const deadline = Date.now() + 60000;
     while (seen.size < 230 && Date.now() < deadline) {
       const t = await memText(page);
       if (t) seen.add(t);
+      const y = await page.evaluate(() => { const on = document.querySelector('.mem-yr.on'); return [on ? on.textContent : null, document.querySelectorAll('.mem-yr').length]; });
+      if (y[0]) lit.add(y[0]);
+      widest = Math.max(widest, y[1]);
       await sleep(10);
     }
-    const years = await page.evaluate(() => [...document.querySelectorAll('.mem-yr')].map((x) => x.textContent));
     await page.close();
     assert.equal(seen.size, 230, `memories seen: ${seen.size}`);
-    assert.equal(years.length, 23, 'every year in the strip, not just this page\'s');
+    assert.equal(lit.size, 23, `every year of the whole collection is lit in turn, not just the first page's: ${lit.size}`);
+    assert.ok(widest <= 12, `the year strip stays bounded on small screens: ${widest}`);
     assert.ok(feedRequests.some((c) => c), 'the screen asked for later pages');
   });
 

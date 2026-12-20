@@ -424,7 +424,14 @@ SCENES.memories = function () {
   function pageOf() { var p = !CUR.demo && FEED && FEED.mem_page; return p ? p.at + '/' + p.total : ''; }
   // A strip of the years along the bottom, the current memory's year lit.
   function markYear(y) {
-    var ys = allYears(), i, key = ys.join(',');
+    var ys = allYears(), i, at = 0;
+    // At most 12 years on the strip: a window that follows the memory on screen.
+    if (ys.length > 12) {
+      for (i = 0; i < ys.length; i++) if (ys[i] === y) at = i;
+      var from = Math.max(0, Math.min(ys.length - 12, at - 5));
+      ys = ys.slice(from, from + 12);
+    }
+    var key = ys.join(',');
     if (years.getAttribute('data-k') !== key) {
       years.setAttribute('data-k', key); clear(years);
       for (i = 0; i < ys.length; i++) years.appendChild(el('span', 'mem-yr', 'Christmas ' + ys[i]));
