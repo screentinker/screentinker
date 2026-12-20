@@ -300,18 +300,27 @@ const MIGRATIONS = [
     WHEN NEW.original_text IS NOT OLD.original_text OR NEW.created_at IS NOT OLD.created_at OR NEW.source_id IS NOT OLD.source_id
     BEGIN SELECT RAISE(ABORT, 'timetinker: original predictions are immutable'); END;
   `,
+  // 5: reuse consent, separate from public display (P1). Every existing row gets 0: an entry written
+  // before the question was asked never becomes portable. Consent can be withdrawn, never broadened,
+  // and a visibility is what the author chose, so neither can be raised by any code path.
+  `
+  ALTER TABLE submissions ADD COLUMN consent_reuse INTEGER NOT NULL DEFAULT 0;
+  CREATE TRIGGER IF NOT EXISTS tt_submission_consent_never_broadened BEFORE UPDATE OF consent_public, consent_reuse, visibility ON submissions
+    WHEN NEW.consent_public > OLD.consent_public OR NEW.consent_reuse > OLD.consent_reuse OR NEW.visibility IS NOT OLD.visibility
+    BEGIN SELECT RAISE(ABORT, 'timetinker: consent can be withdrawn, never broadened'); END;
+  `,
 ];
 
 const SCHEMA_VERSION = MIGRATIONS.length;
 
-function migrate(db) {
+function migrate(db, { upTo = MIGRATIONS.length } = {}) {
   db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
   const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
   let current = row ? Number(row.value) : 0;
   if (current > SCHEMA_VERSION) {
     throw new Error(`timetinker.db is schema ${current}, newer than this plugin (${SCHEMA_VERSION}); refusing to downgrade`);
   }
-  while (current < SCHEMA_VERSION) {
+  while (current < Math.min(upTo, SCHEMA_VERSION)) {
     const next = current + 1;
     const run = db.transaction(() => {
       db.exec(MIGRATIONS[next - 1]);
@@ -331,6 +340,7 @@ function open(dir, { file = DB_FILE } = {}) {
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
   db.pragma('synchronous = NORMAL');
+  db.pragma('secure_delete = ON');   // deleted text is overwritten, not left in free pages
   migrate(db);
   return db;
 }

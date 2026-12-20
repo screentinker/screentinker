@@ -99,7 +99,7 @@ describe('TimeTinker privacy review', () => {
       secrets.push(r.body.receipt);
       return r.body;
     };
-    await sub('PUBLIC-OK-1 shown', 'public_attributed', true, 'okname');
+    await sub('PUBLIC-OK-1 shown', 'public_attributed', true, 'okname', { consent_reuse: true });   // agreed to reuse: portable
     await sub('PUBLIC-OK-2 anon shown', 'public_anonymous', true, 'ANON-NAME-MARKER-6612', { artifact: { serial: batch.items[0].serial, claim_code: batch.items[0].claim_code } });
     await sub('PRIV-MARKER-7f3a', 'private', false, 'p');
     await sub('REJECT-MARKER-91de', 'public_anonymous', true, 'r');
@@ -194,7 +194,8 @@ describe('TimeTinker privacy review', () => {
     const pub = await fetch(base + TT + '/export?scope=public', { headers: { Authorization: `Bearer ${U.alice.token}`, 'X-Workspace-Id': U.alice.ws } });
     const txt = await pub.text();
     scan('public export', txt);
-    assert.ok(txt.includes('PUBLIC-OK-1'));
+    assert.ok(txt.includes('PUBLIC-OK-1'), 'public, approved, revealed, with reuse consent: in the public archive');
+    assert.ok(!txt.includes('PUBLIC-OK-2'), 'public on screens but no reuse consent: never in a portable file (P1)');
     const backup = await (await fetch(base + TT + '/export?scope=backup', { headers: { Authorization: `Bearer ${U.alice.token}`, 'X-Workspace-Id': U.alice.ws } })).text();
     assert.ok(!backup.includes('CAPSULE-MARKER-0aa9'), "another person's capsule is never in a workspace backup");
     for (const s of secrets.filter((x) => !/^(TT-|CLAIM-)/.test(x))) assert.ok(!backup.includes(s), 'no participant keys or plugin secret in a backup');

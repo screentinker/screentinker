@@ -6,8 +6,18 @@
  *   format  "timetinker-archive"
  *   version 1
  *   scope   "backup"   a workspace's campaigns, everything needed to restore them (admin only)
- *           "public"   only what a screen could show: revealed, approved, consented entries
+ *           "public"   only PORTABLE entries (feed.isPortable): revealed, approved, a public
+ *                      visibility other than event_display, and both the public-display consent and
+ *                      the separate reuse consent. Event-only entries never leave the event.
  *           "capsules" one person's own capsules (owner only)
+ *
+ * A public archive also says what a later importer needs to stay honest without a live connection
+ * (there is no cross-plugin API): consent_model (entries carry explicit reuse consent), export_id
+ * and exported_at, all_campaigns (false when only chosen campaigns were exported), and per campaign
+ * `complete` (every portable entry of the campaign is in the file) and `withdrawn` (ids of entries
+ * that had both consents but are not approved now: hidden, rejected or back to pending). An importer
+ * may remove its copies of withdrawn ids, and may treat absence as withdrawal only for a campaign
+ * marked complete in a file newer than the one it imported from.
  *
  * Every entry keeps what a later reader (a memoir generator, "BookTinker") needs: the original text
  * and time, the author label and whether attribution was allowed, visibility and consent, the
@@ -23,8 +33,10 @@ const M = require('./model');
 const feed = require('./feed');
 
 const FORMAT = 'timetinker-archive';
+const GENERATOR_VERSION = require('../plugin.json').version;
 const VERSION = 1;
-const MAX_CAMPAIGNS = 200;
+const MAX_CAMPAIGNS = M.LIMITS.campaignsPerWorkspace;   // every campaign a workspace can hold, never silently fewer
+const CONSENT_MODEL = 'explicit-reuse-v1';
 const MAX_SUBMISSIONS = 100000;
 const MAX_RESTORED_VOTES = 200000;   // per import, all predictions together
 
@@ -44,6 +56,7 @@ function exportCampaigns(svc, ws, { scope = 'backup', campaignIds = null } = {})
     const c = svc.hydrate(raw);
     const revealed = M.isRevealed(c, t);
     if (scope === 'public' && !revealed) continue;
+    const subTotal = db.prepare('SELECT COUNT(*) AS n FROM submissions WHERE campaign_id = ?').get(c.id).n;
     const questions = db.prepare('SELECT id, text, kind, position, active FROM questions WHERE campaign_id = ? ORDER BY position').all(c.id);
     const subs = db.prepare('SELECT * FROM submissions WHERE campaign_id = ? ORDER BY created_at LIMIT ?').all(c.id, MAX_SUBMISSIONS);
     const preds = new Map(db.prepare(`SELECT p.*, o.actual_text, o.commentary, o.verdict, o.recorded_at FROM predictions p LEFT JOIN outcomes o ON o.prediction_id = p.id
@@ -54,7 +67,7 @@ function exportCampaigns(svc, ws, { scope = 'backup', campaignIds = null } = {})
     for (const v of voteRows) { const o = votesBy.get(v.prediction_id) || {}; o[v.category] = v.n; votesBy.set(v.prediction_id, o); }
     const entries = [];
     for (const s of subs) {
-      if (scope === 'public' && !feed.isDisplayable(s, c, t)) continue;
+      if (scope === 'public' && !feed.isPortable(s, c, t)) continue;
       const p = preds.get(s.id);
       const e = {
         id: s.id,
@@ -69,6 +82,7 @@ function exportCampaigns(svc, ws, { scope = 'backup', campaignIds = null } = {})
         },
         visibility: s.visibility,
         consent_public: !!s.consent_public,
+        consent_reuse: Number(s.consent_reuse) === 1,
         revisions: [{ revision: 1, text: s.text, at: iso(s.created_at) }],
         media: [],
       };
@@ -95,6 +109,11 @@ function exportCampaigns(svc, ws, { scope = 'backup', campaignIds = null } = {})
       questions: questions.map((q) => ({ ...q, active: !!q.active })),
       entries,
     };
+    if (scope === 'public') {
+      out.complete = subs.length === subTotal;
+      out.withdrawn = db.prepare(`SELECT id FROM submissions WHERE campaign_id = ? AND consent_public = 1 AND consent_reuse = 1
+        AND visibility IN ('public_anonymous','public_attributed') AND moderation != 'approved' ORDER BY created_at, id LIMIT ?`).all(c.id, MAX_SUBMISSIONS).map((r) => r.id);
+    }
     if (scope === 'backup') {
       out.status = c.status;
       out.sealed_at = iso(c.sealed_at);
@@ -104,7 +123,12 @@ function exportCampaigns(svc, ws, { scope = 'backup', campaignIds = null } = {})
     }
     campaigns.push(out);
   }
-  const doc = { format: FORMAT, version: VERSION, scope, exported_at: iso(t), generator: 'TimeTinker 1.0', campaigns };
+  const doc = { format: FORMAT, version: VERSION, scope, exported_at: iso(t), generator: `TimeTinker ${GENERATOR_VERSION}`, campaigns };
+  if (scope === 'public') {
+    doc.consent_model = CONSENT_MODEL;
+    doc.export_id = crypto.randomUUID();
+    doc.all_campaigns = !campaignIds;
+  }
   if (scope === 'backup') {
     doc.artifacts = db.prepare('SELECT id, serial, batch, label, claim_hash, claimed_at, created_at FROM physical_artifacts WHERE workspace_id = ? ORDER BY serial LIMIT 100000').all(ws)
       .map((a) => ({ ...a, claimed_at: iso(a.claimed_at), created_at: iso(a.created_at),
@@ -117,7 +141,7 @@ function exportCapsules(svc, ws, userId) {
   const db = svc.db;
   const caps = db.prepare('SELECT * FROM capsules WHERE workspace_id = ? AND owner_user_id = ? ORDER BY created_at').all(ws, String(userId));
   return {
-    format: FORMAT, version: VERSION, scope: 'capsules', exported_at: iso(svc.now()), generator: 'TimeTinker 1.0',
+    format: FORMAT, version: VERSION, scope: 'capsules', exported_at: iso(svc.now()), generator: `TimeTinker ${GENERATOR_VERSION}`,
     capsules: caps.map((cap) => ({
       id: cap.id, type: cap.type, visibility: cap.visibility, title: cap.title, status: cap.status, timezone: cap.timezone,
       reveal_at: iso(cap.reveal_at), sealed_at: iso(cap.sealed_at), revealed_at: iso(cap.revealed_at), created_at: iso(cap.created_at),
@@ -213,6 +237,8 @@ function importCampaigns(svc, ws, actor, doc) {
         const text = M.cleanText(e.original_text, M.LIMITS.entryMax, 'entry', { multiline: true });
         const visibility = M.VISIBILITIES.includes(e.visibility) ? e.visibility : 'private';
         const consent = e.consent_public === true ? 1 : 0;
+        // Reuse consent travels with the entry and is never added by importing.
+        const reuse = consent && e.consent_reuse === true && M.PORTABLE_VISIBILITIES.includes(visibility) ? 1 : 0;
         // A public archive's entries were approved to be shown; a backup carries its own state.
         const moderation = doc.scope === 'public' ? 'approved' : (M.MODERATION.includes(e.moderation) ? e.moderation : 'pending');
         const author = e.author && typeof e.author === 'object' ? e.author : {};
@@ -221,9 +247,9 @@ function importCampaigns(svc, ws, actor, doc) {
         if (!receipt || db.prepare('SELECT 1 FROM submissions WHERE receipt_hash = ?').get(receipt)) receipt = M.sha256(`imported|${sid}|${crypto.randomBytes(16).toString('hex')}`);
         const createdAt = ms(e.created_at) || t;
         db.prepare(`INSERT INTO submissions (id, campaign_id, workspace_id, question_id, question_text, participant_id, kind, text, display_name,
-          visibility, consent_public, moderation, receipt_hash, dedupe_hash, request_id, created_at, moderated_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`)
+          visibility, consent_public, consent_reuse, moderation, receipt_hash, dedupe_hash, request_id, created_at, moderated_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`)
           .run(sid, id, ws, qMap.get(e.question_id) || null, M.cleanText(e.category || '', M.LIMITS.question, 'category', { required: false }),
-            M.ENTRY_KINDS.includes(e.kind) ? e.kind : 'message', text, displayName, visibility, consent, moderation, receipt, M.dedupeKey(text), createdAt,
+            M.ENTRY_KINDS.includes(e.kind) ? e.kind : 'message', text, displayName, visibility, consent, reuse, moderation, receipt, M.dedupeKey(text), createdAt,
             moderation === 'pending' ? null : (ms(e.moderated_at) || t));
         idMap.set(e.id, sid);
         if (e.prediction && typeof e.prediction === 'object') {
@@ -321,4 +347,4 @@ function importCapsules(svc, ws, userId, doc) {
   return { capsules: n };
 }
 
-module.exports = { FORMAT, VERSION, exportCampaigns, exportCapsules, importCampaigns, importCapsules };
+module.exports = { FORMAT, VERSION, CONSENT_MODEL, exportCampaigns, exportCapsules, importCampaigns, importCapsules };

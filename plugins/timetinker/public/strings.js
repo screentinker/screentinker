@@ -31,7 +31,7 @@ window.TT_STRINGS = Object.freeze({
     private: 'Private (never displayed)',
     public_anonymous: 'Public, anonymous',
     public_attributed: 'Public, with my name or handle',
-    event_display: 'Event screens only, anonymous',
+    event_display: 'Event screens only, anonymous (never exported)',
   },
   verdicts: { correct: 'Correct', incorrect: 'Incorrect', partial: 'Partially correct', technically: 'Technically correct', too_early: 'Too early to tell' },
 
@@ -82,6 +82,9 @@ window.TT_STRINGS = Object.freeze({
   reopen: 'Reopen',
   confirmArchive: 'Archive this campaign? It stays readable but cannot change.',
   confirmDelete: 'Delete this campaign and every entry in it? This cannot be undone.',
+  deleteEntry: 'Delete',
+  confirmDeleteEntry: 'Delete this entry for good (for example when its author asks)? Its prediction, votes and coin links go with it. Copies already exported or imported elsewhere are not affected. This cannot be undone.',
+  entryDeleted: 'Entry deleted',
   notCrypto: 'A scheduled reveal is enforced by this server. It is not cryptographic time-locking: whoever runs the server can read the database.',
 
   sub: { settings: 'Settings', questions: 'Questions', submissions: 'Submissions', screens: 'Screens and QR', predictions: 'Predictions', analytics: 'Analytics' },
@@ -141,7 +144,9 @@ window.TT_STRINGS = Object.freeze({
   links: 'linked entries',
 
   exportBackup: 'Download full backup (admins)',
-  exportPublic: 'Download public archive (revealed, approved entries only)',
+  exportPublic: 'Download public archive (revealed, approved entries whose authors agreed to keep them for future memories)',
+  exportPublicNote: 'Event-only and private entries are never in it. A downloaded file is a copy: hiding an entry here later does not change copies already imported elsewhere. Export again and use the importing plugin\'s reconcile step to remove withdrawn entries.',
+  keptForReuse: 'Kept for future memories',
   importArchive: 'Restore from a backup file',
   importHelp: 'Imports become new campaigns in this workspace. A reveal that has not come yet stays sealed, and collection is never reopened by an import.',
   imported: 'Imported',

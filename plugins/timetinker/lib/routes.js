@@ -90,6 +90,7 @@ function dashboardRoutes(svc, access, { log } = {}) {
       return svc.moderate(write(req), actor(req), b.ids, b.action, b.reason);
     }],
     ['GET', '/submissions/:id/history', (req, p) => ({ history: svc.moderationHistory(write(req), p.id) })],
+    ['DELETE', '/submissions/:id', (req, p) => svc.deleteSubmission(admin(req), actor(req), p.id)],
 
     // Predictions, outcomes, leaderboard
     ['GET', '/campaigns/:id/predictions', (req, p) => {

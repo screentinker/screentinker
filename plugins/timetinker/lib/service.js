@@ -253,6 +253,27 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
   }
 
   /*
+   * Erase one entry for good (an author's removal request). Admin only, audited without its text.
+   * Its prediction, the votes and outcome on it, coin links and moderation history go with it, and
+   * the participant record (which holds a display name) when nothing else of theirs remains. Copies
+   * already downloaded or imported elsewhere are outside this database: see docs/PRIVACY.md.
+   */
+  function deleteSubmission(ws, actor, id) {
+    const s = db.prepare('SELECT id, campaign_id, participant_id FROM submissions WHERE id = ? AND workspace_id = ?').get(M.cleanId(id, 'Entry'), ws);
+    if (!s) throw notFound('Entry');
+    tx(() => {
+      db.prepare("DELETE FROM predictions WHERE source_type = 'submission' AND source_id = ?").run(s.id);
+      db.prepare("DELETE FROM artifact_links WHERE target_type = 'submission' AND target_id = ?").run(s.id);
+      db.prepare('DELETE FROM submissions WHERE id = ?').run(s.id);
+      if (s.participant_id && !db.prepare('SELECT 1 FROM submissions WHERE participant_id = ? LIMIT 1').get(s.participant_id)) {
+        db.prepare('DELETE FROM participants WHERE id = ?').run(s.participant_id);
+      }
+      audit(ws, actor, 'submission.deleted', 'submission', s.id, '');
+    });
+    return { deleted: true };
+  }
+
+  /*
    * An operator's lifecycle change. Compare-and-set on the current status, so a double click or a
    * race with the scheduler cannot skip a state or apply twice.
    */
@@ -440,6 +461,12 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     if (!s.allowed_visibilities.includes(visibility)) throw bad('That visibility is not offered for this campaign');
     const consent = M.cleanBool(input.consent_public);
     if (visibility !== 'private' && !consent) throw bad('Tick the box to agree to public display, or keep it private', 'consent_required');
+    // Reuse beyond this event is a separate, optional consent, and only for the public visibilities.
+    const reuse = input.consent_reuse === undefined || input.consent_reuse === null ? false : M.cleanBool(input.consent_reuse);
+    if (reuse && !(consent && M.PORTABLE_VISIBILITIES.includes(visibility))) {
+      throw bad(visibility === 'event_display' ? 'Event-only entries stay at this event and cannot be kept for future memories'
+        : 'Only entries shown publicly can be kept for future memories', 'reuse_not_allowed');
+    }
     let displayName = '';
     if (s.allow_names) displayName = M.cleanText(input.display_name, LIMITS.displayName, 'display name', { required: false });
     if (!s.allow_anonymous && !displayName) throw bad('This campaign asks for a name or handle', 'name_required');
@@ -475,9 +502,9 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
       // Public entries wait for a moderator unless the campaign explicitly turned moderation off.
       const moderation = visibility !== 'private' && !s.require_moderation ? 'approved' : 'pending';
       db.prepare(`INSERT INTO submissions (id, campaign_id, workspace_id, question_id, question_text, participant_id, kind, text, display_name,
-        visibility, consent_public, moderation, receipt_hash, dedupe_hash, request_id, created_at, moderated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, c.id, c.workspace_id, q.id, q.text, p.id, q.kind, text, displayName, visibility, consent ? 1 : 0, moderation,
+        visibility, consent_public, consent_reuse, moderation, receipt_hash, dedupe_hash, request_id, created_at, moderated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, c.id, c.workspace_id, q.id, q.text, p.id, q.kind, text, displayName, visibility, consent ? 1 : 0, reuse ? 1 : 0, moderation,
           tokens.hashCode(receipt), dedupe, requestId, t, moderation === 'approved' ? t : null);
       db.prepare('UPDATE participants SET submissions = submissions + 1, last_at = ?, display_name = CASE WHEN ? != \'\' THEN ? ELSE display_name END WHERE id = ?')
         .run(t, displayName, displayName, p.id);
@@ -486,7 +513,7 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
           VALUES (?, ?, ?, NULL, 'submission', ?, ?, ?, ?, ?)`).run(M.newId(), c.workspace_id, c.id, id, text, displayName, t, c.reveal_at);
       }
       if (artifact) linkArtifact(c.workspace_id, artifact.id, 'submission', id, c.id);
-      audit(c.workspace_id, 'participant', 'submission.received', 'submission', id, `visibility=${visibility}`);
+      audit(c.workspace_id, 'participant', 'submission.received', 'submission', id, `visibility=${visibility}${reuse ? ' reuse=yes' : ''}`);
       return { receipt, created_at: t, reveal_at: c.reveal_at, replay: false, artifact: artifact ? artifact.serial : undefined };
     });
   }
@@ -504,6 +531,7 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
       reveal_at: c.reveal_at,
       revealed,
       visibility: s.visibility,
+      kept_for_reuse: Number(s.consent_reuse) === 1,
       shown_publicly: revealed && feed.isDisplayable(s, c, t),
       text: revealed ? s.text : null,
     };
@@ -517,9 +545,9 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     return {
       id: s.id, campaign_id: s.campaign_id, question_id: s.question_id, question: s.question_text, kind: s.kind,
       text: sealedText ? null : s.text, sealed: sealedText,
-      display_name: s.display_name, visibility: s.visibility, consent_public: !!s.consent_public,
+      display_name: s.display_name, visibility: s.visibility, consent_public: !!s.consent_public, consent_reuse: Number(s.consent_reuse) === 1,
       moderation: s.moderation, created_at: s.created_at, moderated_at: s.moderated_at,
-      displayable: feed.isDisplayable(s, c, t),
+      displayable: feed.isDisplayable(s, c, t), portable: feed.isPortable(s, c, t),
     };
   }
 
@@ -1195,7 +1223,7 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     transitionCampaign, rotateCodes, campaignCodes, campaignForCode, recordReveal,
     listQuestions, addQuestion, updateQuestion, deleteQuestion,
     participantCampaign, submit, receiptLookup, receiptFor,
-    listSubmissions, moderate, moderationHistory, displayFeed,
+    listSubmissions, moderate, moderationHistory, deleteSubmission, displayFeed,
     listPredictions, countPredictions, recordOutcome, vote, leaderboard, voteCandidates,
     listCapsules, getCapsule, createCapsule, updateCapsule, deleteCapsule, addEntry, updateEntry, deleteEntry, transitionCapsule,
     sealCapsulePredictions, afterCapsuleReveal, inbox, ackInbox,

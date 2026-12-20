@@ -42,6 +42,9 @@ const CAMPAIGN_STATUSES = Object.freeze(['draft', 'collecting', 'sealed', 'sched
 const CAPSULE_TYPES = Object.freeze(['personal', 'prediction', 'group', 'event', 'memory']);
 const VISIBILITIES = Object.freeze(['private', 'public_anonymous', 'public_attributed', 'event_display']);
 const PUBLIC_VISIBILITIES = Object.freeze(['public_anonymous', 'public_attributed', 'event_display']);
+// Visibilities that may ever leave the event in a portable file (with the author's reuse consent).
+// event_display means THIS event only: shown on its screens, never exported or reused.
+const PORTABLE_VISIBILITIES = Object.freeze(['public_anonymous', 'public_attributed']);
 const MODERATION = Object.freeze(['pending', 'approved', 'rejected', 'hidden']);
 const MOD_ACTIONS = Object.freeze(['approve', 'reject', 'hide', 'restore']);
 const VOTE_CATEGORIES = Object.freeze(['correct', 'incorrect', 'partial', 'technically', 'too_early']);
@@ -217,7 +220,7 @@ function parseJson(s, dflt) {
 }
 
 module.exports = {
-  LIMITS, CAMPAIGN_STATUSES, CAPSULE_TYPES, VISIBILITIES, PUBLIC_VISIBILITIES, MODERATION, MOD_ACTIONS,
+  LIMITS, CAMPAIGN_STATUSES, CAPSULE_TYPES, VISIBILITIES, PUBLIC_VISIBILITIES, PORTABLE_VISIBILITIES, MODERATION, MOD_ACTIONS,
   MOD_RULES, VOTE_CATEGORIES, ENTRY_KINDS, TRANSITIONS,
   HttpError, bad, notFound, conflict, forbidden,
   cleanText, cleanInt, cleanBool, cleanEnum, cleanColor, cleanTimezone, cleanTime, cleanId, cleanIdList,

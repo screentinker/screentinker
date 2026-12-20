@@ -64,22 +64,34 @@
       name = h('input', { type: 'text', id: 'name', maxlength: '40', autocomplete: 'nickname' });
       form.appendChild(h('label', { for: 'name' }, camp.allow_anonymous ? T.displayName : T.displayNameRequired));
       form.appendChild(name);
+      form.appendChild(h('p', { class: 'muted small' }, T.nameNote));
     }
     form.appendChild(h('label', { id: 'vl' }, T.visibility));
     var vis = h('div', { role: 'radiogroup', 'aria-labelledby': 'vl' });
     var consentWrap = h('label', { class: 'opt' });
     var consent = h('input', { type: 'checkbox', id: 'consent' });
     consentWrap.appendChild(consent);
-    consentWrap.appendChild(h('span', {}, camp.require_moderation ? T.consent : T.consentNoMod));
+    var consentText = h('span', {}, camp.require_moderation ? T.consent : T.consentNoMod);
+    consentWrap.appendChild(consentText);
+    // Reuse beyond this event: a separate, optional box, offered only for the public visibilities.
+    var reuseWrap = h('label', { class: 'opt' });
+    var reuse = h('input', { type: 'checkbox', id: 'reuse' });
+    reuseWrap.appendChild(reuse);
+    reuseWrap.appendChild(h('span', {}, T.reuse));
+    function portable(v) { return v === 'public_anonymous' || v === 'public_attributed'; }
     function updConsent() {
       var v = selectedVis();
       consentWrap.style.display = v && v !== 'private' ? '' : 'none';
+      consentText.textContent = v === 'event_display' ? (camp.require_moderation ? T.consentEvent : T.consentEventNoMod) : (camp.require_moderation ? T.consent : T.consentNoMod);
+      reuseWrap.style.display = portable(v) ? '' : 'none';
+      if (!portable(v)) reuse.checked = false;
     }
     camp.allowed_visibilities.forEach(function (v) {
       vis.appendChild(h('label', { class: 'opt' }, h('input', { type: 'radio', name: 'vis', value: v, checked: v === camp.default_visibility, onchange: updConsent }), h('span', {}, T.vis[v] || v)));
     });
     form.appendChild(vis);
     form.appendChild(consentWrap);
+    form.appendChild(reuseWrap);
     updConsent();
     var serial = h('input', { type: 'text', id: 'serial', autocomplete: 'off', autocapitalize: 'characters' });
     var claim = h('input', { type: 'text', id: 'claim', autocomplete: 'off', autocapitalize: 'characters' });
@@ -99,6 +111,7 @@
       var q = form.querySelector('input[name=q]:checked');
       var body = {
         question_id: q ? q.value : '', text: ta.value, visibility: selectedVis(), consent_public: consent.checked,
+        consent_reuse: portable(selectedVis()) && consent.checked && reuse.checked,
         display_name: name ? name.value : '', request_id: pendingRequestId || (pendingRequestId = C.randomId(12)),
       };
       if (serial.value || claim.value) body.artifact = { serial: serial.value, claim_code: claim.value };
@@ -137,6 +150,7 @@
           out.appendChild(h('p', { class: 'muted' }, T.yourText));
           out.appendChild(h('p', {}, j.text));
           out.appendChild(h('p', { class: 'muted' }, j.shown_publicly ? T.shownPublicly : T.notShown));
+          if (j.kept_for_reuse) out.appendChild(h('p', { class: 'muted' }, T.keptForReuse));
         });
       } }, T.lookup), out);
   }

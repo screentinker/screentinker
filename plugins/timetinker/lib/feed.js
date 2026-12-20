@@ -11,9 +11,13 @@
  *   3. the author chose a public visibility (public_anonymous, public_attributed, event_display);
  *   4. the author ticked the explicit consent to public display.
  * Attribution (the handle) is shown only for public_attributed.
+ *
+ * Displayable is about THIS event's screens. Leaving the event in a portable file (the public
+ * archive, and anything another plugin imports from it) is a second, stricter question: see
+ * isPortable. Keep the two apart; event_display entries are displayable but never portable.
  */
 
-const { isRevealed, PUBLIC_VISIBILITIES } = require('./model');
+const { isRevealed, PUBLIC_VISIBILITIES, PORTABLE_VISIBILITIES } = require('./model');
 
 /* The SQL half of the filter, for queries (the JS half below re-checks every row). */
 const DISPLAYABLE_SQL = "s.moderation = 'approved' AND s.consent_public = 1 AND s.visibility IN ('public_anonymous','public_attributed','event_display')";
@@ -25,6 +29,20 @@ function isDisplayable(sub, campaign, now) {
   if (sub.moderation !== 'approved') return false;
   if (Number(sub.consent_public) !== 1) return false;
   return PUBLIC_VISIBILITIES.includes(sub.visibility);
+}
+
+/*
+ * May this entry leave the event in a portable public archive? Only when ALL of these hold:
+ *   1. it is displayable (above);
+ *   2. its visibility is public_anonymous or public_attributed (never event_display, never private);
+ *   3. the author separately agreed to reuse ("keep it for future memories"), consent_reuse = 1.
+ * Entries written before reuse consent existed have consent_reuse = 0: historical consent is never
+ * broadened.
+ */
+function isPortable(sub, campaign, now) {
+  if (!isDisplayable(sub, campaign, now)) return false;
+  if (!PORTABLE_VISIBILITIES.includes(sub.visibility)) return false;
+  return Number(sub.consent_reuse) === 1;
 }
 
 /* What a screen may know about one entry. No ids of people, no receipt, no participant link. */
@@ -75,4 +93,4 @@ function publicCampaign(c, now = Date.now()) {
   };
 }
 
-module.exports = { DISPLAYABLE_SQL, isDisplayable, publicEntry, publicCampaign, phaseOf };
+module.exports = { DISPLAYABLE_SQL, isDisplayable, isPortable, publicEntry, publicCampaign, phaseOf };

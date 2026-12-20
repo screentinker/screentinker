@@ -364,14 +364,18 @@
         tbody.appendChild(h('tr', {}, h('td', {}, cb),
           h('td', { class: 'txt' }, h('div', { class: 'muted' }, s.question), s.sealed ? h('em', { class: 'muted' }, S.sealedText) : s.text,
             s.display_name ? h('div', { class: 'muted' }, '— ' + s.display_name) : null, hist),
-          h('td', {}, S.visibility[s.visibility]),
+          h('td', {}, S.visibility[s.visibility], s.consent_reuse ? h('div', { class: 'muted' }, S.keptForReuse) : null),
           h('td', {}, s.visibility === 'private' ? pill('', S.notModerated) : pill(s.moderation, S.moderation[s.moderation]), s.displayable ? h('div', { class: 'muted' }, S.displayable) : null),
           h('td', {}, fmt(s.created_at)),
           h('td', {}, h('button', { type: 'button', class: 'small link', onclick: function () {
             api('GET', '/submissions/' + encodeURIComponent(s.id) + '/history').then(function (x) {
               clear(hist).appendChild(h('ul', { class: 'muted' }, x.history.map(function (e) { return h('li', {}, fmt(e.at) + ': ' + e.action + ' (' + e.from_state + ' → ' + e.to_state + ')' + (e.reason ? ' "' + e.reason + '"' : '')); })));
             }).catch(fail);
-          } }, S.history))));
+          } }, S.history),
+          canAdmin() ? h('button', { type: 'button', class: 'small link danger', onclick: function () {
+            if (!window.confirm(S.confirmDeleteEntry)) return;
+            api('DELETE', '/submissions/' + encodeURIComponent(s.id)).then(function () { toast(S.entryDeleted); go(); }).catch(fail);
+          } }, S.deleteEntry) : null)));
       });
       box.appendChild(h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, all), ['', S.colVisibility, S.colStatus, S.colReceived, ''].map(function (x) { return h('th', {}, x); }))), tbody));
       box.appendChild(pager(r.total, off, LIM, function (o) { filt.offset = o; state.modFilter = filt; go(); }));
@@ -587,6 +591,7 @@
     box.appendChild(h('div', { class: 'card' }, h('h2', {}, S.tabs.data),
       canAdmin() ? h('div', { class: 'row' }, h('button', { type: 'button', onclick: function () { download('/export?scope=backup', 'timetinker-backup.json'); } }, S.exportBackup)) : null,
       canWrite() ? h('div', { class: 'row' }, h('button', { type: 'button', onclick: function () { download('/export?scope=public', 'timetinker-public.json'); } }, S.exportPublic)) : null,
+      canWrite() ? h('p', { class: 'muted' }, S.exportPublicNote) : null,
       h('div', { class: 'row' }, h('button', { type: 'button', onclick: function () { download('/capsules-export', 'timetinker-my-capsules.json'); } }, S.exportMine))));
     var file = h('input', { type: 'file', accept: 'application/json,.json' });
     var capFile = h('input', { type: 'file', accept: 'application/json,.json' });
