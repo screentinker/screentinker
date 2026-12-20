@@ -52,12 +52,14 @@
     }, function () { throw new Error(t('offline')); });
   }
   /* A change: send, take the fresh state from the answer, redraw. */
-  function act(method, path, body, okMsg) {
+  // before(j), when given, runs after the answer and before the page is drawn again.
+  function act(method, path, body, okMsg, before) {
     if (busy) return Promise.resolve();
     busy = true;
     return call(method, path, body).then(function (j) {
       var s = j && j.experiences ? j : (j && j.state) || null;
       if (s) setState(s);
+      if (typeof before === 'function') before(j);
       if (okMsg !== false) toast(okMsg || t('saved'));
       return j;
     }).catch(function (e) { toast(e.message, true); throw e; }).then(function (x) { busy = false; draw(); return x; }, function (e) { busy = false; draw(); return Promise.reject(e); }).catch(function () {});
@@ -534,10 +536,11 @@
 
   /* ---------------------------------------------------------------- memories */
 
+  var memResult = null;   // the last import or reconcile answer, shown until the next one
   function vMemories(e) {
     var nm = { year: new Date().getFullYear(), q: '', text: '', nick: '' };
     var fileIn = h('input', { type: 'file', accept: 'application/json,.json', 'aria-label': t('tt_import') });
-    var incRemoved = false, result = h('div', { class: 'tt-result', role: 'status' });
+    var incRemoved = false, result = h('div', { class: 'tt-result', role: 'status', 'aria-live': 'polite' });
     function readFile(then) {
       var f = fileIn.files && fileIn.files[0];
       if (!f) { toast(t('tt_choose'), true); return; }
@@ -556,18 +559,20 @@
       clear(result).appendChild(h('ul', null, lines.map(function (x) { return h('li', { text: x }); })));
       if (r.reconcile) result.appendChild(h('p', { class: 'warn', text: t('tt_reconcile_hint', { n: r.reconcile }) }));
     }
-    function reconcile(apply) {
-      readFile(function (txt) {
-        act('POST', ep('/memories/reconcile-timetinker'), { archive: txt, apply: apply }, false).then(function (r) {
-          if (!r) return;
-          clear(result);
-          if (!r.remove.length) { result.appendChild(h('p', { text: t('tt_reconcile_none') })); return; }
-          result.appendChild(h('p', { text: (apply ? t('tt_reconcile_done') : t('tt_reconcile_preview')) + ' ' + r.remove.length }));
-          result.appendChild(h('ul', null, r.remove.map(function (x) { return h('li', { text: (x.year || '') + ' ' + x.text + ' (' + t('why_' + x.reason) + ')' }); })));
-          if (!apply) result.appendChild(h('div', { class: 'btns' }, btn(t('tt_reconcile_apply', { n: r.remove.length }), function () { reconcile(true); }, 'danger')));
-        });
-      });
+    // Reconcile: a preview first; "remove" applies the same archive (kept with the preview, since the
+    // page is drawn again after every answer and the file chooser starts empty).
+    function reconcile(apply, given) {
+      var go = function (txt) { act('POST', ep('/memories/reconcile-timetinker'), { archive: txt, apply: apply }, false, function (r) { if (r) memResult = { exp: e.id, kind: 'reconcile', r: r, archive: txt }; }); };
+      if (given) go(given); else readFile(go);
     }
+    function showReconcile(r, apply) {
+      clear(result);
+      if (!r.remove.length) { result.appendChild(h('p', { text: t('tt_reconcile_none') })); return; }
+      result.appendChild(h('p', { text: (r.applied ? t('tt_reconcile_done') : t('tt_reconcile_preview')) + ' ' + r.remove.length }));
+      result.appendChild(h('ul', null, r.remove.map(function (x) { return h('li', { text: (x.year || '') + ' ' + x.text + ' (' + t('why_' + x.reason) + ')' }); })));
+      if (!r.applied) result.appendChild(h('div', { class: 'btns' }, btn(t('tt_reconcile_apply', { n: r.remove.length }), function () { reconcile(true, memResult && memResult.archive); }, 'danger')));
+    }
+    if (memResult && memResult.exp === e.id) { if (memResult.kind === 'import') showImport(memResult.r); else showReconcile(memResult.r); }
     var held = e.memories.filter(function (m) { return m.hold; });
     var imports = (e.mem_imports || []).slice().reverse();
     return h('div', null,
@@ -584,7 +589,7 @@
         h('label', { class: 'field-l', text: t('tt_file') }), fileIn,
         checkbox(false, t('tt_include_removed'), { onchange: function (ev) { incRemoved = ev.target.checked; } }),
         h('div', { class: 'btns' },
-          btn(t('import'), function () { readFile(function (txt) { act('POST', ep('/memories/import-timetinker'), { archive: txt, include_removed: incRemoved }, false).then(showImport); }); }, 'primary'),
+          btn(t('import'), function () { readFile(function (txt) { act('POST', ep('/memories/import-timetinker'), { archive: txt, include_removed: incRemoved }, false, function (r) { if (r) memResult = { exp: e.id, kind: 'import', r: r }; }); }); }, 'primary'),
           btn(t('tt_reconcile'), function () { reconcile(false); })),
         h('p', { class: 'hint', text: t('tt_reconcile_about') }),
         result,

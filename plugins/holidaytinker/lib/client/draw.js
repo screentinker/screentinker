@@ -171,11 +171,20 @@ ClassicBg.prototype.still = function (ctx, w, h) {
 ClassicBg.prototype.draw = function (ctx, w, h, t, dt) {
   var p = this.p;
   this.bokeh.draw(ctx, w, h, t, dt);
-  // Hanging ornaments along the top edge, swinging gently.
-  // Kept to the right of the page title (top left), which they would otherwise cross.
-  var n = Math.max(4, Math.round(w / 330)), colors = [p.accent2, p.accent, '#2f6b4f', p.accent2, '#c0c7d0'];
+  // Hanging ornaments along the top edge, swinging gently, kept to the right of the page title
+  // (measured, at most once a second: in portrait a title can span most of the width). Fewer
+  // ornaments when there is little room, none when there is none.
+  var tnow = new Date().getTime();
+  if (!this.tAt || tnow - this.tAt > 1000) {
+    this.tAt = tnow; this.titleRight = 0;
+    var hds = D.querySelectorAll ? D.querySelectorAll('.hd') : [];
+    var hd = hds.length ? hds[hds.length - 1] : null;
+    if (hd) for (var k = 0; k < hd.children.length; k++) { var rr = hd.children[k].getBoundingClientRect(); if (rr.width && rr.right > this.titleRight) this.titleRight = rr.right; }
+  }
+  var x0 = Math.max(w * 0.46, (this.titleRight || 0) + w * 0.04), room = w - x0;
+  var n = Math.min(Math.max(4, Math.round(w / 330)), Math.floor(room / Math.max(70, w * 0.08))), colors = [p.accent2, p.accent, '#2f6b4f', p.accent2, '#c0c7d0'];
   for (var i = 0; i < n; i++) {
-    var x = w * 0.46 + (i + 0.5) * (w * 0.54) / n, len = h * (0.06 + 0.07 * ((i * 37) % 5) / 4), sw = Q.fps ? Math.sin(t * 0.6 + i * 1.7) * 0.05 : 0;
+    var x = x0 + (i + 0.5) * room / n, len = h * (0.06 + 0.07 * ((i * 37) % 5) / 4), sw = Q.fps ? Math.sin(t * 0.6 + i * 1.7) * 0.05 : 0;
     var bx = x + Math.sin(sw) * len, by = Math.cos(sw) * len, r = Math.min(w, h) * (0.022 + 0.008 * (i % 3));
     ctx.strokeStyle = rgba(p.accent, 0.6); ctx.lineWidth = Math.max(1, w / 1600);
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(bx, by); ctx.stroke();
