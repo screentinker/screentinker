@@ -26,6 +26,9 @@ server/data
 server/plugins
 server/plugin-inbox
 server/.upgrade-in-progress
+# scripts/upgrade.sh: the previous release's dependencies while an upgrade installs (and a killed one's leftover)
+server/node_modules.pre-upgrade
+server/node_modules.pre-upgrade.from
 backups
 server/backups
 **/backups/content-*

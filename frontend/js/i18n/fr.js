@@ -11583,6 +11583,7 @@ export default {
   'activity.ev.ai_settings_update': "a modifié les paramètres d’IA",
   'activity.ev.alert_device_offline': "un écran est passé hors ligne (alerte envoyée)",
   'activity.ev.approval_reviewers_changed': "a modifié les relecteurs",
+  'activity.ev.approval_no_reviewer': "a laissé l'approbation sans réviseur",
   'activity.ev.approval_submitted': "a soumis pour relecture",
   'activity.ev.approval_withdrawn': "a retiré une demande de relecture",
   'activity.ev.audience_settings_updated': "a modifié les paramètres d’audience",

@@ -604,7 +604,11 @@ function answerRead(db, edge, req) {
     let row = null;
     try {
       row = db.prepare('SELECT id, device_token, workspace_id, user_id, name, blocked, attached_node_id FROM devices WHERE id = ?').get(deviceId);
-    } catch (e) { return no; }
+    } catch (e) {
+      // ⚠️ A DATABASE ERROR IS NOT "NO". "No" makes the replica tell the screen its token is invalid,
+      // and every player then forgets its pairing. An error is "cannot tell now": the replica waits.
+      return { ok: false, error: true, reason: 'The device could not be checked just now.' };
+    }
     if (!row || !row.device_token || row.blocked) return no;
     const ours = row.workspace_id ? inScope(row.workspace_id) : row.attached_node_id === edge.peer_node_id;
     if (!ours) return no;

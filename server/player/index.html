@@ -2783,7 +2783,7 @@
     // Retract the play an item opened: the server deletes the row (an older one marks it incomplete).
     function retractBundlePlay(item, zoneId, startedAt) {
       if (PREVIEW_MODE || !item) return;
-      if (!socket?.connected) return;
+      if (!(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try {
         socket.emit('device:play-event', {
           device_id: config.deviceId,
@@ -2989,6 +2989,12 @@
       // NTP-style filter (as listen/index.html): the lowest-RTT sample of the recent window carries
       // the least path-asymmetry error, so trust it. Snap on the first sample or a big jump (clock
       // step); otherwise SLEW toward it, so a video wall's target never jumps by a whole frame.
+      // A STEP of this box's own clock (NTP, or the RTC set after boot) shows in the NEWEST sample
+      // first. The window still holds samples from before it, and one of those with a lower RTT kept
+      // the old offset (wrong by the whole step) for up to 8 heartbeats, about 2 minutes of a group
+      // or wall panel on the wrong position. A disagreement larger than 1 s plus this sample's own
+      // path uncertainty (rtt/2) is a step: those older samples describe a clock that is gone.
+      if (clockRttMs !== null && Math.abs(sample - clockOffsetMs) > 1000 + rtt / 2) clockSamples.length = 0;
       clockSamples.push({ off: sample, rtt });
       if (clockSamples.length > 8) clockSamples.shift();
       let best = clockSamples[0];
@@ -3653,7 +3659,9 @@
     // An item replaced at once (an emergency alert raised or cleared, a stage change) never reaches
     // nextItem's play_end, so playCurrentItem ends this one first (QA fresh-4).
     let liveFullPlay = null;
-    let offlinePlayFlushing = false;
+    let offlineFlushTimer = null;      // resends a batch that got no reply (offline-play-queue.js nextBatch)
+    let offlinePlaysLinkReady = false;  // registered on the current socket: a flush before that is refused
+    let authRetryTimer = null;           // one pending re-register after a retryable auth-error (M-5)
     const OFFLINE_PLAY_KEY = 'st_offline_plays' + LINK_SUFFIX;   // per display link (3.0), '' for plain /player
     /*
      * ⚠️ GUARDED, BECAUSE THIS NOW RUNS AS THE PAGE LOADS (#460), not inside connect(). If
@@ -3664,7 +3672,8 @@
     const offlineQueueAvailable = typeof OfflinePlayQueue === 'function';
     const offlinePlays = offlineQueueAvailable ? new OfflinePlayQueue() : {
       restore() {}, size() { return 0; }, serialize() { return '[]'; }, add() {}, peekBatch() { return []; }, ack() {},
-      save() { return false; }, newId() { return ''; },
+      save() { return false; }, newId() { return ''; }, nextBatch() { return null; }, waitMs() { return -1; },
+      onAck() { return false; }, connectionChanged() {},
     };
     if (!offlineQueueAvailable) console.log('[play] offline-play-queue.js unavailable — offline proof-of-play disabled, playback unaffected');
     try { offlinePlays.restore(localStorage.getItem(OFFLINE_PLAY_KEY)); } catch (e) { /* storage may be unavailable */ }
@@ -3692,29 +3701,47 @@
       persistOfflinePlays();
     }
 
+    /*
+     * Send the backlog, one batch at a time, each kept until the server's reply accounts for it
+     * (offline-play-queue.js nextBatch / onAck). A batch with no reply is sent again after a
+     * timeout; the server de-duplicates by client_event_id, so a resend never double-counts.
+     * ⚠️ NEVER clear on a timer: until 3.4.x a batch was dropped 4 s after sending, reply or not,
+     * and a send into a dying socket or a refused write lost up to 500 plays for good.
+     */
     function flushOfflinePlays() {
-      if (offlinePlayFlushing || !offlinePlays.size() || !socket?.connected) return;
-      const batch = offlinePlays.peekBatch();
-      if (!batch.length) return;
-      offlinePlayFlushing = true;
-      socket.emit('device:play-event', {
-        device_id: config.deviceId,
-        event: 'play_offline',
-        plays: batch,
-      });
-      /*
-       * ⚠️ Cleared only AFTER the server has had its say. Dropping at send time would turn a
-       * flush into a dead socket back into exactly the silent loss this exists to stop. The ack
-       * carries counts, so the ids acked are the ones just sent; a batch the server partly
-       * rejected still clears, or one unusable entry would wedge the queue behind it forever.
-       */
-      setTimeout(() => {
-        offlinePlays.ack(batch.map(p => p.client_event_id));
-        persistOfflinePlays();
-        offlinePlayFlushing = false;
-        if (offlinePlays.size()) flushOfflinePlays();
-      }, 4000);
-      console.log('[play] flushed', batch.length, 'offline plays,', offlinePlays.size(), 'queued');
+      if (offlineFlushTimer) { clearTimeout(offlineFlushTimer); offlineFlushTimer = null; }
+      if (!offlinePlays.size() || !socket?.connected || !offlinePlaysLinkReady) return;
+      // A queue script from before this change (a stale cache) has no delivery tracking: keep the
+      // backlog rather than guess, it goes once the current script loads.
+      if (typeof offlinePlays.nextBatch !== 'function') return;
+      const out = offlinePlays.nextBatch(Date.now());
+      if (out) {
+        socket.emit('device:play-event', {
+          device_id: config.deviceId,
+          event: 'play_offline',
+          plays: out.plays,
+          batch_id: out.batch_id,
+        });
+        console.log('[play] sent', out.plays.length, 'offline plays,', offlinePlays.size(), 'queued');
+      }
+      const wait = offlinePlays.waitMs(Date.now());
+      if (wait >= 0) offlineFlushTimer = setTimeout(flushOfflinePlays, wait + 50);
+    }
+
+    // device:play-offline-ack: drop what the server settled, then send the next batch (if any).
+    function onOfflinePlaysAck(d) {
+      if (typeof offlinePlays.onAck !== 'function') return;
+      if (offlinePlays.onAck(d)) persistOfflinePlays();
+      flushOfflinePlays();
+    }
+
+    // The socket connected, disconnected or registered. A reply to a batch sent before a connect or
+    // a disconnect can no longer arrive, so that batch is forgotten (its plays stay queued).
+    function offlinePlaysLink(state) {
+      offlinePlaysLinkReady = state === 'registered';
+      if (state === 'registered') { flushOfflinePlays(); return; }
+      if (offlineFlushTimer) { clearTimeout(offlineFlushTimer); offlineFlushTimer = null; }
+      try { offlinePlays.connectionChanged(); } catch (e) { /* a stale queue script */ }
     }
 
     // ==================== Boot ====================
@@ -4739,11 +4766,13 @@
       socket.on('connect', () => {
         console.log('Connected');
         stopReconnectSupervisor();   // back up; stand the backstop down
+        offlinePlaysLink('connect');
         register();
       });
 
       socket.on('disconnect', (reason) => {
         console.log('Disconnected', reason || '');
+        offlinePlaysLink('disconnect');
         stopHeartbeat();
         stopWatchdog(); // the watchdog is for HALF-OPEN only; a known-down socket is the supervisor's job
         // feat/offline-cause-log: open an offline gap so the next reconnect can report cause.
@@ -4770,7 +4799,8 @@
       });
 
       socket.on('device:play-offline-ack', (d) => {
-        console.log('[play] backfill ack:', JSON.stringify(d));
+        console.log('[play] backfill ack:', JSON.stringify({ batch_id: d && d.batch_id, received: d && d.received, written: d && d.written, rejected: d && d.rejected, settled: d && Array.isArray(d.ids) ? d.ids.length : undefined }));
+        onOfflinePlaysAck(d);
       });
 
       /*
@@ -4799,7 +4829,7 @@
         if (data.device_token) config.deviceToken = data.device_token;
         saveConfig(config);
         console.log('Registered:', data.device_id);
-        flushOfflinePlays();   // #299: authenticated, so any offline backlog can be replayed
+        offlinePlaysLink('registered');   // #299: authenticated, so any offline backlog can be replayed
         if (typeof maybeFetchAudioGuide === 'function') maybeFetchAudioGuide();  // visitor audio sync: learn this screen's /listen QR (if view access is on)
         // #473: interactive-page sessions and incidents queued while offline (or before this boot).
         kioskFlushInFlight = false;
@@ -4978,6 +5008,20 @@
           showEnrolKeyRefused();
         }
 
+        /*
+         * ⚠️ RETRYABLE IS NOT REJECTED (M-5, release review mesh soak). The server answers an event that
+         * reached this socket before its register finished with retry:true ("Not authenticated. Send
+         * device:register first."), and a register it could not complete with "Registration
+         * failed": both mean "register again, keep your identity". Clearing the pairing on them made
+         * a screen behind a slow replica (or a busy server) a new, unclaimed one. Tizen and the native
+         * player already do this. Only a definite refusal enters repair mode.
+         */
+        const authErr = String((data && data.error) || '');
+        if (data?.reason !== 'enrol_key_unknown' && (data?.retry === true || /^(Not authenticated|Registration failed)/.test(authErr))) {
+          console.warn('Device auth not ready (' + authErr + '): registering again, pairing kept');
+          if (!authRetryTimer) authRetryTimer = setTimeout(() => { authRetryTimer = null; if (socket?.connected) register(); }, 3000);
+          return;
+        }
         console.warn('Device auth rejected:', data?.error || 'unknown');
         enterRepairMode('This device needs to be re-paired. Getting a new code…');
       });
@@ -8288,7 +8332,7 @@
       const open = div.__stZonePlay;
       if (!open) return;
       div.__stZonePlay = null;
-      if (!socket?.connected) return;
+      if (!(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try {
         socket.emit('device:play-event', {
           device_id: config.deviceId, event: 'play_end',
@@ -8321,7 +8365,7 @@
         div.__stZonePlayLoop = setTimeout(loop, Math.max(1, Number(a.duration_sec) || 10) * 1000);
         zonePlaySet().add(div);
       }
-      if (!socket?.connected) return;
+      if (!(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;   // online only, and only once registered (M-5)
       try {
         socket.emit('device:play-event', {
           device_id: config.deviceId, event: 'play_start',
@@ -8337,7 +8381,7 @@
     function endLiveFullPlay() {
       const open = liveFullPlay;
       liveFullPlay = null;
-      if (!open || !socket?.connected) return;
+      if (!open || !(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try {
         socket.emit('device:play-event', {
           device_id: config.deviceId, event: 'play_end',
@@ -8516,7 +8560,11 @@
       // survive into this one, or a later offline end would queue it with the wrong content and a
       // start time from hours ago.
       offlinePlayOpen = null;
-      if (!PREVIEW_MODE && !socket?.connected && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
+      // M-5 (release review): "live" means connected AND registered on this socket. Before
+      // device:registered the server refuses play events ("Not authenticated"), so a play that starts
+      // then is recorded the offline way and goes up whole with its real start.
+      const reportLive = (socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady));
+      if (!PREVIEW_MODE && !reportLive && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
         offlinePlayOpen = {
           content_id: item.content_id || null,
           widget_id: item.widget_id || null,
@@ -8528,7 +8576,7 @@
       if (typeof endLiveFullPlay === 'function') endLiveFullPlay();
       // A multi-zone stage records per zone (zoneLogShow), not this one item for the whole screen.
       const zonedStage = typeof layout !== 'undefined' && !!(layout && layout.zones && layout.zones.length > 1 && !wallConfig);
-      if (socket?.connected && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
+      if (reportLive && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
         // A widget item carries its id in widget_id and has NO content_id, so sending only
         // content_id logged widget plays with nothing attached — the row existed but named
         // neither what played nor which widget, and Reports read empty for any screen showing
@@ -8587,14 +8635,15 @@
        */
       // Keep preview out of reporting while allowing real playback to close its offline
       // record from the shared queue, whether or not connect() has run yet.
-      if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && !socket?.connected && offlinePlayOpen) {
+      const reportLive = (socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady));   // connected AND registered (M-5)
+      if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && !reportLive && offlinePlayOpen) {
         const open = offlinePlayOpen; offlinePlayOpen = null;
         queueOfflinePlay(open, true);
       }
       // Started offline, ended online: the server never saw the start, so a bare play_end would
       // close nothing (or some older row). Queue it whole, as offline plays are, and flush now.
       let endedViaQueue = false;
-      if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && socket?.connected && offlinePlayOpen) {
+      if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && reportLive && offlinePlayOpen) {
         const open = offlinePlayOpen; offlinePlayOpen = null;
         queueOfflinePlay(open, true);
         flushOfflinePlays();
@@ -8602,7 +8651,7 @@
       }
       offlinePlayOpen = null;
       // Send play_end for current (a skipped bundle's was already sent, as a retraction)
-      if (!bySkip && !endedViaQueue && playlist[currentIndex] && socket?.connected) {
+      if (!bySkip && !endedViaQueue && playlist[currentIndex] && reportLive) {
         socket.emit('device:play-event', {
           device_id: config.deviceId,
           event: 'play_end',
@@ -11107,12 +11156,12 @@
     function campaignEndLayout() {
       const open = campaignOpenLayout;
       campaignOpenLayout = null;
-      if (!open || !socket?.connected) return;
+      if (!open || !(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try { socket.emit('device:play-event', { device_id: config.deviceId, event: 'layout_end', layout_id: open.layout_id }); } catch (e) { /* best effort */ }
     }
     function campaignLogLayout(s) {
       campaignEndLayout();
-      if (PREVIEW_MODE || !s || s.log_play === 0 || !socket?.connected) return;
+      if (PREVIEW_MODE || !s || s.log_play === 0 || !(socket?.connected && (typeof offlinePlaysLinkReady === 'undefined' || offlinePlaysLinkReady))) return;
       try {
         const layoutId = s.layout_id || (s.layout && s.layout.id) || null;
         socket.emit('device:play-event', {
