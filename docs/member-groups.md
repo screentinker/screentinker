@@ -133,6 +133,8 @@ classified before the tests pass (`page-access-readonly.test.js`).
 
 Not covered yet: **plugin pages** can only be shown or hidden, not made view only (a plugin's own API
 is not gated). Some actions that start in one page are owned by the area of the API they call.
+Limiting a member to some folders or playlists of a workspace (#1192) is designed but not built:
+see [scoped-roles.md](scoped-roles.md).
 
 Reviews (`/api/approvals`): **Submit for review**, **Withdraw** and **Publish approved version** are
 writes to the item's own area (Playlists, Content, Slides, Widgets or Layouts), so a group that hides
