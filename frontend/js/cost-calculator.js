@@ -1254,8 +1254,8 @@
     const f = data.matrix && data.matrix.byId.get('sso_saml');
     const httpsNote = st.sso && f && /HTTPS/.test(f.note || '') ? ' SAML needs HTTPS on your server.' : '';
     return { key: 'self', label: `${ST_TM} Self-hosted`, status: req.missing ? 'unavailable' : 'priced', basis: 'estimate', parts, certain: true,
-      planLabel: 'MIT licence, no licence fee', billed: k, active: k, monthlyCents: parts.monthly, annualCents: parts.monthly * 12,
-      terms: `Your server ${formatCents(parts.server)} a month + ${parts.hours} admin hour${parts.hours === 1 ? '' : 's'} at ${formatCents(parts.rate)}.${httpsNote}` };
+      planLabel: 'Run it yourself', softwareFeeCents: 0, billed: k, active: k, monthlyCents: parts.monthly, annualCents: parts.monthly * 12,
+      terms: `Server ${formatCents(parts.server)}/month + ${parts.hours} admin hour${parts.hours === 1 ? '' : 's'} at ${formatCents(parts.rate)}: your own costs, not a ScreenTinker™ charge (editable).${httpsNote}` };
   }
 
   /* Every option at k screens, in page order: the two services, Cloud, Self-hosted. */
@@ -1323,7 +1323,7 @@
     const parts = [`${c.label} ${c.planLabel} costs ${formatCents(c.periodCents)} ${per}.`];
     for (const o of res.options) {
       if (o === c) continue;
-      if (o.key === 'self') { if (isCents(o.periodCents)) parts.push(`Self-hosted estimate: ${formatCents(o.periodCents)} ${per}.`); continue; }
+      if (o.key === 'self') { if (isCents(o.periodCents)) parts.push(`Self-hosted: $0 software fee; your operating estimate ${formatCents(o.periodCents)} ${per} (your own server and time, not a ScreenTinker™ charge).`); continue; }
       if (!isCents(o.periodCents)) parts.push(`${o.label}: ${o.status === 'quote' ? 'quote needed' : 'no verified plan'}.`);
       else parts.push(`${o.label} ${o.planLabel}: ${formatCents(o.periodCents)}; ${vsWords(o.vsCloud, o.label)}.`);
     }
@@ -1349,8 +1349,9 @@
       const first = priced && (o.oneTimeCents || o.creditCents)
         ? h`<p class="fw-first">First-year cash: ${formatCents(o.firstYearCents)}${o.oneTimeCents ? ` (includes ${formatCents(o.oneTimeCents)} switching)` : ''}${o.creditCents ? ` (after a ${formatCents(o.creditCents)} credit)` : ''}</p>` : '';
       return h`<article class="fw-card fw-${COLORS[o.key] || 'x'}${o.key === 'cloud' ? ' fw-cloud' : ''}" aria-label="${o.label}">
-        <h3 class="fw-name"><span class="fw-dot" aria-hidden="true"></span>${o.label}</h3>
+        <h4 class="fw-name"><span class="fw-dot" aria-hidden="true"></span>${o.label}</h4>
         <p class="fw-plan">${o.planLabel}${o.lowest ? h` <span class="fw-low">Lowest cost</span>` : ''}</p>
+        ${o.key === 'self' ? h`<p class="fw-fee"><strong>${formatCents(o.softwareFeeCents || 0)} software fee</strong> (MIT licence)</p><p class="fw-est">Your operating estimate</p>` : ''}
         <p class="fw-price">${priced ? formatCents(o.periodCents) : 'Quote needed'}${priced ? h`<span class="fw-unit">${per}</span>` : ''}</p>
         <p class="fw-rate">${priced ? `${formatCents(o.monthlyEqCents)} a month, ${formatCents(o.perScreenCents)} per screen per month` : (o.status === 'unavailable' ? 'Not available' : 'Contact sales')}</p>
         <p class="fw-terms">${o.terms}</p>
@@ -1358,7 +1359,7 @@
         <p class="fw-delta">${delta}</p>${first}
       </article>`;
     };
-    return h`<div class="fw-head"><h2 id="fw-title">${res.annual ? 'Annual' : 'Monthly'} recurring cost</h2>
+    return h`<div class="fw-head"><h3 id="fw-title">${res.annual ? 'Annual' : 'Monthly'} recurring cost</h3>
         <span class="fw-badge">${screensWord(res.screens)}${res.state.sso ? ', SAML SSO' : ''}</span></div>
       <div class="fw-grid">${res.options.map(card)}</div>`;
   }
@@ -1442,7 +1443,8 @@
     if (res.state.storageGb != null) push('Scenario', 'Cloud storage required (GB)', String(res.state.storageGb));
     for (const o of res.options) {
       push(o.label, 'Plan', o.planLabel);
-      push(o.label, res.annual ? 'Per year (USD)' : 'Per month (USD)', csvMoney(o.periodCents));
+      if (o.key === 'self') push(o.label, 'Software fee (USD)', csvMoney(o.softwareFeeCents || 0), 'MIT licence');
+      push(o.label, o.key === 'self' ? (res.annual ? 'Operating estimate per year (USD, your own costs)' : 'Operating estimate per month (USD, your own costs)') : (res.annual ? 'Per year (USD)' : 'Per month (USD)'), csvMoney(o.periodCents));
       push(o.label, 'Monthly equivalent (USD)', csvMoney(o.monthlyEqCents));
       push(o.label, 'Per screen per month (USD)', csvMoney(o.perScreenCents));
       push(o.label, 'First-year cash (USD)', csvMoney(o.firstYearCents));

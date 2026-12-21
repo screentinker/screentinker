@@ -345,3 +345,18 @@ test('no "lowest cost" ranking while any option is a quote; free plans are not "
   const dopts = d.options || Object.values(d).find(Array.isArray);
   assert.deepEqual(dopts.filter((o) => o.lowest).map((o) => o.key), ['cloud']);
 });
+
+test('self-hosted shows a $0 software fee apart from the operating estimate, on the card, in the CSV and the summary', () => {
+  const res = calc.computeFourWay(calc.readFourWay({ screens: 22, sso: true, billing: 'annual' }).state, D, TODAY);
+  const self = res.options.find((o) => o.key === 'self');
+  assert.equal(self.softwareFeeCents, 0);
+  assert.match(self.terms, /not a ScreenTinker™ charge/);
+  const html = String(calc.renderFourWayCards(res).s || calc.renderFourWayCards(res));
+  const card = html.slice(html.indexOf('fw-s'), html.indexOf('</article>', html.indexOf('fw-s')));
+  assert.match(card, /\$0 software fee<\/strong> \(MIT licence\)/);
+  assert.match(card, /Your operating estimate/);
+  assert.ok(card.indexOf('software fee') < card.indexOf('fw-price'), 'the fee is stated before the estimate');
+  const rows = calc.fourWayRows(res, calc.forecastFourWay(res.state, D, TODAY), D, TODAY).map((r) => r.join(' | '));
+  assert.ok(rows.some((r) => /Self-hosted \| Software fee \(USD\) \| 0\.00/.test(r)), 'CSV has the software fee row');
+  assert.ok(rows.some((r) => /Operating estimate per year \(USD, your own costs\)/.test(r)), 'CSV labels the estimate as the buyer\'s own costs');
+});

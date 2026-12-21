@@ -76,7 +76,7 @@
     .calc { background: var(--card); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; box-shadow: 0 15px 42px rgba(18,54,50,0.06), 0 2px 6px rgba(22,57,52,0.04); scroll-margin-top: 80px; }
     .fw-controls { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 14px 32px; padding: 22px 28px 16px; align-items: start; }
     .fw-row { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-    .fw-row h2 { font-size: 22px; letter-spacing: -0.03em; }
+    .fw-row h3 { font-size: 22px; letter-spacing: -0.03em; margin: 0; }
     .plain { background: none; border: 0; color: var(--green); font-weight: 700; font-size: 14px; padding: 6px 8px; cursor: pointer; font-family: inherit; border-radius: 8px; }
     .fw-label { display: block; font-weight: 650; font-size: 14px; margin-bottom: 6px; }
     .fw-screens-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -110,7 +110,7 @@
 
     .fw-panel { background: linear-gradient(115deg, var(--panel), var(--panel-2)); color: var(--panel-ink); padding: 24px 28px; }
     .fw-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .fw-head h2 { font-size: 21px; letter-spacing: -0.03em; }
+    .fw-head h3 { font-size: 21px; letter-spacing: -0.03em; margin: 0; }
     .fw-badge { font-size: 12.5px; font-weight: 650; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.22); padding: 5px 10px; border-radius: 8px; }
     .fw-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
     .fw-card { display: flex; flex-direction: column; border-radius: 14px; padding: 16px 15px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.2); min-width: 0; }
@@ -299,6 +299,15 @@
     }
       /* Source links in the SSO table: a 24 px tap target with room between them (WCAG 2.5.8). */
     #sso-cost td a { display: inline-block; min-height: 24px; padding: 3px 0; margin-right: 12px; }
+    /* "How much could you save?" sits over the calculator; the page H1 stays the plan promise. */
+    .save-title { text-align: center; font-size: clamp(26px, 3vw, 34px); letter-spacing: -0.04em; margin: 4px 0 16px; }
+    .save-title { color: inherit; }
+    /* Self-hosted: the $0 software fee on its own line, so the operating estimate is not read as our charge. */
+    .fw-fee { margin: 8px 0 0; font-size: 13px; }
+    .fw-fee strong { color: #9cf6cf; }
+    .fw-est { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.85; }
+    .fw-est + .fw-price { margin-top: 2px; }
+    @media print { .fw-fee strong { color: inherit; } }
 </style>
 
 </head>
@@ -342,9 +351,10 @@
          the server draws the default state (22 screens, SAML single sign-on, annual billing) through the
          pricing tokens in lib/plan-copy.js, and the script redraws it from the plan rows and the data
          files as the controls change. No figure on this page is typed by hand. -->
-    <section class="calc" id="calculator" aria-labelledby="setup-title">
+    <h2 class="save-title" id="save-title">How much could you save?</h2>
+    <section class="calc" id="calculator" aria-labelledby="save-title">
       <form id="fw-form" class="fw-controls" novalidate>
-        <div class="fw-row"><h2 id="setup-title">Your setup</h2><button type="button" class="plain" id="fw-reset">Reset</button></div>
+        <div class="fw-row"><h3 id="setup-title">Your setup</h3><button type="button" class="plain" id="fw-reset">Reset</button></div>
         <div class="fw-screens">
           <div class="fw-screens-top">
             <label class="fw-label" for="fw-screens">Screens</label>
