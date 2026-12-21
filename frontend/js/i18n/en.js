@@ -6535,6 +6535,7 @@ export default {
   'smart.edit_rules': 'Edit rules',
   'smart.panel_title': 'Smart playlist',
   'smart.panel_hint': 'Once published, this playlist updates on its own when content is added, tagged, expired or deleted. Rule changes go live when you publish. In workspaces that require approval, newly matching content waits for an approved release; content that stops matching comes off screens straight away. An "On this day" playlist\'s daily change goes live without waiting; content that comes into reach of its rules after its last review waits for the next approved release.',
+  'smart.limited_warning': 'Limited editors cannot add or remove content this playlist would pick up. Give it a folder rule ("In folder") so they can work in their own folders.',
   'smart.empty': 'Nothing matches these rules yet.',
   'smart.empty_hint': 'Tag some content in the library, or change the rules.',
   'smart.toast.saved': 'Rules saved. Publish to put them on screens.',

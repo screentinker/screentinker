@@ -553,7 +553,9 @@ async function syncClaimed(links, { force = false, reqOrIo = null } = {}) {
         const file = await downloadExport(url, content.filename);
         // `writer`: the corporate rule is judged again at the write, for an item head office took
         // into a corporate playlist while the export was rendering.
-        const r = await replaceContentBytes({ content, file, actor: { userId: l.user_id, kind: 'import', label: 'Canva sync' }, writer: ownerActor(owner), reqOrIo });
+        // `scopeUser`: a link made before its owner was limited to some folders and playlists still
+        // syncs as them, so the smart playlist rule of #1192 is judged for them too.
+        const r = await replaceContentBytes({ content, file, actor: { userId: l.user_id, kind: 'import', label: 'Canva sync' }, writer: ownerActor(owner), reqOrIo, scopeUser: owner });
         if (r.status >= 400) throw new CanvaError((r.body && r.body.error) || 'The item could not be replaced.', 'replace');
         db.prepare('UPDATE canva_links SET design_updated_at = ?, design_title = ?, last_synced_at = ?, last_checked_at = ?, last_error = NULL WHERE content_id = ?')
           .run(design.updated_at, safeTitle(design.title), now(), now(), l.content_id);

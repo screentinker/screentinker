@@ -1866,6 +1866,8 @@ function editorPlaylistPayload(playlist) {
     const result = rules ? smartPlaylist.resolveMatches(db, playlist, rules) : { rows: [], onThisDay: null, memories: new Map() };
     const view = smartView(result, rules || {});
     smart = { rules, count: view.count, on_this_day: view.on_this_day, items: view.items };
+    // #1192: the editor warns that limited editors cannot add or remove what a rule with no folder picks up.
+    smart.limited_groups = rscope.hasLimitedGroups(db, playlist.workspace_id);
   }
   const pausedCount = require('../lib/corporate/resolve').pausedCounts(db, playlist.workspace_id).get(playlistId) || 0;
   // Corporate: slot rows carry their slot (name, limits, fallback) so the editor can draw them as

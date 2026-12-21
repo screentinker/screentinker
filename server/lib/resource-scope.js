@@ -325,12 +325,50 @@ function scopedWorkspaceIds(db, userId, role) {
 }
 
 /*
+ * Do playlists outside this scope use any of these content rows (of the scope's workspace)? As an
+ * item, in a published version (which holds what nested and smart playlists put there), or by their
+ * smart rules (lib/smart-playlist.js ungrantedSmartChange with the rows gone). For deleting content.
+ *
+ * ⚠️ A FIXED NUMBER OF STATEMENTS FOR THE WHOLE BATCH. A delete of 500 items used to scan every
+ * playlist's published version once per item (seconds of blocked event loop with large snapshots):
+ * here the ids go in as one JSON list, every ungranted published version is read once and scanned
+ * once for ids, and the smart rules are judged once for all rows. test/scoped-roles-inprocess.test.js
+ * holds the statement count.
+ */
+const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+function contentUsedOutside(db, scope, rows) {
+  if (!scope || !rows || !rows.length) return false;
+  const ids = rows.map((r) => r.id);
+  const idList = JSON.stringify(ids);
+  const granted = JSON.stringify([...scope.playlists]);
+  if (db.prepare(`SELECT 1 FROM playlist_items WHERE content_id IN (SELECT value FROM json_each(?))
+                   AND playlist_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(idList, granted)) return true;
+  const want = new Set(ids.map((id) => String(id).toLowerCase()));
+  // The workspace's own playlists: the ones a delete scrubs (routes/content.js purgeContentRow).
+  for (const p of db.prepare(`SELECT published_snapshot FROM playlists WHERE workspace_id = ? AND published_snapshot IS NOT NULL
+                               AND id NOT IN (SELECT value FROM json_each(?))`).iterate(scope.workspaceId, granted)) {
+    const found = String(p.published_snapshot).match(UUID_IN_TEXT);
+    if (found && found.some((x) => want.has(x.toLowerCase()))) return true;
+  }
+  return require('./smart-playlist').ungrantedSmartChange(db, scope, rows.map((r) => ({ before: r, after: null })));
+}
+
+/*
  * Member groups or memberships of a workspace changed without going through the API (a scale-out
  * replica applying the primary's rows, lib/mesh/replica.js): re-apply the scopes to the live sockets
  * there, as routes/member-groups.js does after its own writes.
  */
 function scopesChangedIn(workspaceId) {
   try { require('../ws/dashboardSocket').applyScopes(workspaceId); } catch (_) { /* best-effort: socket actions re-check live */ }
+}
+
+/** Does this workspace have a member group limited to some folders and playlists? (The smart playlist editor warns.) */
+function hasLimitedGroups(db, workspaceId) {
+  if (!workspaceId) return false;
+  try { return !!db.prepare("SELECT 1 FROM member_groups WHERE workspace_id = ? AND scope_mode = 'limited' LIMIT 1").get(workspaceId); } catch (e) {
+    if (missingSchema(e)) return false;
+    throw e;
+  }
 }
 
 /** Is any workspace this person belongs to limited for them? (Export my data.) */
@@ -490,7 +528,7 @@ function pagesHiddenByScope(corePageIds) { return corePageIds.filter((p) => !SCO
 module.exports = {
   SCOPE_MODES, GRANT_KINDS, MAX_GRANTS, SCOPE_PAGES, ROUTERS, APP_ROUTES, AWARE, REFUSED,
   refusedBody, folderRequiredBody, reviewUnavailableBody, smartPlaylistBody,
-  scopeForUser, scopeForUserId, scopeFor, isScoped, scopedAnywhere, scopedWorkspaceIds, membershipChanged, scopesChangedIn,
+  scopeForUser, scopeForUserId, scopeFor, isScoped, scopedAnywhere, scopedWorkspaceIds, membershipChanged, scopesChangedIn, contentUsedOutside, hasLimitedGroups,
   contentInScope, folderInScope, playlistInScope, contentAllowed, playlistAllowed, folderAllowed,
   contentSql, playlistSql, folderSql,
   classify, scopeGate, blockedOutsideAware,

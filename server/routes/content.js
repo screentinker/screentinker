@@ -1267,15 +1267,14 @@ function uploadRowOf(file, folderId) {
  * rules. 409 scope_content_in_use, naming no playlist. Content used only by granted playlists goes.
  */
 function scopedDeleteRefused(req, rows) {
+  const byWs = new Map();
   for (const c of rows) {
-    const scope = c.workspace_id && rscope.scopeFor(db, req, c.workspace_id);
-    if (!scope) continue;
-    const granted = JSON.stringify([...scope.playlists]);
-    if (db.prepare(`SELECT 1 FROM playlist_items pi WHERE pi.content_id = ?
-                     AND pi.playlist_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(c.id, granted)) return true;
-    if (db.prepare(`SELECT 1 FROM playlists WHERE instr(COALESCE(published_snapshot, ''), ?) > 0
-                     AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(c.id, granted)) return true;
-    if (require('../lib/smart-playlist').ungrantedSmartChange(db, scope, [{ before: c, after: null }])) return true;
+    if (!c.workspace_id) continue;
+    if (!byWs.has(c.workspace_id)) byWs.set(c.workspace_id, []);
+    byWs.get(c.workspace_id).push(c);
+  }
+  for (const [ws, list] of byWs) {
+    if (rscope.contentUsedOutside(db, rscope.scopeFor(db, req, ws), list)) return true;
   }
   return false;
 }

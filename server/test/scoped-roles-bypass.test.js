@@ -334,10 +334,10 @@ async function waitSnap(id, pred, tries = 100) {
   for (let i = 0; i < tries; i++) { if (pred(smartSnap(id))) return true; await sleep(250); }
   return false;
 }
-async function smartPlaylist(name, rules) {
+async function smartPlaylist(name, rules, extra = {}) {
   const A = U.owner.ws;
   const r = await api('POST', '/api/playlists', { name }, U.owner.jwt, A);
-  const put = await api('PUT', `/api/playlists/${r.body.id}`, { smart_rules: { match: 'all', rules } }, U.owner.jwt, A);
+  const put = await api('PUT', `/api/playlists/${r.body.id}`, { smart_rules: { match: 'all', rules, ...extra } }, U.owner.jwt, A);
   assert.equal(put.status, 200, JSON.stringify(put.body));
   const pub = await api('POST', `/api/playlists/${r.body.id}/publish`, {}, U.owner.jwt, A);
   assert.equal(pub.status, 200, JSON.stringify(pub.body));
@@ -486,6 +486,39 @@ test('SMART-D: expiry, activation and deletion cannot drop content from a NON-gr
   // An unscoped editor is not affected.
   assert.equal((await api('PUT', `/api/content/${item}`, { expires_at: null }, U.hq.jwt, A)).status, 200);
   assert.equal((await api('DELETE', `/api/playlists/${sp}`, undefined, U.owner.jwt, A)).status, 200);
+});
+
+test('SORT/LIMIT: renaming an item a NON-granted smart playlist sorts by name is refused (it reorders, and its limit evicts)', async () => {
+  const A = U.owner.ws;
+  const b = addContent('b-cafe.png', F.cafe);
+  const c = addContent('c-cafe.png', F.cafe);
+  const z = addContent('z-lobby.png', F.lobby);
+  const parked = db.prepare("SELECT id FROM content WHERE workspace_id = ? AND mime_type = 'image/png' AND id NOT IN (?, ?, ?)").all(A, b, c, z).map((r) => r.id);
+  const park = db.prepare("UPDATE content SET mime_type = ? WHERE id = ?");
+  for (const id of parked) park.run('text/plain', id);
+  try {
+    const sp = await smartPlaylist('SECRET top images', [{ field: 'type', op: 'is', value: 'image' }], { sort: 'name', limit: 2 });
+    assert.ok(smartSnap(sp).includes(b) && smartSnap(sp).includes(c) && !smartSnap(sp).includes(z));
+    const r = await api('PUT', `/api/content/${z}`, { filename: 'a-lobby.png' }, U.editor.jwt, A);
+    assert.equal(r.status, 403, JSON.stringify(r.body));
+    assert.equal(r.body.code, 'scope_smart_playlist');
+    assert.equal(db.prepare('SELECT filename FROM content WHERE id = ?').get(z).filename, 'z-lobby.png');
+    // Without a limit a name-sorted playlist is reordered by a rename: refused the same.
+    const all = await smartPlaylist('SECRET all images', [{ field: 'type', op: 'is', value: 'image' }], { sort: 'name' });
+    assert.equal(db.prepare("UPDATE playlists SET smart_rules = NULL WHERE id = ?").run(sp).changes, 1);
+    db.prepare('UPDATE playlists SET published_smart_rules = NULL WHERE id = ?').run(sp);
+    assert.equal((await api('PUT', `/api/content/${z}`, { filename: 'y-lobby.png' }, U.editor.jwt, A)).status, 403);
+    // Sorted by upload time, a rename moves nothing: allowed.
+    assert.equal((await api('PUT', `/api/playlists/${all}`, { smart_rules: { match: 'all', rules: [{ field: 'type', op: 'is', value: 'image' }], sort: 'newest' } }, U.owner.jwt, A)).status, 200);
+    db.prepare('UPDATE playlists SET published_smart_rules = smart_rules WHERE id = ?').run(all);
+    assert.equal((await api('PUT', `/api/content/${z}`, { filename: 'y-lobby.png' }, U.editor.jwt, A)).status, 200);
+    // An unscoped editor is not affected.
+    assert.equal((await api('PUT', `/api/content/${z}`, { filename: 'a-lobby.png' }, U.hq.jwt, A)).status, 200);
+    assert.equal((await api('DELETE', `/api/playlists/${sp}`, undefined, U.owner.jwt, A)).status, 200);
+    assert.equal((await api('DELETE', `/api/playlists/${all}`, undefined, U.owner.jwt, A)).status, 200);
+  } finally {
+    for (const id of parked) park.run('image/png', id);
+  }
 });
 
 async function dashboardSocket(jwt) {

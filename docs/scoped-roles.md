@@ -10,7 +10,8 @@ Code: `server/lib/resource-scope.js` (the rules, the router classification, the 
 `frontend/js/components/member-groups.js` (the editor). Tests: `server/test/resource-scope.test.js`,
 `server/test/scoped-roles-e2e.test.js`, `server/test/scoped-roles-classification.test.js`,
 `server/test/scoped-roles-bypass.test.js` (the review's bypasses, and the source audits below),
-`server/test/scoped-roles-replica.test.js` (scale-out replicas).
+`server/test/scoped-roles-replica.test.js` (scale-out replicas), `server/test/scoped-roles-inprocess.test.js`
+(the file replace race, Canva syncs, the cost of a batch delete).
 User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.html#scoped).
 
 ## What a scope is
@@ -48,8 +49,8 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 | Any `/api/content/:id...` route (get, usage, copies, audio tracks, locations, bundle preview, update, replace, subtitle, retries, delete) | Out of scope answers **404 exactly like an unknown id**. `usage` names only granted playlists (`elsewhere.other_playlists` counts the rest). |
 | Upload (single, resumable, finalize), remote, YouTube, HLS, hold | Only into an in-scope folder: no folder (the root) or another folder answers 403 `scope_folder_required`. The library defaults its destination to the first granted folder. |
 | Batch delete, move, tags | Every id must be in scope, or the whole batch is refused before any change. A move (and `PUT /:id` `folder_id`) must land in an in-scope folder. |
-| Smart playlists they cannot reach | Anything that would put an item into, or take it out of, a smart playlist that is not granted to them (its draft or released rules, fallbacks included, now or later) is refused with 403 `scope_smart_playlist`, naming no playlist: `PUT /api/content/:id` (tags, meta, name, type, folder, expiry and "Show expired" restore), batch tags, batch move, `PUT /api/content/:id/replace` (new bytes can change the type and the capture date), `PUT /api/folders/:id` moving a folder (folder rules match subtrees, so every item below it is checked with the tree as it would be after the move), and adding NEW content: upload, resumable upload (checked at finalize, the session is discarded), remote, YouTube, live stream, hold. Nothing is kept on refusal. A date rule counts as matching (fail closed). The check is `lib/smart-playlist.js` `ungrantedSmartChange`. So a limited editor can upload freely only where no smart playlist outside their reach would pick the upload up: where limited groups exist, give each smart playlist a folder rule. |
-| Delete (single and batch) | Refused with 409 `scope_content_in_use`, naming no playlist, when a playlist they cannot reach uses the item: as an item, in its published version (which holds what nested and smart playlists put there), or by its smart rules. A batch is refused as a whole before anything is deleted. Content only granted playlists use is deleted as before. |
+| Smart playlists they cannot reach | Anything that would put an item into, or take it out of, a smart playlist that is not granted to them (its draft or released rules, fallbacks included, now or later) is refused with 403 `scope_smart_playlist`, naming no playlist: `PUT /api/content/:id` (tags, meta, name, type, folder, expiry and "Show expired" restore), batch tags, batch move, `PUT /api/content/:id/replace` (new bytes can change the type and the capture date), `PUT /api/folders/:id` moving a folder (folder rules match subtrees, so every item below it is checked with the tree as it would be after the move), and adding NEW content: upload, resumable upload (checked at finalize, the session is discarded), remote, YouTube, live stream, hold. Nothing is kept on refusal. A date rule counts as matching (fail closed). Renaming (or anything else a playlist's sort reads: the name for "name", the upload time for "newest" and "oldest") an item the playlist selects counts too: it reorders the playlist and, with a limit, can push another item out. A file replace is judged again on the row as it is after the new bytes were measured and stored, in the same step as the write, so an edit made meanwhile cannot slip past it. A Canva sync of a link made before its owner was limited is judged for that owner. The check is `lib/smart-playlist.js` `ungrantedSmartChange`. So a limited editor can upload freely only where no smart playlist outside their reach would pick the upload up: where limited groups exist, give each smart playlist a folder rule. |
+| Delete (single and batch) | Refused with 409 `scope_content_in_use`, naming no playlist, when a playlist they cannot reach uses the item: as an item, in its published version (which holds what nested and smart playlists put there), or by its smart rules. A batch is refused as a whole before anything is deleted, and is judged in a fixed number of statements however many items it holds (`lib/resource-scope.js` `contentUsedOutside`). Content only granted playlists use is deleted as before. |
 | Tag rename | Refused (403 `scope_restricted`): it rewrites every item and the smart rules of the workspace. Tag usage names only granted playlists. |
 | Folder tree | The granted folders (the anchors) are returned as roots (`parent_id: null`, `scope_root: true`) with their subtrees. Create only under an in-scope folder; rename, move or delete folders below the anchors; never the anchors themselves, never to the root. Delete only an empty subtree: content in it (trashed included) answers 409 `scope_folder_not_empty` (deleting would move it to the root, outside every scope), and a subtree holding a folder any group is limited to answers 403 `scope_restricted`. |
 | Playlists list | Only granted playlists. |
@@ -191,6 +192,15 @@ publishing where review is required 403 `{ code: 'scope_review_unavailable' }`; 
 - **Media files by name.** `/uploads/content/<filepath>` serves the stored file to anyone who has its
   name, without signing in, because every player builds that URL. The names are random; a scoped person
   learns only the names of content in their scope (and of items of a granted playlist).
+- **That a hidden rule exists.** A refusal (`scope_smart_playlist`, `scope_content_in_use`) names no
+  playlist and no item, but it does tell a scoped editor that some playlist outside their reach uses
+  this item, or that some smart rule matches the tag, name or type they tried. Trying values one by one
+  can reveal a tag or name fragment a rule looks for. That is inherent in refusing the change.
+- **The cost of a broad smart rule.** One smart playlist with a workspace-wide rule ("type is image",
+  "not in folder X", "name contains .") picks up everything a limited editor could add or touch, so
+  their uploads, edits and deletes in their own folders are refused while it exists. Where limited
+  groups exist, give every smart playlist an "In folder" rule; the playlist editor warns about a smart
+  playlist without one in such a workspace.
 - What a screen shows, and data the person downloaded before being scoped.
 
 ## Audited paths

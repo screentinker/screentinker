@@ -198,6 +198,11 @@ function contentMatches(rules, c, ctx) {
   return rules.match === 'any' ? results.some(Boolean) : results.every(Boolean);
 }
 
+// The content columns each sort reads (sortRows below; ties break on the id, which never changes).
+// #1192 ungrantedSmartChange treats a change to one of them as a change to the playlist's order and
+// to which items its limit keeps. A new sort goes here too.
+const SORT_COLUMNS = Object.freeze({ name: ['filename'], newest: ['created_at'], oldest: ['created_at'] });
+
 function sortRows(rows, sort) {
   const name = (r) => String(r.filename || '');
   const cmp = {
@@ -253,7 +258,9 @@ function folderSetsFor(db, playlist, rules, tree = null) {
  * Both the draft rules and the released ones count. Fail closed: a date rule counts as matching, and a
  * changed capture date under a date rule counts as a change. An expiry or activation change of an
  * item that matches the rules before or after counts as a change, now or later (expiry is a time in
- * the future). Fallbacks (the same rules without the date, or a folder) are compared too.
+ * the future). So does a change to a column the playlist sorts by (SORT_COLUMNS) of an item it
+ * matches: it moves the item, and with a limit can push another out. Fallbacks (the same rules
+ * without the date, or a folder) are compared too.
  */
 function ungrantedSmartChange(db, scope, pairs, { reparent = null } = {}) {
   if (!scope || !pairs.length) return false;
@@ -297,6 +304,8 @@ function ungrantedSmartChange(db, scope, pairs, { reparent = null } = {}) {
         const matches = was.some(Boolean) || now.some(Boolean);
         if (matches && p.before && p.after && dated && taken(p.before) !== taken(p.after)) return true;
         if (matches && p.before && p.after && live(p.before) !== live(p.after)) return true;
+        const cols = SORT_COLUMNS[rules.sort] || SORT_COLUMNS.name;
+        if (matches && p.before && p.after && cols.some((col) => String(p.before[col] ?? '') !== String(p.after[col] ?? ''))) return true;
       }
     }
   }
@@ -972,7 +981,7 @@ function smartAddError(db, playlistId) {
 
 module.exports = {
   smartAddError, SMART_ADD_ERROR,
-  normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems, folderSetsFor, ungrantedSmartChange,
+  normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems, folderSetsFor, ungrantedSmartChange, SORT_COLUMNS,
   refreshNow, scheduleRefresh, notifyContentChanged, start, FIELDS, TYPES, OPS, MAX_LIMIT, FALLBACKS, isDateRules, changesDaily, datePool,
   nextMidnightDelay, midnightRun, sweep,
 };
