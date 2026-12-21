@@ -164,6 +164,20 @@ describe('cabin: music settings', () => {
     assert.equal(cfgOf(page(h, 'holidaytinker-fireplace', { audio_content_id: 'javascript:alert(1)' })).opts.audio_url, '', 'not an item id');
   });
 
+  test('on a player that keeps the playlist soundtrack itself, the page plays and requests nothing', () => {
+    const h = harness();
+    const id = 'aaaaaaaa-1111-2222-3333-444444444444';
+    resolved.length = 0;
+    for (const cfg of [{ radio: 'merry', volume: 30 }, { audio_content_id: id, volume: 30 }]) {
+      const html = render.renderPage({ type: 'holidaytinker-fireplace', config: { display_code: h.code(), ...cfg }, svc: h.svc, codes: h.codes, packs: PACKS,
+        ctx: { playerAudio: true, escapeHtml: esc, workspaceId: 'wsA', now: new Date(), interpolate: (x) => x, resolveImage: (x) => { resolved.push(x); return `/uploads/content/${x}.mp3`; } } });
+      const o = cfgOf(html).opts;
+      assert.equal(o.radio_url, '', JSON.stringify(cfg));
+      assert.equal(o.audio_url, '', JSON.stringify(cfg));
+    }
+    assert.equal(resolved.length, 0, 'the library item is not even looked up');
+  });
+
   test('a non-local audio address from the resolver is dropped', () => {
     const h = harness();
     const html = render.renderPage({ type: 'holidaytinker-fireplace', config: { display_code: h.code(), audio_content_id: 'aaaaaaaa-1111' }, svc: h.svc, codes: h.codes, packs: PACKS,

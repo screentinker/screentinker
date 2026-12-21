@@ -365,11 +365,13 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
   let audioUrl = '';
   const volume = clampInt(cfg.volume, 0, 100, 40);
   const muted = cfg.mute === true || cfg.mute === 'true' || volume === 0;
-  const audible = !muted && !opts.snapshot;
+  // A player that keeps one soundtrack across the playlist plays it itself (server/lib/festive-audio.js).
+  const playerAudio = !!(ctx && ctx.playerAudio);
+  const audible = !muted && !opts.snapshot && !playerAudio;
   const radioUrl = audible && def.fields.includes(TUNER) && typeof cfg.radio === 'string' &&
     Object.prototype.hasOwnProperty.call(RADIO, cfg.radio) ? RADIO[cfg.radio] : '';
   const localTrack = type === 'holidaytinker-fireplace' || type === 'holidaytinker-experience';
-  if ((localTrack || radioUrl) && def.fields.some((f) => f.name === 'audio_content_id') && !muted && typeof cfg.audio_content_id === 'string' && /^[0-9a-zA-Z-]{8,64}$/.test(cfg.audio_content_id.trim())) {
+  if (!playerAudio && (localTrack || radioUrl) && def.fields.some((f) => f.name === 'audio_content_id') && !muted && typeof cfg.audio_content_id === 'string' && /^[0-9a-zA-Z-]{8,64}$/.test(cfg.audio_content_id.trim())) {
     try { audioUrl = ctx.resolveImage(cfg.audio_content_id.trim()) || ''; } catch { audioUrl = ''; }
     if (audioUrl && !/^(https?:\/\/|\/uploads\/)/.test(audioUrl)) audioUrl = '';
   }
@@ -451,4 +453,25 @@ ${winterStyle}</style></head>`
     + `<script>var HT_CFG=${scriptJson(htCfg)};</script>${cabin ? artScript() : ''}${alpine || observatory ? `<script>var HT_WINTER=${scriptJson({ tree: alpine, pole: observatory })};</script>` : ''}<script>${timeline}</script><script>${engine}</script></body></html>`;
 }
 
-module.exports = { WIDGETS, renderPage, scriptJson, engineSource, css };
+/*
+ * What this widget plays in a playlist, for players that keep one soundtrack across items
+ * (server/lib/festive-audio.js). The same rules as the page: a radio station where the widget has
+ * the tuner, else a library item on the fireplace or whole experience; mute or volume 0 ends the
+ * soundtrack; nothing configured inherits it. -> null | { stop } | { id, url, volume } | { content_id, volume }
+ */
+function playlistAudio(type, cfg) {
+  const def = WIDGETS.find((w) => w.type === type);
+  if (!def || !cfg || typeof cfg !== 'object') return null;
+  const volume = clampInt(cfg.volume, 0, 100, 40);
+  if (cfg.mute === true || cfg.mute === 'true' || volume === 0) return { stop: true };
+  if (def.fields.includes(TUNER) && typeof cfg.radio === 'string' && Object.prototype.hasOwnProperty.call(RADIO, cfg.radio)) {
+    return { id: `radio:${cfg.radio}`, url: RADIO[cfg.radio], volume: volume / 100 };
+  }
+  const local = type === 'holidaytinker-fireplace' || type === 'holidaytinker-experience';
+  if (local && typeof cfg.audio_content_id === 'string' && /^[0-9a-zA-Z-]{8,64}$/.test(cfg.audio_content_id.trim())) {
+    return { content_id: cfg.audio_content_id.trim(), volume: volume / 100 };
+  }
+  return null;
+}
+
+module.exports = { WIDGETS, renderPage, playlistAudio, scriptJson, engineSource, css };

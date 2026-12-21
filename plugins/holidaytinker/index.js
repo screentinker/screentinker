@@ -84,6 +84,7 @@ function activate(api) {
   for (const w of render.WIDGETS) {
     api.registerWidget({
       type: w.type, label: w.label, icon: w.icon, fields: w.fields,
+      playlistAudio: (config) => render.playlistAudio(w.type, config),
       render(config, rctx) {
         return render.renderPage({ type: w.type, config, ctx: rctx, svc, codes: codesProxy, packs, opts: { pollMs: POLL_MS, livePollMs: POLL_MS } });
       },

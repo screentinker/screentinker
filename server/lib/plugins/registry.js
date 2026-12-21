@@ -67,6 +67,9 @@ function registerWidget(pluginId, spec) {
     label: spec.label || spec.type,
     icon: spec.icon || '🔌',
     network: spec.network || null,
+    // Optional: what this widget plays when it is in a playlist (lib/festive-audio.js), so a player
+    // can keep one soundtrack across items. (config) -> null | { stop } | { id, url, volume } | { content_id, volume }.
+    playlistAudio: typeof spec.playlistAudio === 'function' ? spec.playlistAudio : null,
   });
 }
 

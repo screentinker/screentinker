@@ -4,6 +4,12 @@ Apply this change after the winter artwork patch. Deploy the web player and Holi
 
 ## Continuous sound
 
+Every player keeps one soundtrack across the run. The web player (browsers, BrightSign, the
+Raspberry Pi Chromium kiosk) does it itself. The Android app, Tizen and the native Linux, Windows
+and macOS players receive it from the server as the same continuous music bed a slide deck uses
+(server/lib/festive-audio.js), and the HolidayTinker page then stays silent; their player mute,
+volume and wall rules apply. An Android app too old to declare the bed keeps the page's own audio.
+
 1. Use a fullscreen playlist. Start with a HolidayTinker fireplace or whole experience. Choose one radio station or supply the ID of an uploaded audio track. Set a nonzero volume and leave mute unchecked.
 2. Follow it with the countdown, a TimeTinker screen and the tree. Leave radio off and the library ID empty on those widgets to inherit. Choosing the same station again changes the volume without restarting. A different station replaces the current one.
 3. A muted HolidayTinker widget or widget volume zero stops the soundtrack. It starts again when a configured source next appears. Player mute, wall follower rules and emergency suppression still apply. If prompted, enable sound on the player.

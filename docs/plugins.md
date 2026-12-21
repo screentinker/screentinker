@@ -340,7 +340,14 @@ module.exports = {
         // Full HTML page. Use ctx.escapeHtml / ctx.safeCss / ctx.safeUrl / ctx.safeNumber.
         // ctx.interpolate(str) resolves {{ds:slug.key}} against cached data sources.
         // No network I/O — render is on the player-facing path.
-      }
+        // ctx.playerAudio is true when this screen's player plays the widget's playlistAudio
+        // itself: the page should then play nothing.
+      },
+      // Optional. What the widget plays as a playlist soundtrack (lib/festive-audio.js): null to
+      // inherit, { stop: true }, { id, url (https), volume 0..1 }, or { content_id, volume } (an
+      // audio item in the widget's own workspace). App and native players keep one bed across a
+      // fullscreen run of holidaytinker-* / timetinker-* items.
+      playlistAudio(config) { return null; },
     });
     api.registerDataSource({
       type: 'json-api',
