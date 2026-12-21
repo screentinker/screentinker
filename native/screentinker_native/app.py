@@ -31,6 +31,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickWindow  # noqa: F401 — makes rootObjects() come back as QQuickWindow (grabWindow)
 
 from . import capabilities
+from .logic import web_engine as WE
 from .config import Config
 from .logic import screen_share
 from .logic import identify
@@ -199,6 +200,10 @@ class App:
         # the same way.
         _w = self.config.get("web_h264")
         self.web_h264 = _w if isinstance(_w, bool) else None
+        # #1281: the opt-in WebView2 view for full-screen web items on Windows (ui/webview2_host.py),
+        # created with the window in run(); until then only the wish is kept.
+        self.webview2 = None
+        self._web_engine_wanted = WE.wanted({}, self.config.system_value(WE.CONFIG_KEY), os.environ.get(WE.ENV_VAR))
         self._codec_probe = None
         self.blanked = False
         self.talk_active = False
@@ -276,8 +281,10 @@ class App:
         if self.slide_h264 is False:
             caps.append(codec_probe.CAPABILITY)
         # #1281: a limit, not an ability. The web engine has no H.264 at all, so YouTube live streams
-        # (H.264 only) stay black; the dashboard's device page says so.
-        if self.web_h264 is False:
+        # (H.264 only) stay black; the dashboard's device page says so. Not with WebView2 in use and
+        # playing H.264 (the opt-in Windows view): there they play.
+        wv = getattr(self, "webview2", None)
+        if WE.declare_no_h264(self.web_h264, bool(wv is not None and wv.usable), wv.h264 if wv is not None else None):
             caps.append(codec_probe.NO_H264_CAPABILITY)
         return caps
 
@@ -295,6 +302,34 @@ class App:
             changed = True
         if changed:
             self.link.request_refresh(force=True)
+
+    # ------------------------------------------------------------------ #1281 web engine
+    def set_web_engine_wanted(self, payload):
+        """From each payload (engine.on_payload): the dashboard's switch, unless ST_WEB_ENGINE or the
+        admin config's `web_engine` says otherwise (logic/web_engine.wanted)."""
+        self._web_engine_wanted = WE.wanted(payload, self.config.system_value(WE.CONFIG_KEY), os.environ.get(WE.ENV_VAR))
+        if self.webview2 is not None:
+            self.webview2.set_wanted(self._web_engine_wanted)
+
+    def _start_web_engine_host(self, win):
+        from .ui import webview2_host
+        host = webview2_host.WebView2Host(self.stage, self.config.state_dir, on_state=self._on_web_engine_state,
+                                          log_remote=self.log_remote)
+        self.webview2 = host
+        self.stage.native_overlay = host
+        self.stage._tell_overlay()        # the status card is up at start: covered from the beginning
+        # The page is on screen only while its slot is the main surface's item, full screen and upright.
+        self.stage.clearSurface.connect(lambda sid: host.hide() if sid == "main" else None)
+        self.stage.layoutModeChanged.connect(lambda: host.hide() if self.stage.layoutMode != "single" else None)
+        self.stage.rotationChanged.connect(lambda: host.drop("the screen was rotated") if self.stage.rotation else None)
+        for sig in (win.xChanged, win.yChanged, win.widthChanged, win.heightChanged):
+            sig.connect(lambda *_: host.on_geometry_changed())
+        host.set_wanted(self._web_engine_wanted)
+
+    def _on_web_engine_state(self, state, h264, why):
+        """UI thread. WebView2 started, failed or was switched off: declare what holds now."""
+        log.info("web engine: WebView2 %s%s", state, (" (%s)" % why) if why else "")
+        self.link.request_refresh(force=True)
 
     def device_info(self):
         w = self.stage.window
@@ -1625,6 +1660,10 @@ class App:
             return 1
         win = roots[0]
         self.stage.window = win
+        try:
+            self._start_web_engine_host(win)
+        except Exception:
+            log.exception("web engine host")
         # Ask the slide engine whether it plays H.264 (ui/codec_probe.py); QtWebEngine is up by now.
         self._codec_probe = codec_probe.CodecProbe(self._on_codec_probe)
         self._codec_probe.start()
@@ -1724,6 +1763,8 @@ class App:
         self.status_display.start()
         threading.Thread(target=self._net_main, name="net", daemon=True).start()
         rc = self.qt.exec()
+        if self.webview2 is not None:
+            self.webview2.shutdown()
         self.audience.shutdown()      # faces still in view leave now; the partial minute is queued
         # #1252: a large offline backlog is written at most once a minute; write what is pending now.
         try:

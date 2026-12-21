@@ -34,6 +34,8 @@ Window {
         function onPrepareItem(sid, item) { var s = win.surfaces[sid]; if (s) s.prepare(item) }
         function onClearSurface(sid) { var s = win.surfaces[sid]; if (s) s.clear() }
         function onControl(sid, cmd) { var s = win.surfaces[sid]; if (s) s.control(cmd) }
+        // #1281: the WebView2 page of an "external" slot has loaded (ui/webview2_host.py).
+        function onExternalReady(sid, token) { var s = win.surfaces[sid]; if (s) s.externalReady(token) }
     }
 
     // ---- content stage --------------------------------------------------------------------

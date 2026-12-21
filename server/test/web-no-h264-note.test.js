@@ -76,7 +76,10 @@ test('the native player declares exactly this name, on a no-H.264 probe only', (
   assert.match(probe, /NO_H264_CAPABILITY = "playback\.web_no_h264"/);
   assert.match(probe, /MediaSource\.isTypeSupported/);
   const app = read('native/screentinker_native/app.py');
-  assert.match(app, /if self\.web_h264 is False:\n\s+caps\.append\(codec_probe\.NO_H264_CAPABILITY\)/);
+  // Declared unless the opt-in WebView2 view is in use and plays H.264 (logic/web_engine.py).
+  assert.match(app, /if WE\.declare_no_h264\(self\.web_h264, [^\n]*\):\n\s+caps\.append\(codec_probe\.NO_H264_CAPABILITY\)/);
+  const we = read('native/screentinker_native/logic/web_engine.py');
+  assert.match(we, /def declare_no_h264\(qt_h264, webview2_usable, webview2_h264\):/);
 });
 
 test('the device page shows the note only for a player that declared it', () => {

@@ -30,12 +30,19 @@ for _exe in ("OpenConsole.exe", "winpty-agent.exe"):
     _p = os.path.join(os.path.dirname(_winpty.__file__), _exe)
     if os.path.exists(_p):
         binaries.append((_p, "winpty"))
+# #1281: Microsoft's WebView2Loader.dll (x64), for the optional WebView2 web engine. build.ps1 downloads
+# the pinned SDK, checks it, and points here; next to the Python runtime, where webview2.py looks first.
+_wv2 = os.environ.get("ST_WEBVIEW2_LOADER_SRC")
+if _wv2 and os.path.exists(_wv2):
+    binaries.append((_wv2, "."))
+else:
+    print("WARNING: WebView2Loader.dll not bundled (ST_WEBVIEW2_LOADER_SRC unset): the WebView2 web engine will fall back")
 qsb = os.path.join(PYSIDE, "qsb.exe")
 if os.path.exists(qsb):
     binaries.append((qsb, "PySide6"))          # bakes uploaded (custom) transition shaders at runtime
 
 hidden = (collect_submodules("screentinker_native") + collect_submodules("engineio") +
-          collect_submodules("socketio") + ["aiohttp", "pycaw.pycaw", "comtypes.stream", "win32timezone",
+          collect_submodules("socketio") + ["aiohttp", "pycaw.pycaw", "comtypes.stream", "comtypes.client", "win32timezone",
                                             "PySide6.QtWebEngineQuick", "PySide6.QtMultimedia",
                                             "PySide6.QtNetwork"])   # #473 kiosk: consent cookies (QNetworkCookie)
 

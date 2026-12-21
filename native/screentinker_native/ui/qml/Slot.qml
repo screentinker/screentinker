@@ -5,7 +5,7 @@ import QtWebEngine
 // One media slot. A Surface owns two and alternates between them so the NEXT item loads behind the
 // current one and is only revealed once it can draw — never a black gap between items.
 //
-// item: {token, kind: image|video|audio|web|html|youtube, source, html, baseUrl, fit, muted, loop, live,
+// item: {token, kind: image|video|audio|web|html|youtube|external, source, html, baseUrl, fit, muted, loop, live,
 //        volume}
 // Emits ready() when there is a frame to show, ended() when a video finishes, failed(msg) on error.
 Item {
@@ -56,6 +56,9 @@ Item {
         if (it.kind === "image") loader.sourceComponent = imageComp
         else if (it.kind === "video") loader.sourceComponent = videoComp
         else if (it.kind === "audio") loader.sourceComponent = audioComp
+        // #1281: drawn by the WebView2 window above the scene (ui/webview2_host.py); Python marks it
+        // ready (Surface.externalReady) once the page has loaded.
+        else if (it.kind === "external") loader.sourceComponent = externalComp
         else loader.sourceComponent = webComp
     }
     function unload() {
@@ -378,6 +381,11 @@ Item {
                 onTriggered: if (!slot.isReady) slot.failed("audio did not start within 15s")
             }
         }
+    }
+
+    Component {
+        id: externalComp
+        Item { anchors.fill: parent }
     }
 
     Component {

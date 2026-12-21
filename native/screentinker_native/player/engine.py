@@ -37,6 +37,7 @@ from ..logic import wall_zones as wz
 from ..logic import display_name
 from ..logic import preload as PRE
 from ..logic import zone_health as ZH
+from ..logic import web_engine as WE
 from . import slide_cache as SC
 from . import video_poster as VP
 from . import transitions
@@ -149,6 +150,27 @@ class BundleCache:
             q = files.pop(0)
             total -= os.path.getsize(q)
             os.unlink(q)
+
+
+def webview2_spec(engine, it, d, surface):
+    """#1281: what to hand the WebView2 host (ui/webview2_host.py) for this item, or None to keep it in
+    QtWebEngine: the switch is on, the host works and the item may go there
+    (logic/web_engine.routable). The Surface then gets an empty "external" slot and the host draws
+    the page above it."""
+    host = getattr(getattr(engine, "app", None), "webview2", None)
+    if host is None or not host.usable or it.key in getattr(engine, "_wv2_refused", ()):
+        return None
+    controller = getattr(engine, "controller", None)
+    if not WE.routable(d.get("kind"), youtube=it.mime_type == "video/youtube", bundle=it.is_bundle,
+                       widget_type=str((it.raw or {}).get("widget_type") or ""),
+                       slide=bool(it.is_widget and SC.is_slide(it.raw)), surface=surface,
+                       mode=getattr(engine, "mode", "single"), wall=bool(getattr(engine, "wall", None)),
+                       group=bool(getattr(engine, "group_id", None)),
+                       follower=bool(getattr(controller, "wall_follower", False)),
+                       rotation=getattr(engine.stage, "rotation", 0)):
+        return None
+    return {"kind": d.get("kind"), "html": d.get("html"), "baseUrl": d.get("baseUrl"),
+            "source": d.get("source"), "muted": bool(d.get("muted"))}
 
 
 class ZoneRunner:
@@ -457,6 +479,8 @@ class PlaybackEngine:
         self.wz_timer.timeout.connect(self._wz_tick)
         # 3.0 campaigns: whole layouts switching with full-screen items (player/campaign.py).
         self.campaign_player = CampaignPlayer(self)
+        # #1281: keys of items whose page failed in WebView2 this payload: QtWebEngine shows them.
+        self._wv2_refused = set()
 
     # ------------------------------------------------------------------ helpers
     def allows(self, item):
@@ -562,6 +586,11 @@ class PlaybackEngine:
         self.controller.set_timezone(self.timezone)
         self.stage.set("background", p.get("background_color") or "black")
         self.preload_stage = PRE.from_payload(p)   # absent = Standard, never "off"
+        # #1281: the per-screen web engine switch (the environment and admin config override it).
+        self._wv2_refused.clear()
+        want = getattr(self.app, "set_web_engine_wanted", None)
+        if want is not None:
+            want(p)
         if not PRE.warms_images(self._preload_effective()):
             self.stage.prepareItem.emit("main", {})  # drop anything prepared
             if self.controller.covered:
@@ -964,12 +993,43 @@ class PlaybackEngine:
         if tr:
             d["transition"] = tr
         self.surface_token[surface] = tok
+        spec = webview2_spec(self, it, d, surface)
+        if spec is not None:
+            # The empty slot first, so a page that is ready at once (the same page again) finds it.
+            self.stage.showItem.emit(surface, {"kind": "external", "token": tok, "source": d.get("source") or "",
+                                               "muted": d.get("muted", False), "fit": d.get("fit"),
+                                               "loop": False, "live": False})
+            if self.app.webview2.load(tok, spec, self._external_ready, self._external_event, self._external_failed):
+                return tok
+            # Not taken after all (WebView2 failed just now): the same token in QtWebEngine.
         self._attach_fisheye(surface, it, d)
         if it.is_live and rtsp_tls.is_rtsps(it.remote_url):
             self._relay_camera_then_show(surface, tok, d, it)
             return tok
         self.stage.showItem.emit(surface, d)
         return tok
+
+    # ------------------------------------------------------------------ #1281 WebView2 (opt-in)
+    def _external_ready(self, tok):
+        sid = self.tokens.get(tok, ("main", None))[0]
+        self.stage.externalReady.emit(sid, tok)
+
+    def _external_event(self, tok, event, detail):
+        sid = self.tokens.get(tok, ("main", None))[0]
+        self.on_slot_event(sid, tok, event, detail)
+
+    def _external_failed(self, tok, why):
+        """The WebView2 page of `tok` cannot be shown (it failed, or WebView2 went away): if it is still
+        the main item, show it again in QtWebEngine, as it would have been without the switch."""
+        it = self.main_item
+        if tok != self.main_token or it is None or self.mode != "single":
+            return
+        self._wv2_refused.add(it.key)
+        self.app.log_remote("warn", "Player", "WebView2: %s; %s plays in the built-in engine" % (why, it.filename or it.widget_id or "item"))
+        new = self.render(it, "main", loop=False, play_to_end=self.controller.plays_to_end(it),
+                          ends_at=self.controller.current_ends_at)
+        if new is not None:
+            self.main_token = new
 
     def _attach_chime(self, tok, it, d):
         """A widget page gets window.STQueueChime (logic/queue_chime.py): Slot.qml runs `chimeJs` in
@@ -1178,6 +1238,10 @@ class PlaybackEngine:
             self.stage.clearSurface.emit(sid)
 
     def on_slot_event(self, surface, token, event, detail):
+        if surface == "main" and event == "shown":
+            host = getattr(self.app, "webview2", None)
+            if host is not None:
+                host.on_main_shown(token)     # #1281: ours shows, anything else hides the WebView2 page
         if event == "fisheye_touch":
             self.on_fisheye_touch(surface, detail)
             return
