@@ -740,6 +740,8 @@ function refreshWidgetRevs(assignments, deviceId = null) {
       else if (facts.widget_type === 'queue' && typeof facts.config === 'string') a.widget_config = facts.config;
     } catch (_) { /* keep published */ }
   }
+  // Christmas runs (HolidayTinker / TimeTinker) share one music bed on app and native players.
+  try { require('../lib/festive-audio').attachFestiveAudio(assignments, deviceId); } catch (e) { /* never block a payload */ }
 }
 
 /*

@@ -1,0 +1,34 @@
+[
+  {
+    "id": "classic",
+    "name": "Classic Christmas",
+    "description": "Deep evergreen, warm gold and burgundy, soft white lights, ornaments and gentle snow.",
+    "renderer": "classic",
+    "font": "serif",
+    "palette": { "bg": "#0b2418", "bg2": "#14402b", "accent": "#e8c46a", "accent2": "#8c1c2b", "text": "#fbf4e4", "muted": "#cdbf9c", "light": "#fff6d8" }
+  },
+  {
+    "id": "winter",
+    "name": "Winter Wonderland",
+    "description": "Midnight blue and silver, frosted glass, moonlight and layered snow over a quiet landscape.",
+    "renderer": "winter",
+    "font": "sans",
+    "palette": { "bg": "#07142e", "bg2": "#173a6b", "accent": "#cfe3ff", "accent2": "#8fb6e8", "text": "#f3f8ff", "muted": "#a9bfdc", "light": "#ffffff" }
+  },
+  {
+    "id": "northpole",
+    "name": "North Pole Operations",
+    "description": "A playful mission-control screen: radar sweep, sleigh diagnostics and a delivery map.",
+    "renderer": "northpole",
+    "font": "mono",
+    "palette": { "bg": "#03130d", "bg2": "#0a2a1c", "accent": "#5cff9d", "accent2": "#ff5a5a", "text": "#d8ffe8", "muted": "#7fbf9a", "light": "#ffe680" }
+  },
+  {
+    "id": "cozy",
+    "name": "Cozy Christmas",
+    "description": "A crackling fireplace, glowing embers, a lit tree and stockings in warm light.",
+    "renderer": "cozy",
+    "font": "serif",
+    "palette": { "bg": "#1a0d07", "bg2": "#3b1d10", "accent": "#ffb45e", "accent2": "#c2412d", "text": "#fff1e0", "muted": "#d9b48f", "light": "#ffd59a" }
+  }
+]

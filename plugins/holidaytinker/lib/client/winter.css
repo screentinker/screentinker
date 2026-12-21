@@ -1,0 +1,36 @@
+.s-tree .tree-cap{top:auto;bottom:0;padding:9vmin 4vw 3.7vmin;background:linear-gradient(transparent,rgba(2,11,25,.88))}
+.s-tree .tree-t{font:italic 4.4vmin/1.15 Georgia,serif;color:#fff2d4;overflow-wrap:anywhere}
+.observatory{position:absolute;inset:0;top:0;left:0;width:100%;height:100%;color:#fff4dc;font:2.6vmin/1.25 Georgia,serif}
+.polar-panel{position:absolute;right:4%;width:44%;top:0;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;text-shadow:0 1px 6px #020717}
+.polar-kicker,.polar-note,.polar-state,.polar-small{font:600 1.85vmin/1.4 Arial,sans-serif;letter-spacing:.2em;color:#f1c67b}
+.polar-title{font:italic 7.9vmin/1.2 Georgia,serif;margin:1.2vmin 0}
+.polar-note{font-weight:400;letter-spacing:.08em;color:#bed4e7}
+.polar-state{margin-top:6vmin;text-transform:uppercase}
+.polar-clock{font:normal 10.4vmin/1.18 Georgia,serif;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.polar-line{margin:2.6vmin 0 2vmin;background:#3e4853;width:74%;height:.3vmin}
+.polar-fill{background:#f3c582;height:100%;box-shadow:0 0 1vmin #ffc56b}
+.polar-stop{font-size:3.15vmin;color:#f8d799;max-width:100%;overflow-wrap:anywhere}
+.polar-link{margin-top:5vmin;display:flex;align-items:center;text-align:left}
+.polar-code{width:17vmin;height:17vmin;background:white;padding:.8vmin;margin-right:2.5vmin;border-radius:.6vmin}
+.polar-site{font-size:3.5vmin}
+.polar-small{font-weight:400;color:#ced8e6;letter-spacing:.01em;margin-top:.6vmin}
+.polar-slot{position:absolute;left:2%;top:4%;width:49%;height:92%}
+.official-map{width:100%;height:100%;border:0;border-radius:1.2vmin}
+@media(max-aspect-ratio:1/1){
+ .polar-panel{top:43%;height:57%;right:4%;width:92%;background:linear-gradient(transparent,#020b20 14%)}
+ .polar-slot{width:96%;height:42%;top:1%}
+ .polar-title{font-size:5.8vmin;margin:.5vmin 0}
+ .polar-clock{font-size:7vmin}
+ .polar-state,.polar-link{margin-top:1.75vmin}
+ .polar-line{margin:1.3vmin 0}
+ .polar-code{height:13vmin;width:13vmin}
+ .polar-stop{font-size:2.6vmin}
+}
+@media(max-aspect-ratio:3/4){
+ .polar-title{font-size:9vmin}
+ .polar-clock{font-size:12vmin}
+ .polar-link,.polar-state{margin-top:4vmin}
+ .polar-code{width:22vmin;height:22vmin}
+ .polar-kicker,.polar-note,.polar-state,.polar-small{font-size:2.7vmin}
+ .polar-stop,.polar-site{font-size:4.2vmin}
+}
