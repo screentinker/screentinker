@@ -168,8 +168,53 @@
       if (window.__stOfflinePlan && caps.indexOf('offline.cache') !== -1) caps.push('offline.schedule_plan');
     } catch (e) { /* not claimed */ }
 
+    // #1174: declare playback.missing_video_codecs only when at least one codec is missing,
+    // matching the web and Android players.
+    try {
+      var mvc = missingVideoCodecs();
+      if (mvc && mvc.length) caps.push('playback.missing_video_codecs');
+    } catch (e) { /* not claimed */ }
+
     return caps;
   }
 
-  window.STCapabilities = { detect: detect, tvAudio: tvAudio };
+  /* #1174: codecs this Tizen panel cannot decode (subset of av1/vp9/hevc). Probes both
+   * <video>.canPlayType and MediaSource.isTypeSupported (matching the web player) on all Tizen
+   * versions so 4K Tizen 4.0 panels with hardware HEVC do not downgrade to 1080p H.264. Only falls
+   * back to ['av1', 'vp9'] on Tizen < 5.0 when probing is unavailable or throws. */
+  function _legacyMissingFallback() {
+    try {
+      var ver = window.tizen && tizen.systeminfo && tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version');
+      if (ver && parseFloat(ver) < 5) return ['av1', 'vp9'];
+    } catch (e) {}
+    return [];
+  }
+
+  function missingVideoCodecs() {
+    var v = null;
+    try { v = document.createElement('video'); } catch (e) { return _legacyMissingFallback(); }
+    if (!v || typeof v.canPlayType !== 'function') return _legacyMissingFallback();
+    var MS = typeof window !== 'undefined' ? window.MediaSource : null;
+    var yes = function (type) {
+      try { if (v.canPlayType(type)) return true; } catch (e) {}
+      try { return !!(MS && typeof MS.isTypeSupported === 'function' && MS.isTypeSupported(type)); } catch (e) { return false; }
+    };
+    var probes = [
+      ['av1', ['video/mp4; codecs="av01.0.05M.08"', 'video/webm; codecs="av01.0.05M.08"']],
+      ['vp9', ['video/webm; codecs="vp9"', 'video/webm; codecs="vp09.00.10.08"', 'video/mp4; codecs="vp09.00.10.08"']],
+      ['hevc', ['video/mp4; codecs="hvc1.1.6.L93.B0"', 'video/mp4; codecs="hev1.1.6.L93.B0"']]
+    ];
+    var out = [];
+    for (var i = 0; i < probes.length; i++) {
+      var mimes = probes[i][1];
+      var ok = false;
+      for (var j = 0; j < mimes.length; j++) {
+        if (yes(mimes[j])) { ok = true; break; }
+      }
+      if (!ok) out.push(probes[i][0]);
+    }
+    return out;
+  }
+
+  window.STCapabilities = { detect: detect, tvAudio: tvAudio, missingVideoCodecs: missingVideoCodecs };
 })();
