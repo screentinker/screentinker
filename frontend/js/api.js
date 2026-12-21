@@ -692,6 +692,7 @@ export const api = {
   getLibraryPage: (opts = {}, signal) => {
     const p = new URLSearchParams({ envelope: '1' });
     const q = (opts.q || '').trim();
+    if (opts.focusId) p.set('focus_id', opts.focusId);
     if (!q && opts.folderId !== undefined) p.set('folder_id', opts.folderId === null ? 'root' : opts.folderId);
     if (q) p.set('q', q);
     for (const k of ['type', 'status', 'usage', 'scope', 'sort']) if (opts[k] && opts[k] !== 'all') p.set(k, opts[k]);

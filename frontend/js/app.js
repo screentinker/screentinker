@@ -805,7 +805,7 @@ function route() {
     else if ((hash.startsWith('#/layout') || hash === '#/layouts') && link.dataset.view === 'layouts') link.classList.add('active');
     else if ((hash === '#/playlists' || hash.startsWith('#/playlists/')) && link.dataset.view === 'playlists') link.classList.add('active');
     else if (hash === '#/schedule' && link.dataset.view === 'schedule') link.classList.add('active');
-    else if (hash === '#/widgets' && link.dataset.view === 'widgets') link.classList.add('active');
+    else if ((hash === '#/widgets' || hash.startsWith('#/widgets?')) && link.dataset.view === 'widgets') link.classList.add('active');
     else if ((hash === '#/slides' || hash.startsWith('#/slides?') || hash.startsWith('#/signs') || hash.startsWith('#/ai-setup') || hash.startsWith('#/translate')) && link.dataset.view === 'slides') link.classList.add('active');
     else if (hash === '#/social' && link.dataset.view === 'social') link.classList.add('active');
     else if (hash === '#/templates' && link.dataset.view === 'templates') link.classList.add('active');
@@ -906,7 +906,7 @@ function route() {
   } else if (hash === '#/requests' || hash.startsWith('#/requests?')) {
     currentView = contentRequests;
     contentRequests.render(app);
-  } else if (hash === '#/widgets') {
+  } else if (hash === '#/widgets' || hash.startsWith('#/widgets?')) {
     currentView = widgets;
     widgets.render(app);
   } else if (hash === '#/walls' || hash.startsWith('#/wall/')) {

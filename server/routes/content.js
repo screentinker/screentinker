@@ -164,9 +164,17 @@ router.get('/', (req, res) => {
     dims:      '(c.width * c.height) IS NULL, (c.width * c.height) ASC',
     dims_desc: '(c.width * c.height) IS NULL, (c.width * c.height) DESC',
   };
-  const order = ' ORDER BY ' + (SORTS[req.query.sort] || SORTS.date_desc) + ', c.id ASC';
+  const sort = Object.hasOwn(SORTS, req.query.sort) ? SORTS[req.query.sort] : SORTS.date_desc;
+  const order = ' ORDER BY ' + sort + ', c.id ASC';
   const limit = Math.min(parseInt(req.query.limit) || 100, 500);
-  const offset = Math.max(parseInt(req.query.offset) || 0, 0);
+  let offset = Math.max(parseInt(req.query.offset) || 0, 0);
+  // A library link opens the page containing the item, using the same scope and stable sort.
+  if (envelope && limit > 0 && typeof req.query.focus_id === 'string') {
+    // security-ok(sql-dynamic): same fixed filter clauses and allowlisted SORTS as the page query, all filter values and the item id are bound.
+    const hit = db.prepare('SELECT position FROM (SELECT c.id, ROW_NUMBER() OVER (' + order
+      + ') - 1 AS position' + sql + ') WHERE id = ?').get(...params, req.query.focus_id);
+    if (hit) offset = Math.floor(hit.position / limit) * limit;
+  }
   const content = db.prepare('SELECT c.*' + sql + order + ' LIMIT ? OFFSET ?').all(...params, limit, offset);
   for (const c of content) {
     c.tags = parseTags(c.tags);

@@ -1885,6 +1885,43 @@ export async function render(container) {
     });
   }
 
+  async function editWidget(id) {
+    const w = loadedWidgets.find((widget) => widget.id === id);
+    if (!w || widgetTypeHiddenNow(w.widget_type)) return showToast(t('widget.not_found'), 'error');
+    /*
+     * ⚠️ THE DRAFT IS WHAT THE EDITOR MUST SHOW, when there is one.
+     *
+     * Under workspace approval a save does not touch `config`; the server parks it in
+     * `draft_config` as {name, config} and the live widget keeps playing. Reading `config`
+     * here reopened the editor on the LIVE version, so the author's saved-but-unreviewed
+     * work looked lost - and saving again posted the stale form back, silently overwriting
+     * the pending draft and any submission built on it.
+     */
+    const draft = w.draft_config ? (() => { try { return JSON.parse(w.draft_config); } catch { return null; } })() : null;
+    const config = draft ? (draft.config || {}) : JSON.parse(w.config || '{}');
+    // Reopen designer-made widgets IN the designer for visual editing instead of the raw HTML form.
+    // New designs carry a `design` source; legacy ones (HTML only) are detected by the designer's
+    // signature output (every element is absolutely positioned) — the designer reconstructs their
+    // elements from the HTML. Hand-written HTML text widgets lack the pattern and keep the editor.
+    const designerMade = (config.design && Array.isArray(config.design.elements))
+      || (w.widget_type === 'text' && typeof config.html === 'string' && /position:absolute;left:/.test(config.html));
+    if (designerMade) {
+      window.location.hash = '#/designer/' + w.id;
+      return;
+    }
+    // A template widget is its template's form, never the generic editor: the server rebuilds
+    // its config from `values` and refuses anything else.
+    if (w.widget_type === 'template') {
+      const { openUseModal } = await import('./templates.js');
+      openUseModal({ widget: w, values: config.values || {}, fillZone: config.fill_zone === true, name: draft && draft.name ? draft.name : w.name, onSaved: () => loadWidgets() });
+      return;
+    }
+    editingWidget = w;
+    creatingType = w.widget_type;
+    config._name = draft && draft.name ? draft.name : w.name;
+    showConfigForm(w.widget_type, config);
+  }
+
   function renderWidgetCards(box, list, h) {
     const widgets = loadedWidgets;
     box.innerHTML = '<div class="content-grid" id="widgetGrid"></div>';
@@ -1965,42 +2002,7 @@ export async function render(container) {
       }
       const editBtn = e.target.closest('[data-edit-widget]');
       if (editBtn) {
-        const w = widgets.find(x => x.id === editBtn.dataset.editWidget);
-        if (w) {
-          /*
-           * ⚠️ THE DRAFT IS WHAT THE EDITOR MUST SHOW, when there is one.
-           *
-           * Under workspace approval a save does not touch `config`; the server parks it in
-           * `draft_config` as {name, config} and the live widget keeps playing. Reading `config`
-           * here reopened the editor on the LIVE version, so the author's saved-but-unreviewed
-           * work looked lost - and saving again posted the stale form back, silently overwriting
-           * the pending draft and any submission built on it.
-           */
-          const draft = w.draft_config ? (() => { try { return JSON.parse(w.draft_config); } catch { return null; } })() : null;
-          const config = draft ? (draft.config || {}) : JSON.parse(w.config || '{}');
-          // Reopen designer-made widgets IN the designer for visual editing instead of the raw HTML form.
-          // New designs carry a `design` source; legacy ones (HTML only) are detected by the designer's
-          // signature output (every element is absolutely positioned) — the designer reconstructs their
-          // elements from the HTML. Hand-written HTML text widgets lack the pattern and keep the editor.
-          const designerMade = (config.design && Array.isArray(config.design.elements))
-            || (w.widget_type === 'text' && typeof config.html === 'string' && /position:absolute;left:/.test(config.html));
-          if (designerMade) {
-            window.location.hash = '#/designer/' + w.id;
-            return;
-          }
-          // A template widget is its template's form, never the generic editor: the server rebuilds
-          // its config from `values` and refuses anything else.
-          if (w.widget_type === 'template') {
-            const { openUseModal } = await import('./templates.js');
-            openUseModal({ widget: w, values: config.values || {}, fillZone: config.fill_zone === true, name: draft && draft.name ? draft.name : w.name, onSaved: () => loadWidgets() });
-            return;
-          }
-          editingWidget = w;
-          creatingType = w.widget_type;
-          config._name = draft && draft.name ? draft.name : w.name;
-          showConfigForm(w.widget_type, config);
-        }
-        return;
+        return editWidget(editBtn.dataset.editWidget);
       }
       const deleteBtn = e.target.closest('[data-delete-widget]');
       if (deleteBtn) {
@@ -2026,10 +2028,16 @@ export async function render(container) {
    */
   const renderToken = {};
   container.__stWidgetsRender = renderToken;
-  loadPluginTypes().then(() => {
+  loadPluginTypes().then(async () => {
     if (container.__stWidgetsRender !== renderToken) return;   // a newer render owns the page now
     mountLibrary();
-    return loadWidgets();
+    await loadWidgets();
+    if (container.__stWidgetsRender !== renderToken || !container.querySelector('#widgetModal')) return;
+    const editId = new URLSearchParams(window.location.hash.split('?')[1]).get('edit');
+    if (editId) {
+      history.replaceState(null, '', '#/widgets');
+      await editWidget(editId);
+    }
   });
 }
 

@@ -1216,6 +1216,26 @@ a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brigh
   gap: 8px;
 }
 
+.playlist-heading { display: flex; align-items: center; gap: 12px; }
+.playlist-deck-header,
+.playlist-deck-header .playlist-heading { align-items: flex-start; }
+.playlist-deck-header { gap: 12px; }
+.playlist-deck-header .playlist-heading > a { margin-top: 4px; }
+.playlist-heading .playlist-source-notice {
+  max-width: 760px;
+  margin: 8px 0 0;
+  padding: 6px 10px;
+}
+.playlist-source-description { flex: 1 1 280px; }
+
+.playlist-source-link {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.playlist-source-link:hover { color: var(--accent-hover); }
+
 .playlist-item {
   display: flex;
   align-items: center;
