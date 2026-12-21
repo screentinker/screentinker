@@ -104,7 +104,7 @@ test('library navigation distinguishes the root, all content and a specific fold
   const query = src.slice(src.indexOf('const query = {', src.indexOf('async function loadContent()')));
   const folderFor = (kind, folderId = null) => vm.runInNewContext(
     query.slice(0, query.indexOf('};') + 2) + ' query.folderId',
-    { l: { kind, folderId }, state: {}, PAGE_SIZE: 48 });
+    { l: { kind, folderId }, state: {}, PAGE_SIZE: 48, focusId: null });
   assert.equal(folderFor('all'), undefined);
   assert.equal(folderFor('folder', null), null);
   assert.equal(folderFor('folder', 'campaigns'), 'campaigns');
