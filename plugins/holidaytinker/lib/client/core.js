@@ -222,7 +222,7 @@ function measureFrame(interval) {
   if (Q.frames < 60) return;
   var avg = Q.sum / Q.frames;
   Q.frames = 0; Q.sum = 0;
-  var budget = 1000 / Math.max(Q.fps, 1);
+  var budget = 1000 / Math.max(loopFps(), 1);
   if (avg > budget * 1.5) Q.slow++; else Q.slow = 0;
   if (Q.slow >= 2) {
     Q.slow = 0;
@@ -292,7 +292,8 @@ function frame(ts) {
   if (R.dead) return;
   BG.needsFrame = false;   // cleared first: a resize during this frame asks for the next one
   var t = new Date().getTime();
-  var minGap = Q.fps ? 1000 / Q.fps : 0;
+  var fps = loopFps();
+  var minGap = fps ? 1000 / fps : 0;
   if (Q.fps && t - LOOP.lastDraw < minGap - 2) { schedule(); return; }
   var interval = LOOP.lastDraw ? t - LOOP.lastDraw : 0;
   var dt = LOOP.lastDraw ? Math.min(100, interval) : 16;
@@ -315,6 +316,15 @@ function schedule() {
   R.raf = raf(frame);
 }
 function requestFrame() { BG.needsFrame = true; schedule(); }
+/*
+ * The rate the loop runs at: the quality's, or lower when the background asks (the cabin repaints
+ * at most 30 times a second, so drawing it 60 times would only copy the same picture twice).
+ */
+function loopFps() {
+  var cap = 0;
+  if (BG.current && BG.current.maxFps && !BG.failed) { try { cap = BG.current.maxFps() || 0; } catch (e) { cap = 0; } }
+  return cap && Q.fps ? Math.min(Q.fps, cap) : Q.fps;
+}
 function setBackground(b) {
   if (BG.current === b) return;
   if (BG.current && BG.current.stop) safe(function () { BG.current.stop(); }, 'bg stop');
@@ -340,6 +350,7 @@ function teardown() {
   if (typeof stopAudio === 'function') stopAudio();
   if (BG.current && BG.current.stop) safe(function () { BG.current.stop(); }, 'bg stop');
   BG.current = null; TICKERS = [];
+  if (typeof cabinRelease === 'function') safe(cabinRelease, 'cabin release');
 }
 on(W, 'pagehide', teardown);
 on(W, 'unload', teardown);

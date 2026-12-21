@@ -28,11 +28,31 @@ const KINDS = Object.freeze({
 
 const fs = require('fs');
 const path = require('path');
-const letterStyle = fs.readFileSync(path.join(__dirname,'letter.css'),'utf8')
-  .replace('GLOBE',fs.readFileSync(path.join(__dirname,'globe.jpg')).toString('base64'));
+
+/*
+ * The Christmas snow globe (festive theme): lib/letter.css with lib/globe.jpg inside it as a data:
+ * URL, so a screen shows it offline from its cached page. Read once. A missing or damaged file
+ * leaves the festive campaign in its own colours, never a broken widget.
+ */
+let LETTER = null;
+function letterStyle() {
+  if (LETTER !== null) return LETTER;
+  try {
+    const css = fs.readFileSync(path.join(__dirname, 'letter.css'), 'utf8');
+    const jpg = fs.readFileSync(path.join(__dirname, 'globe.jpg'));
+    if (jpg.length < 4 || jpg[0] !== 0xff || jpg[1] !== 0xd8 || jpg[2] !== 0xff) throw new Error('globe.jpg is not a JPEG');
+    if (css.indexOf('GLOBE') < 0) throw new Error('letter.css has no GLOBE placeholder');
+    LETTER = css.replace('GLOBE', jpg.toString('base64'));
+  } catch (e) {
+    console.warn('[timetinker] snow globe artwork unavailable, using the campaign colors:', e.message);
+    LETTER = '';
+  }
+  return LETTER;
+}
+
 const COMMON_FIELDS = [
-  { name:'globe', type:'checkbox', label:'Christmas snow globe (festive theme)', default:true },
   { name: 'display_code', type: 'text', label: 'Display code (TimeTinker > Campaign > Screens)', required: true, placeholder: 'ttd_...' },
+  { name: 'globe', type: 'checkbox', label: 'Christmas snow globe artwork (Christmas campaigns, festive theme)', default: true },
   { name: 'title', type: 'text', label: 'Headline (blank: the campaign name)' },
   { name: 'accent', type: 'color', label: 'Accent (blank: campaign colors)' },
   { name: 'background', type: 'color', label: 'Background (blank: campaign colors)' },
@@ -155,10 +175,11 @@ function renderWidget(type, config, ctx, svc, opts = {}) {
     text: pickColor(cfg.text_color, pickColor(b.text, '#f5f7ff')),
     font: THEME_FONT[b.theme] || THEME_FONT.classic,
   };
-  const globe = b.theme === 'festive' && cfg.globe !== false && cfg.globe !== 'false';
+  const globe = b.theme === 'festive' && cfg.globe !== false && cfg.globe !== 'false' && !!letterStyle();
   if (globe) {
-    colors.accent=pickColor(cfg.accent,'#ffd28b');
-    colors.text=pickColor(cfg.text_color,'#fff4de');
+    // Warm ivory and gold over the globe; a widget's own accent and text colors still win.
+    colors.accent = pickColor(cfg.accent, '#ffd28b');
+    colors.text = pickColor(cfg.text_color, '#fff4de');
   }
   const title = typeof cfg.title === 'string' && cfg.title.trim() ? cfg.title.trim().slice(0, 120) : c.name;
   const more = kind === 'memories' && typeof cfg.more_codes === 'string'
@@ -203,10 +224,12 @@ function renderWidget(type, config, ctx, svc, opts = {}) {
   } else {
     body = `<div id="tt" class="${esc(b.theme || 'classic')}">${head}<div class="main" id="main"></div><div class="foot" id="foot"></div></div>`;
   }
-  if (globe && !tcfg.still) {
-    body += Array.from({length:26},(_,i)=>'<i aria-hidden="true" class="dust" style="animation-delay:-'+(i*0.81).toFixed(2)+'s;animation-duration:'+(6+i%6)+'s;margin-top:'+((i*17)%11-5)+'vh"></i>').join('');
-  }
-  return page({ title, css: baseCss(colors)+(globe ? letterStyle+(tcfg.still?' .festive .card:not(.state){animation:none}':'') : ''), body, cfg: tcfg, esc });
+  if (globe && !tcfg.still) body += DUST;
+  const extra = globe ? letterStyle() + (tcfg.still ? ' .festive .card:not(.state){animation:none}' : '') : '';
+  return page({ title, css: baseCss(colors) + extra, body, cfg: tcfg, esc });
 }
+
+// Golden dust drifting past the globe: fixed, decorative, hidden from assistive technology.
+const DUST = Array.from({ length: 26 }, (_, i) => `<i aria-hidden="true" class="dust" style="animation-delay:-${(i * 0.81).toFixed(2)}s;animation-duration:${6 + (i % 6)}s;margin-top:${((i * 17) % 11) - 5}vh"></i>`).join('');
 
 module.exports = { WIDGETS, KINDS, renderWidget, scriptJson, CLIENT, STRINGS };

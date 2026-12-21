@@ -156,10 +156,31 @@ body {
     background: linear-gradient(90deg, #001315 5%, rgba(0, 19, 21, 0.84) 80%, transparent);
   }
 }
+/*
+ * Where the artwork does not cover the screen, its edge fades into the background instead of ending
+ * in a hard line: a fixed layer above the body's background and below everything else (so the image
+ * itself is not repeated in this file). The artwork is 1672x941: 48vh tall it is 85.3vh wide; full
+ * height it is 177.7vh wide.
+ */
+body:before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: -1;
+  pointer-events: none;
+}
 @media (max-aspect-ratio: 6/5) {
+  /* Anchored right, so the tree and holly at the artwork's right edge reach the screen's edge;
+     on squarer screens its left edge fades in. */
   body {
-    background-position: calc(50% - 20.5vh) top;
+    background-position: right top;
     background-size: auto 48vh;
+  }
+  body:before {
+    background: linear-gradient(90deg, #011618 calc(100vw - 85.3vh), rgba(1, 22, 24, 0) calc(100vw - 74vh));
   }
   #tt.festive {
     right: 0;
@@ -209,7 +230,7 @@ body {
     margin: 0.2vh;
   }
   .dust {
-    left: 50%;
+    left: calc(100% - 22.2vh);
     top: 18%;
   }
 }
@@ -217,6 +238,9 @@ body {
   body {
     background-size: auto 100%;
     background-position: right center;
+  }
+  body:before {
+    background: linear-gradient(90deg, #011618 calc(100vw - 177.7vh), rgba(1, 22, 24, 0) calc(100vw - 157vh));
   }
   .dust {
     display: none;

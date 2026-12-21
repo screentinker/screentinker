@@ -1168,5 +1168,5 @@ onFeed(function (f) {
   swap(desired());
   every(second, 1000);
   if (!CFG.preview) later(poll, 300);
-  W.__HT = { R: R, Q: Q, NET: NET, CUR: CUR, teardown: teardown, swap: function (s) { CFG.scene = s; second(); } };
+  W.__HT = { R: R, Q: Q, NET: NET, CUR: CUR, BG: BG, CABIN: CABIN, loopFps: loopFps, teardown: teardown, swap: function (s) { CFG.scene = s; second(); } };
 })();

@@ -1,4 +1,16 @@
-function cabin(canvas, bg, socks, make) {
+/*
+ * HolidayTinker screen engine: the Christmas cabin (fireplace and countdown backgrounds).
+ *
+ * Draws over two local illustrations (lib/cabin.jpg, lib/socks.jpg, embedded in the page so it
+ * works offline): fire inside the hearth, embers and sparks, candle flicker, twinkling tree lights,
+ * snow outside the window panes, and 0 to 16 stockings with embroidered names. ES5.
+ *
+ * `fs` scales the fire's noise buffer (1 = 314x194; Low power uses half). The engine draws into a
+ * fixed 1672x941 (or smaller, on Low power) surface that the frame loop scales to the screen.
+ */
+function cabin(canvas, bg, socks, make, fs) {
+  fs = fs || 1;
+  var FW = Math.round(314 * fs), FH = Math.round(194 * fs);
   var W = 1672,
     H = 941,
     tau = 2 * Math.PI,
@@ -11,9 +23,9 @@ function cabin(canvas, bg, socks, make) {
     ctx = canvas.getContext('2d'),
     layer = make(W, H),
     l = layer.getContext('2d'),
-    fire = make(314, 194),
+    fire = make(FW, FH),
     f = fire.getContext('2d'),
-    buf = f.createImageData(314, 194),
+    buf = f.createImageData(FW, FH),
     data = buf.data;
   var seed = 326;
   function r() {
@@ -94,6 +106,12 @@ function cabin(canvas, bg, socks, make) {
         if (style === 'initial' || (style === 'auto' && (s < 0.69 || l.measureText(name).width > 127)))
           name = first.toUpperCase();
         var size = min(42, (36 * 102) / max(1, l.measureText(name).width));
+        // A name that would shrink below a readable size is embroidered as its initial instead of
+        // vanishing (any style but blank).
+        if (size < 22 && name !== first.toUpperCase()) {
+          name = first.toUpperCase();
+          size = min(42, (36 * 102) / max(1, l.measureText(name).width));
+        }
         l.font = 'bold italic ' + size + 'px Georgia,serif';
         l.textBaseline = 'middle';
         l.textAlign = 'center';
@@ -137,25 +155,28 @@ function cabin(canvas, bg, socks, make) {
     ctx.globalAlpha = min(1, max(0, a));
     ctx.drawImage(gl, x - w, y - h, w * 2, h * 2);
   }
-  var heat = new Float32Array(314 * 194),
-    fade = new Float32Array(314 * 194);
-  for (var j = 0; j < 194; j++)
-    for (var i = 0; i < 314; i++) {
-      var x = i - 157,
+  var heat = new Float32Array(FW * FH),
+    fade = new Float32Array(FW * FH);
+  for (var pj = 0; pj < FH; pj++)
+    for (var pi = 0; pi < FW; pi++) {
+      var j = pj / fs, i = pi / fs,
+        x = i - 157,
         u = (194 - j) / 194;
-      var ix = j * 314 + i;
+      var ix = pj * FW + pi;
       heat[ix] = 1.14 - u * 1.03 - pow(x / (118 - 40 * u), 2) * 0.82;
       fade[ix] = min(1, (194 - j) / 9, j / 17);
     }
   function flames(t) {
     var aa = (t * 64) / tau;
-    for (var j = 0; j < 194; j++) {
-      var h = 194 - j,
+    for (var pj = 0; pj < FH; pj++) {
+      var j = pj / fs,
+        h = 194 - j,
         v = j * 0.024,
         ry = aa + v,
         drift = sin(h * 0.03 + t * 12) * h * 0.029 + sin(t * 7 - h * 0.046) * h * 0.027;
-      for (var i = 0; i < 314; i++) {
-        var k = j * 314 + i,
+      for (var pi = 0; pi < FW; pi++) {
+        var i = pi / fs,
+          k = pj * FW + pi,
           ix = k * 4;
         if (heat[k] < -0.72) {
           data[ix + 3] = 0;
@@ -217,7 +238,7 @@ function cabin(canvas, bg, socks, make) {
     c.closePath();
     c.clip();
     c.fillStyle = '#ecf8ff';
-    for (var zc = 0; zc < snow.length; zc++) {
+    for (var zc = 0, zn = Q.name === 'low' ? 300 : snow.length; zc < zn; zc++) {
       var x = snow[zc][0],
         y = snow[zc][1],
         p = snow[zc][2],
@@ -295,62 +316,107 @@ function cabin(canvas, bg, socks, make) {
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
   }
-  return { render: render, stockings: stockings };
+  // layer: the artwork with its stockings, before any light or motion (read by the tests).
+  return { render: render, stockings: stockings, layer: layer };
 }
-// Share the scene clock and lifecycle. The fallback runs while local plates decode.
+/*
+ * The cabin as a background (core.js lifecycle: init, still, draw, stop, maxFps). The procedural
+ * background runs until the artwork has decoded, and for good if it cannot (no canvas, no Image,
+ * a decode or canvas error, artwork missing from the page).
+ *
+ * The decoded artwork and the engine are kept for the life of the page and shared by every scene
+ * that uses the cabin (fireplace, countdown, the demo), so changing scene does not decode two
+ * images and allocate three 1672x941 canvases again. Teardown (pagehide) releases them.
+ */
+var CABIN = { room: null, wool: null, state: 0, engine: null, surface: null, tier: '', names: null, users: [] };
+function cabinTier() { return Q.name === 'low' ? 'low' : 'full'; }
+function cabinLoad(done) {
+  var C = CABIN, art = W.HT_ART;
+  if (C.state === 2) return done(true);
+  if (C.state === 3) return done(false);
+  C.users.push(done);
+  if (C.state === 1) return;
+  C.state = 1;
+  var left = 2;
+  function fin(ok) {
+    if (C.state !== 1) return;
+    if (!ok) { C.state = 3; C.room = C.wool = null; } else if (--left > 0) return; else C.state = 2;
+    var u = C.users; C.users = [];
+    for (var i = 0; i < u.length; i++) u[i](C.state === 2);
+  }
+  try {
+    C.room = new W.Image(); C.wool = new W.Image();
+    C.room.onload = C.wool.onload = function () { fin(true); };
+    C.room.onerror = C.wool.onerror = function () { fin(false); };
+    // security-ok(url-sink): HT_ART holds two data:image/jpeg URLs built on the server from this plugin's own files (lib/render.js)
+    C.room.src = art[0]; C.wool.src = art[1];
+  } catch (e) { fin(false); }
+}
+function cabinEngine() {
+  var C = CABIN, tier = cabinTier();
+  if (C.engine && C.tier === tier) return C.engine;
+  C.engine = C.surface = null; C.names = null;
+  var low = tier === 'low';
+  var w = low ? 1004 : 1672, h = low ? 565 : 941;
+  function make(cw, ch) { var x = D.createElement('canvas'); x.width = cw; x.height = ch; return x; }
+  C.surface = make(w, h);
+  C.engine = cabin(C.surface, C.room, C.wool, make, low ? 0.5 : 1);
+  C.tier = tier;
+  return C.engine;
+}
+function cabinRelease() {
+  var C = CABIN;
+  C.engine = C.surface = null; C.names = null; C.users = [];
+  if (C.room) C.room.onload = C.room.onerror = null;
+  if (C.wool) C.wool.onload = C.wool.onerror = null;
+  C.room = C.wool = null; C.state = 0;
+}
+// Stockings to draw: 0 when they are off; the configured count; or one per name (3 plain ones when
+// there are no names).
+function cabinSocks(names) {
+  var o = CFG.opts;
+  if (o.stockings === false) return 0;
+  return o.count < 0 ? (names.length || 3) : o.count;
+}
 function cabinScene(clock, fallback) {
   var opts = CFG.opts;
-  if (!opts.room || !W.Image || !CX) return fallback();
-  var original = fallback(),
-    loaded = 0,
-    engine,
-    surface,
-    dead = false,
-    last = '',
-    active = false,
-    stamp = -1;
-  function make(w, h) {
-    var x = D.createElement('canvas');
-    x.width = w;
-    x.height = h;
-    return x;
-  }
-  var room = new W.Image(),
-    wool = new W.Image();
-  function refresh() {
-    if (!engine) return;
-    var names = exp().names || [],
-      key = JSON.stringify(names);
-    if (last === key) return;
-    engine.stockings(!opts.stockings ? 0 : opts.count < 0 ? names.length || 3 : opts.count, names, opts.stitch);
-    last = key;
-    stamp = -1;
-    requestFrame();
-  }
-  function ready() {
-    if (dead || ++loaded !== 2) return;
-    try {
-      surface = make(1672, 941);
-      engine = cabin(surface, room, wool, make);
-      refresh();
-      paintStill();
-      requestFrame();
-    } catch (err) {
-      engine = null;
-      surface = null;
-    }
-  }
+  if (!opts.room || !W.HT_ART || !W.Image || !CX) return fallback();
+  var original = fallback(), engine = null, dead = false, active = false, stamp = -1, last = '';
   function mode(next) {
     if (next === active) return;
     active = next;
-    D.body.className = D.body.className.replace(/\bhearth\b/g, '') + (next ? ' hearth' : '');
+    D.body.className = D.body.className.replace(/(^|\s)hearth(?=\s|$)/g, ' ') + (next ? ' hearth' : '');
+  }
+  function refresh() {
+    if (!engine) return;
+    var names = exp().names || [], n = cabinSocks(names);
+    var key = n + '|' + opts.stitch + '|' + JSON.stringify(names);
+    if (key === last && CABIN.names === key) return;
+    engine.stockings(n, names, opts.stitch);
+    CABIN.names = last = key;
+    stamp = -1;
+    requestFrame();
+  }
+  function attach() {
+    if (dead) return;
+    try { engine = cabinEngine(); last = ''; refresh(); }
+    catch (err) { engine = null; CABIN.engine = CABIN.surface = null; if (W.console) console.warn('[holidaytinker] cabin unavailable: ' + err.message); }
+    paintStill();
+    requestFrame();
   }
   return {
+    // Frame rate the cabin needs: the core loop runs no faster than this while it shows. 30 matches
+    // the supplied renderer's own 25-per-second fire on a 60 Hz screen (any cap from 20 to 29 lands
+    // on 20 there); Low power draws 10 a second.
+    maxFps: function () { return engine ? (Q.name === 'low' ? 10 : 30) : 0; },
     init: function (w, h) {
       if (original.init) original.init(w, h);
-      room.onload = wool.onload = ready;
-      room.src = opts.room[0];
-      wool.src = opts.room[1];
+      cabinLoad(function (ok) { if (ok) attach(); });
+    },
+    resize: function (w, h) {
+      if (original.resize) original.resize(w, h);
+      // Automatic quality may have stepped down to Low: rebuild at the smaller size.
+      if (engine && CABIN.tier !== cabinTier()) attach();
     },
     refreshNames: refresh,
     still: function (c, w, h) {
@@ -358,24 +424,19 @@ function cabinScene(clock, fallback) {
       if (!engine && original.still) original.still(c, w, h);
     },
     draw: function (c, w, h, t, dt) {
-      if (!engine) {
-        original.draw(c, w, h, t, dt);
-        return;
-      }
-      if (stamp < 0 || (!Q.still && t - stamp >= (Q.name === 'low' ? 0.12 : 0.039))) {
-        engine.render((t * Math.PI) / 8);
-        stamp = t;
-      }
-      var k = Math.max(w / 1672, h / 941),
-        side = clock ? 0.5 : 0.973;
-      c.drawImage(surface, (w - 1672 * k) * side, (h - 941 * k) * 0.54, 1672 * k, 941 * k);
+      if (!engine) { original.draw(c, w, h, t, dt); return; }
+      // The fire, glow and snow advance at the supplied renderer's own rate (every 39 ms, about 25
+      // a second; Low power every 100 ms); frames between them reuse the last picture.
+      if (stamp < 0 || (!Q.still && (t - stamp >= (Q.name === 'low' ? 0.099 : 0.039) || t < stamp))) { engine.render((t * Math.PI) / 8); stamp = t; }
+      var sw = CABIN.surface.width, sh = CABIN.surface.height;
+      var k = Math.max(w / sw, h / sh), side = clock ? 0.5 : 0.973;
+      c.drawImage(CABIN.surface, (w - sw * k) * side, (h - sh * k) * 0.54, sw * k, sh * k);
     },
     stop: function () {
       dead = true;
-      room.onload = wool.onload = null;
+      engine = null;
       mode(false);
       if (original.stop) original.stop();
-      surface = engine = null;
     }
   };
 }

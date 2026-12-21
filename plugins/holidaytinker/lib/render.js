@@ -38,16 +38,42 @@ const QUALITY_FIELD = { name: 'quality', type: 'select', label: 'Visual quality'
   { value: 'inherit', label: 'The experience\'s setting' }, { value: 'auto', label: 'Automatic' }, { value: 'high', label: 'High' },
   { value: 'standard', label: 'Standard' }, { value: 'low', label: 'Low power' }, { value: 'static', label: 'Static (no animation)' }] };
 const CABIN = [
-  { name:'cabin', type:'checkbox', label:'Christmas cabin artwork (fireplace and countdown)', default:true },
-  { name:'sock_count', type:'number', label:'Cabin stockings (0–16, blank follows names)' },
-  { name:'stitch', type:'select', label:'Stocking embroidery', default:'auto', options:['auto','name','initial','blank'].map(value=>({value,label:value[0].toUpperCase()+value.slice(1)})) }
+  { name: 'cabin', type: 'checkbox', label: 'Christmas cabin artwork (fireplace and countdown)', default: true },
+  { name: 'sock_count', type: 'number', label: 'Cabin stockings (0 to 16; blank: one per first name)' },
+  { name: 'stitch', type: 'select', label: 'Stocking embroidery', default: 'auto', options: [
+    { value: 'auto', label: 'Automatic (names, or initials when space is short)' }, { value: 'name', label: 'Names' },
+    { value: 'initial', label: 'Initials' }, { value: 'blank', label: 'Blank' }] },
 ];
 const MUSIC = [
   { name: 'audio_content_id', type: 'text', label: 'Music or crackle audio: a content library item id (optional; silent if blank)' },
   { name: 'volume', type: 'number', label: 'Volume (0 to 100; 0 is silent)', default: 40 },
   { name: 'mute', type: 'checkbox', label: 'Mute (keep the audio item and volume)', default: false },
 ];
-const cabinAssets = ['cabin.jpg','socks.jpg'].map(file=>'data:image/jpeg;base64,'+fs.readFileSync(path.join(__dirname,file)).toString('base64'));
+
+/*
+ * The cabin artwork (lib/cabin.jpg, lib/socks.jpg) travels inside the page as data: URLs so a screen
+ * shows it offline from its cached copy, with no extra request. Built once: a separate script, so
+ * the per-render JSON stays small. A missing or damaged file leaves the cabin off (the procedural
+ * fireplace and backgrounds draw instead), never a broken plugin.
+ */
+const ART_FILES = ['cabin.jpg', 'socks.jpg'];
+let ART = null;
+function artScript() {
+  if (ART !== null) return ART;
+  try {
+    const urls = ART_FILES.map((file) => {
+      const b = fs.readFileSync(path.join(__dirname, file));
+      if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) throw new Error(`${file} is not a JPEG`);
+      return 'data:image/jpeg;base64,' + b.toString('base64');
+    });
+    // security-ok(server-html-interp): base64 of this plugin's own JPEG files, escaped by scriptJson
+    ART = `<script>var HT_ART=${scriptJson(urls)};</script>`;
+  } catch (e) {
+    console.warn('[holidaytinker] cabin artwork unavailable, using the drawn fireplace:', e.message);
+    ART = '';
+  }
+  return ART;
+}
 const COMMON = [
   { name: 'display_code', type: 'text', label: 'Display code (Plugins > HolidayTinker > Screens)', required: true, placeholder: 'htd_...' },
   THEME_FIELD, QUALITY_FIELD,
@@ -318,6 +344,8 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
   }
   const familyText = typeof cfg.family_text === 'string' ? ctx.interpolate(cfg.family_text).slice(0, 200) : '';
 
+  // The cabin draws behind the fireplace and the countdown (also inside the schedule and the demo).
+  const cabin = ['auto', 'demo', 'fireplace', 'countdown'].includes(scene) && cfg.cabin !== false && cfg.cabin !== 'false' && !!artScript();
   const demoTrivia = pack.demo.trivia.map((id) => pack.trivia.find((q) => q.id === id)).filter(Boolean);
   const hasQr = !!(exp && exp.guests.enabled && exp.base_url);
   const htCfg = {
@@ -341,9 +369,9 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
     months: MONTHS,
     days: DAYS,
     opts: {
-      room: ['auto','demo','fireplace','countdown'].includes(scene) && cfg.cabin !== false && cfg.cabin !== 'false' ? cabinAssets : null,
-      count: cfg.sock_count == null || cfg.sock_count === '' ? -1 : clampInt(cfg.sock_count,0,16,-1),
-      stitch: ['initial','name','blank'].includes(cfg.stitch) ? cfg.stitch : 'auto',
+      room: cabin,
+      count: cfg.sock_count == null || cfg.sock_count === '' ? -1 : clampInt(cfg.sock_count, 0, 16, -1),
+      stitch: ['initial', 'name', 'blank'].includes(cfg.stitch) ? cfg.stitch : 'auto',
       show_seconds: cfg.show_seconds !== false && cfg.show_seconds !== 'false',
       sections,
       interval: clampInt(cfg.interval, 4, 120, 0) || undefined,
@@ -379,7 +407,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
 </style></head>`
     + `<body class="f-${esc(theme.font)} r-${esc(theme.renderer)}"><canvas id="bgs"></canvas><canvas id="bg"></canvas><div id="vig"></div><div id="stage"></div>`
     // security-ok(server-html-interp): scriptJson escapes < > & and line separators; timeline and engine are this plugin's own source files
-    + `<script>var HT_CFG=${scriptJson(htCfg)};</script><script>${timeline}</script><script>${engine}</script></body></html>`;
+    + `<script>var HT_CFG=${scriptJson(htCfg)};</script>${cabin ? artScript() : ''}<script>${timeline}</script><script>${engine}</script></body></html>`;
 }
 
 module.exports = { WIDGETS, renderPage, scriptJson, engineSource, css };
