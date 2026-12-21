@@ -1778,7 +1778,10 @@ function editorPlaylistPayload(playlist) {
         // (lib/campaign.js singleLayoutStep), unless the screen has a layout of its own.
         || (oneLayout && !d.layout_id && caps.supports(d, 'playback.zones'))) }));
   }
-  return { ...playlist, ...(campaignScreens ? { campaign_screens: campaignScreens } : {}), items: decorateEditorItems(items), item_count: items.length, display_count: displayCount, paused_count: pausedCount, layout, smart, ...(corporateSlot ? { corporate_slot: corporateSlot } : {}) };
+  // Only a deck that owns this playlist can rebuild it. Other playlists can reuse its slides.
+  const deck = db.prepare('SELECT id FROM slide_decks WHERE workspace_id = ? AND playlist_id = ? LIMIT 1')
+    .get(playlist.workspace_id, playlistId);
+  return { ...playlist, ...(deck ? { source_deck_id: deck.id } : {}), ...(campaignScreens ? { campaign_screens: campaignScreens } : {}), items: decorateEditorItems(items), item_count: items.length, display_count: displayCount, paused_count: pausedCount, layout, smart, ...(corporateSlot ? { corporate_slot: corporateSlot } : {}) };
 }
 
 // Get single playlist with items

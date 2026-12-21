@@ -80,6 +80,19 @@ beforeEach(() => {
 
 after(() => new Promise((r) => server.close(r)));
 
+test('focus_id locates the right page within the sorted folder and workspace', async () => {
+  const extra = { folder_id: 'f-lib' };
+  for (const name of ['a', 'b', 'c']) mk(name, { extra });
+  const target = mk('d', { extra });
+  mk('a2');
+  const foreign = mk('z', { extra: { workspace_id: 'ws-lib-other' } });
+  const url = '/content?envelope=1&folder_id=f-lib&sort=name&limit=2&focus_id=';
+  const page = (await get(url + target)).json;
+  assert.equal(page.offset, 2);
+  assert.deepEqual(page.items.map((item) => item.filename), ['c', 'd']);
+  assert.deepEqual((await get(url + foreign)).json, (await get(url + UUID())).json);
+});
+
 test('without envelope the list is still a bare array (the picker and getAllContent read it)', async () => {
   mk('a.png');
   const r = await get('/content');

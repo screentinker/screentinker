@@ -15,6 +15,7 @@ import { confirmAccessibility } from '../components/accessibility.js';
 import { layoutPickerHtml, mountLayoutPicker, zoneSelectHtml, bindZoneSelects } from '../components/playlist-layout.js';
 import { layoutThumbHtml, layoutItemSummary, campaignZoneOptions, campaignZoneSelectHtml, campaignBannerHtml, openLayoutItemDialog } from '../components/campaign-editor.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
+import { isPageHiddenNow, widgetTypeHiddenNow } from '../lib/hidden-pages.js';
 import { isHeic } from '../components/library/content-meta.js';
 
 // #769: the per-item fit badge reuses the bulk Fit menu's labels.
@@ -395,6 +396,7 @@ async function renderDetail(container, playlistId) {
     const playlist = await api.getPlaylist(playlistId);
     renderDetailContent(container, playlist);
   } catch (err) {
+    if (playlistId !== currentPlaylistId) return;
     container.innerHTML = `
       <div style="padding:40px;text-align:center;color:var(--text-muted)">
         <p>${t('playlist.load_failed', { error: esc(err.message) })}</p>
@@ -581,6 +583,8 @@ function layoutMockup(playlist) {
 }
 
 function renderDetailContent(container, playlist) {
+  // Following a nested playlist link can leave a request for the previous playlist in flight.
+  if (playlist.id !== currentPlaylistId) return;
   const isDraft = playlist.status === 'draft';
   const hasPublished = !!playlist.published_snapshot;
   currentPlaybackOrder = playlist.playback_order || 'sequential';
@@ -612,12 +616,16 @@ function renderDetailContent(container, playlist) {
     </div>
     ` : ''}
 
-    <div class="page-header">
-      <div style="display:flex;align-items:center;gap:12px">
+    <div class="page-header${playlist.source_deck_id ? ' playlist-deck-header' : ''}">
+      <div class="playlist-heading">
         <a href="#/playlists" style="color:var(--text-muted);text-decoration:none;font-size:20px" title="${t('playlist.back')}">&larr;</a>
         <div>
           <h1 id="playlistTitle" style="cursor:pointer" title="${t('playlist.click_to_rename')}">${esc(playlist.name)}</h1>
           <div class="subtitle" id="playlistDesc" style="cursor:pointer" title="${t('playlist.click_to_edit_desc')}">${playlist.description ? esc(playlist.description) : `<span style="opacity:0.5">${t('playlist.add_desc_placeholder')}</span>`}</div>
+          ${playlist.source_deck_id ? `<aside class="tpl-callout tpl-toolbar playlist-source-notice">
+            <span class="playlist-source-description">${esc(t('playlist.generated_from_slides'))}</span>
+            ${isPageHiddenNow('slides') ? '' : `<a class="btn btn-secondary btn-sm" href="#/slides?deck=${esc(encodeURIComponent(playlist.source_deck_id))}">${esc(t('playlist.go_to_slides'))}</a>`}
+          </aside>` : ''}
           ${playlist.display_count ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px">${tn('playlist.assigned_to', playlist.display_count)}</div>` : ''}
         </div>
       </div>
@@ -1554,7 +1562,22 @@ function prerotatedToggle(item) {
     <input type="checkbox" class="item-prerotated" data-content-id="${esc(item.content_id)}" ${item.video_prerotated ? 'checked' : ''}>${esc(t('content.tvsafe.prerotated_short'))}</label>`;
 }
 
+function itemSourceLink(item, widgetsVisible, contentVisible) {
+  if (item.child_playlist_id) {
+    return `<a class="playlist-source-link" href="#/playlists/${esc(encodeURIComponent(item.child_playlist_id))}">${esc(t('playlist.go_to_playlist'))}</a>`;
+  }
+  if (item.widget_id && widgetsVisible && item.widget_type !== 'slide' && !widgetTypeHiddenNow(item.widget_type)) {
+    return `<a class="playlist-source-link" href="#/widgets?edit=${esc(encodeURIComponent(item.widget_id))}">${esc(t('playlist.go_to_widget'))}</a>`;
+  }
+  if (contentVisible && item.content_id && !item.layout_ref_id && /^image\//.test(item.mime_type)) {
+    return `<a class="playlist-source-link" href="#/content?open=${esc(encodeURIComponent(item.content_id))}">${esc(t('playlist.go_to_image'))}</a>`;
+  }
+  return '';
+}
+
 function renderItems(items) {
+  const contentVisible = !isPageHiddenNow('content');
+  const widgetsVisible = !isPageHiddenNow('widgets');
   const itemsEl = document.getElementById('playlistItems');
   if (!itemsEl) return;
   currentPlaylistItems = items || [];
@@ -1597,6 +1620,7 @@ function renderItems(items) {
         <div style="font-size:14px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(item.child_playlist_name || item.filename || item.widget_name || '')}">${item.layout_ref_id ? esc(t('campaign.item_name', { name: item.filename || '' })) : esc(item.child_playlist_name || item.filename || item.widget_name || t('common.unknown'))}</div>
         <div style="font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:8px;min-width:0">
           <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.layout_ref_id ? esc(layoutItemSummary(item)) : item.child_playlist_id ? t('playlist.item_nested') : item.widget_id ? t('playlist.item_widget') : esc(item.mime_type || t('playlist.unknown_type'))}</span>
+          ${itemSourceLink(item, widgetsVisible, contentVisible)}
           ${/* In a slot a video counts at its full length (it always plays to the end), so say so. */ ''}
           ${fillMode && item.content_duration && /^(video|audio)\//.test(item.mime_type || '') ? `<span style="font-size:11px;white-space:nowrap;color:var(--warning)">${esc(t('corp.slot.video_len', { len: cui.formatSec(item.content_duration) }))}</span>` : ''}
           ${item.experiment_id ? `<a href="#/experiments" style="font-size:11px;padding:1px 6px;border-radius:4px;background:#3b2a0c;color:#fcd34d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1;text-decoration:none" title="${esc(t('exp.row_badge_tip'))}" aria-label="${esc(t('exp.row_badge'))}">⚗</a>` : ''}

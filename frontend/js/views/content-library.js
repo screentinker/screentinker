@@ -248,14 +248,25 @@ export function render(container) {
   });
   document.getElementById('libAddBtn').addEventListener('click', () => openAdd());
 
-  // #/content?open=<id> opens that item in the inspector (the Freshness page's "Replace" lands here).
+  // Playlists and Freshness link to the item wherever it is filed now.
   const openParam = new URLSearchParams(window.location.hash.split('?')[1] || '').get('open');
-  if (openParam && /^[\w-]{1,64}$/.test(openParam)) state.openId = openParam;
+  const focusId = openParam && /^[\w-]{1,64}$/.test(openParam) ? openParam : null;
+  if (focusId) {
+    state.openId = focusId;
+    state.location = { kind: 'all', folderId: null };
+    state.offset = 0;
+    state.items = [];
+    state.selected.clear();
+    state.lastClickedId = null;
+    state.q = '';
+    document.getElementById('contentSearch').value = '';
+    state.type = state.status = state.usage = 'all';
+  }
 
   renderNav();
   renderChrome();
-  loadContent();
-  loadNav();
+  loadContent(focusId);
+  if (!focusId) loadNav();
 }
 
 function selectHtml(id, labelKey, options, value) {
@@ -289,7 +300,7 @@ async function loadNav() {
  * One page of results for the current scope. Newer requests win: an older answer that arrives late
  * (a slow search overtaken by the next keystroke) is aborted, and ignored if it lands anyway.
  */
-async function loadContent() {
+async function loadContent(focusId = null) {
   const grid = document.getElementById('contentGrid');
   if (!grid) return;
   const my = ++reqSeq;
@@ -299,8 +310,20 @@ async function loadContent() {
   state.error = null;
   grid.setAttribute('aria-busy', 'true');
   if (!state.items.length) renderResults();
+  if (focusId) {
+    // The inspector builds its folder picker when it opens, so the tree must be ready too.
+    const [item] = await Promise.all([api.getContentItem(focusId).catch(() => null), loadNav()]);
+    if (my !== reqSeq || !grid.isConnected) return;
+    if (item) {
+      if (item.folder_id) state.location = { kind: 'folder', folderId: item.folder_id };
+      if (statusOf(item).key === 'expired') state.status = 'expired';
+      expandFolderPath();
+      renderNav();
+    }
+  }
   const l = state.location;
   const query = {
+    focusId,
     q: state.q,
     folderId: l.kind === 'folder' ? l.folderId : undefined,
     scope: l.kind === 'recent' || l.kind === 'unused' ? l.kind : undefined,
@@ -312,6 +335,7 @@ async function loadContent() {
     if (my !== reqSeq) return;
     if (Array.isArray(page)) { state.items = page; state.total = page.length; state.legacy = true; }
     else { state.items = page.items || []; state.total = page.total || 0; state.legacy = false; }
+    if (focusId && Number.isInteger(page.offset)) state.offset = page.offset;
     state.canvaLinks = links;
     // Asked past the end (the last item on the last page was deleted): go back a page.
     if (!state.items.length && state.offset > 0 && state.total > 0) {
@@ -334,7 +358,8 @@ async function loadContent() {
   if (inspector && state.openId) {
     const open = state.items.find((c) => c.id === state.openId);
     if (inspector.openId === state.openId) inspector.refresh(open);
-    else reopenInspector(open);
+    else await reopenInspector(open);
+    if (focusId && my === reqSeq) grid.querySelector('.is-open')?.scrollIntoView({ block: 'nearest' });
   }
 
   // #313/checklist: adding content ticks a step, and this is the one path every add
@@ -376,13 +401,18 @@ function scopeChanged() {
   loadContent();
 }
 
-async function goLocation(loc) {
-  state.location = loc;
+function expandFolderPath() {
+  const loc = state.location;
   if (loc.kind === 'folder') {
     // Open the path to it in the tree.
     const byId = folderById();
     for (let f = byId.get(loc.folderId); f && f.parent_id; f = byId.get(f.parent_id)) state.expanded.add(f.parent_id);
   }
+}
+
+async function goLocation(loc) {
+  state.location = loc;
+  expandFolderPath();
   scopeChanged();
 }
 
