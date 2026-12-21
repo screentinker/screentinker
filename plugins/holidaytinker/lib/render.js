@@ -358,7 +358,9 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
     rot_ms: opts.rotMs ? clampInt(opts.rotMs, 50, 600000, 0) : 0,   // tests only (never from widget config)
     quality: ['auto', 'high', 'standard', 'low', 'static'].includes(cfg.quality) ? cfg.quality : 'inherit',
     reduced_motion: cfg.reduced_motion === true || cfg.reduced_motion === 'true',
-    theme: themeId,
+    // Only the widget's own theme choice; 'inherit' follows the experience's theme as the feed
+    // reports it, so a theme chosen in the dashboard reaches screens that already have this page.
+    theme: cfg.theme && cfg.theme !== 'inherit' && pack.themes.some((t) => t.id === cfg.theme) ? cfg.theme : 'inherit',
     palette: theme.palette,
     themes: pack.themes,
     preview: !!opts.snapshot,

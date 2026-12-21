@@ -277,6 +277,21 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
     assert.notEqual(asName, await hashOf([long], 'blank'), 'not blank');
   });
 
+  test('a theme chosen in the dashboard reaches a fireplace already on screen, and the cabin keeps drawing', async () => {
+    world(['Holly']);
+    const page = await open('holidaytinker-fireplace', { quality: 'static' });
+    assert.ok(await cabinReady(page));
+    assert.match(await page.evaluate(() => document.body.className), /\br-classic\b/);
+    svc.updateExperience(WS, expId, { theme: 'winter' });
+    await store.flush();
+    let cls = '';
+    for (let i = 0; i < 60 && !/\br-winter\b/.test(cls); i++) { await sleep(50); cls = await page.evaluate(() => document.body.className); }
+    assert.match(cls, /\br-winter\b/, 'the new theme is applied without a reload');
+    assert.ok(await cabinReady(page), 'the cabin is still showing');
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
   test('a name change in the dashboard reaches the stockings at the next poll', async () => {
     world(['Holly']);
     const page = await open('holidaytinker-fireplace', { quality: 'static', caption: false });

@@ -277,7 +277,7 @@ function paintStill() {
   CXS.clearRect(0, 0, VW, VH);
   if (BG.current && BG.current.still && !BG.failed) {
     try { BG.current.still(CXS, VW, VH); }
-    catch (e) { BG.failed = true; if (W.console) console.warn('[holidaytinker] background stopped: ' + e.message); D.body.className += ' nocanvas'; }
+    catch (e) { BG.failed = true; if (W.console) console.error('[holidaytinker] background stopped: ' + e.message); D.body.className += ' nocanvas'; }
   }
 }
 
@@ -301,7 +301,7 @@ function frame(ts) {
   if (CX && BG.current && !BG.failed) {
     CX.clearRect(0, 0, VW, VH);
     try { BG.current.draw(CX, VW, VH, (t - LOOP.t0) / 1000, dt / 1000); }
-    catch (e) { BG.failed = true; if (W.console) console.warn('[holidaytinker] background stopped: ' + e.message); D.body.className += ' nocanvas'; }
+    catch (e) { BG.failed = true; if (W.console) console.error('[holidaytinker] background stopped: ' + e.message); D.body.className += ' nocanvas'; }
   }
   for (var i = 0; i < TICKERS.length; i++) safe(function () { TICKERS[i]((t - LOOP.t0) / 1000, dt / 1000); }, 'tick');
   if (interval < 1000) measureFrame(interval);   // a long gap is a hidden tab or a stall, not slowness

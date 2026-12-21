@@ -400,7 +400,7 @@ function cabinScene(clock, fallback) {
   function attach() {
     if (dead) return;
     try { engine = cabinEngine(); last = ''; refresh(); }
-    catch (err) { engine = null; CABIN.engine = CABIN.surface = null; if (W.console) console.warn('[holidaytinker] cabin unavailable: ' + err.message); }
+    catch (err) { engine = null; CABIN.engine = CABIN.surface = null; if (W.console) console.error('[holidaytinker] cabin unavailable: ' + err.message); }
     paintStill();
     requestFrame();
   }

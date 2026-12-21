@@ -50,6 +50,7 @@ function applyTheme() {
     b.setProperty('--text', p.text), b.setProperty('--muted', p.muted), b.setProperty('--light', p.light)) : null;
   b.color = p.text; b.backgroundColor = p.bg;
   D.body.className = D.body.className.replace(/\b(r|f)-\S+/g, '') + ' r-' + (th.renderer || 'classic') + ' f-' + (th.font || 'serif');
+  CUR.appliedTheme = th.id;
   return th;
 }
 
@@ -1155,7 +1156,10 @@ onFeed(function (f) {
   if (f && f.exp && (f.exp.quality !== CFG._q || f.exp.reduced_motion !== CFG._rm)) { CFG._q = f.exp.quality; CFG._rm = f.exp.reduced_motion; chooseQuality(f.exp.quality); resize(); }
   var d = desired();
   if (d.key !== CUR.key) swap(d);
-  else if (CUR.scene) { if(BG.current && BG.current.refreshNames) BG.current.refreshNames(); CUR.scene.update(f); }
+  // A theme chosen in the dashboard reaches a screen showing the same scene too (a fireplace or
+  // countdown widget never changes scene): rebuild it in the new theme.
+  else if (CUR.scene && themeRenderer().id !== CUR.appliedTheme) swap(d);
+  else if (CUR.scene) { if (BG.current && BG.current.refreshNames) BG.current.refreshNames(); CUR.scene.update(f); }
 });
 
 /* ---------------------------------------------------------------- start */

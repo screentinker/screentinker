@@ -147,7 +147,7 @@ const STRINGS = Object.freeze({
   then: 'Then', now: 'Now', verdict: 'Verdict',
   v_correct: 'Correct', v_incorrect: 'Incorrect', v_partial: 'Partially correct', v_technically: 'Technically correct', v_too_early: 'Too early to tell',
   correct: 'say correct', showOfHands: 'Audience votes, a show of hands: not a verified count.',
-  taken: 'messages sealed so far', closed: 'Submissions are closed', scan: 'Scan to send a message to the future',
+  taken: 'messages sealed so far', taken1: 'message sealed so far', closed: 'Submissions are closed', scan: 'Scan to send a message to the future',
   offline: 'Offline: showing the last update', noServer: '', demo: 'Demo', notConfigured: 'TimeTinker: paste a display code from TimeTinker into this widget.',
   unavailable: 'This display is not available right now.', noMemories: 'Memories will appear here', noEntriesHelp: 'Nothing was shared publicly in this capsule.',
   noVotes: 'No votes yet', loading: 'Loading...', notOpen: 'Opens soon', offlineEmpty: 'Waiting for the server...',

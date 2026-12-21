@@ -245,6 +245,24 @@ describe('snow globe in a browser', { skip: SKIP }, () => {
     }
   });
 
+  test('scan to take part counts "1 message", "2 messages"', async () => {
+    world();
+    const c = campaign('christmas');
+    const q = svc.listQuestions(WS, c.id)[0];
+    const add = () => svc.submit(svc.campaignById(c.id), crypto.randomBytes(24).toString('base64url'), { question_id: q.id, text: 'counted', visibility: 'private' });
+    const count = async () => {
+      const page = await open('timetinker-participate', { display_code: c.code }, 1280, 720);
+      let t = '';
+      for (let i = 0; i < 60 && !/sealed so far/.test(t); i++) { await sleep(50); t = await page.evaluate(() => document.getElementById('tt').innerText); }
+      await page.close();
+      return (/(\d+ messages? sealed so far)/.exec(t) || [])[1];
+    };
+    add();
+    assert.equal(await count(), '1 message sealed so far');
+    add();
+    assert.equal(await count(), '2 messages sealed so far');
+  });
+
   test('scan to take part: the QR code decodes from a screenshot at every size', { skip: !zbar && 'zbarimg is not installed' }, async () => {
     world();
     const c = campaign('christmas');
