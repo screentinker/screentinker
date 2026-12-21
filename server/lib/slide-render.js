@@ -28,11 +28,19 @@
  * not a security model, and a 40,000-character headline is a layout attack whoever typed it.
  */
 
-const MAX_ELEMENTS = 40;
+/*
+ * #1277: the element and text field bounds come from lib/slide-limits.js, with the media bound
+ * (lib/slide-media.js), so the three move together. These are the CEILING (the largest preset),
+ * not the instance's SLIDE_MAX_ELEMENTS: the instance limit is enforced when a slide is written,
+ * and normalizing to the ceiling means lowering it never cuts a slide that is already saved or
+ * published.
+ */
+const SLIDE_LIMITS = require('./slide-limits');
+const MAX_ELEMENTS = SLIDE_LIMITS.CEILING.elements;
 // Video decoders a slide may ask for, the background video included (see the 'video' render branch).
 const MAX_SLIDE_VIDEOS = 2;
 const MAX_FIELD_CHARS = 2000;
-const MAX_FIELDS = 60;
+const MAX_FIELDS = SLIDE_LIMITS.CEILING.fields;
 // A value a visibility condition reads is compared, never shown: a date, a number, a status word.
 const MAX_VIS_VALUE = 500;
 

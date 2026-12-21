@@ -4551,6 +4551,14 @@ server.listen(listenPort, '0.0.0.0', () => {
   try { require('./lib/setup-code').warnModeFlags(); } catch (e) { console.error('[setup] could not check SELF_HOSTED:', e && e.message); }
   try { require('./lib/setup-code').prepare(); } catch (e) { console.error('[setup] could not prepare the setup code:', e && e.message); }
 
+  // #1277: SLIDE_MAX_ELEMENTS. A value that is not a preset falls back to 40 and says so; a raised
+  // limit is said once, so an operator can see what is in effect (lib/slide-limits.js).
+  try {
+    const sl = require('./lib/slide-limits').bootMessages();
+    for (const m of sl.warn) console.warn(m);
+    for (const m of sl.info) console.log(m);
+  } catch (e) { console.error('[slides] could not read SLIDE_MAX_ELEMENTS:', e && e.message); }
+
   // Build the BrightSign package now rather than on the first player that asks. It is cached
   // per stamped server URL, so this was never per-request work — but the FIRST request otherwise
   // pays for a zip build, and that request is a player mid-boot deciding whether to update.

@@ -266,6 +266,14 @@ came back with its headline, photo and a 24 MB background clip playing and loopi
 panel, and not on 4.0 (no storage API there, by design). Not yet: skipping a slide offline while something
 is missing (Android's `OfflineGate`), and clips over 32 MB stay on the network.
 
+**Large slides (`SLIDE_MAX_ELEMENTS`, #1277).** Server-side only: every player gets the same
+rendered page, just with more elements in it, and the offline caches above hold every picture the
+slide lists (up to 480 per slide at the 400 preset). Nothing changed in any player. The cost is
+the player's: the page for a 400-element slide (300 words, 100 pictures) is about 110 KB (9 KB
+gzipped) and renders on the server in about 1 ms, but a 2 GB stick, an old Tizen or webOS panel or
+a Pi 3 may lay it out slowly or stutter on entrance animations. Measured only on the server; ❓ not
+yet run on a slow player. The default (40) is what every player has always drawn.
+
 **A clip that cannot load offline, Tizen (QA devices-p5-3).** A 4.0 panel holds no media (above), and
 an unreachable `src` raises no media error there, so a playlist video during an outage stayed black
 for its length plus the 5 s net. While the socket is down, a full-screen `<video>` that shows no

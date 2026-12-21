@@ -244,7 +244,20 @@ function storedCfg(e) {
 
 function sanitizeStored(templateIn, fieldsIn) {
   const rawTemplate = (templateIn && typeof templateIn === 'object' && !Array.isArray(templateIn)) ? templateIn : { elements: [] };
-  const rawFields = (fieldsIn && typeof fieldsIn === 'object' && !Array.isArray(fieldsIn)) ? fieldsIn : {};
+  const allFields = (fieldsIn && typeof fieldsIn === 'object' && !Array.isArray(fieldsIn)) ? fieldsIn : {};
+  /*
+   * #1277: only the words an element uses go in. The rest are dropped below anyway, but here they
+   * would count toward normalizeSlide's field bound first, so words left behind by deleted
+   * elements could push a live element's words past it and lose them on save.
+   */
+  // An element without a usable slot is given `slot_<index>` by normalizeSlide, so that name counts too.
+  const rawSlots = new Set();
+  (Array.isArray(rawTemplate.elements) ? rawTemplate.elements : []).forEach((e, i) => {
+    rawSlots.add(`slot_${i}`);
+    if (e && typeof e === 'object' && typeof e.slot === 'string') rawSlots.add(e.slot);
+  });
+  const rawFields = {};
+  for (const [k, v] of Object.entries(allFields)) if (rawSlots.has(k)) rawFields[k] = v;
   const settled = normalizeSlide({ template: rawTemplate, fields: rawFields });
 
   const template = {

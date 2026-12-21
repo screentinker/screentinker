@@ -126,8 +126,9 @@ test('⚠️ numbers are clamped, so no value reaches CSS unbounded', () => {
 });
 
 test('⚠️ the element and field counts are capped', () => {
-  const many = Array.from({ length: 500 }, (_, i) => ({ slot: `s${i}`, kind: 'body', box: {} }));
-  const fields = {}; for (let i = 0; i < 500; i++) fields[`s${i}`] = 'x';
+  // Past the ceiling (lib/slide-limits.js, the largest SLIDE_MAX_ELEMENTS preset) on both counts.
+  const many = Array.from({ length: 1000 }, (_, i) => ({ slot: `s${i}`, kind: 'body', box: {} }));
+  const fields = {}; for (let i = 0; i < 1000; i++) fields[`s${i}`] = 'x';
   const n = S.normalizeSlide({ template: { elements: many }, fields });
   assert.equal(n.elements.length, S.MAX_ELEMENTS);
   assert.equal(Object.keys(n.fields).length, S.MAX_FIELDS);

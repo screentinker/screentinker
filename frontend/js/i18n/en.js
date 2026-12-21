@@ -9627,6 +9627,10 @@ export default {
   'slides.edit.in_group': 'In a group: a click on the canvas selects the whole group. Alt+click, or click it here, to pick just this one.',
   'slides.edit.snap': 'Snap to guides (hold Alt to override)',
   'slides.edit.too_many': 'A slide holds up to {max} elements.',
+  'slides.edit.large_slide': 'This slide now has more than {soft} elements. Large slides can stutter on low-power players; test on your slowest screen.',
+  'slides.edit.over_limit_elements': 'Slide {slide} has {count} elements; this server allows up to {max} on one slide. Nothing was saved. Remove some, or split the slide in two.',
+  'slides.edit.over_limit_fields': 'Slide {slide} has {count} text fields; this server allows up to {max} on one slide. Nothing was saved. Remove some, or split the slide in two.',
+  'slides.edit.over_limit_media': 'Slide {slide} has {count} pictures and videos; this server allows up to {max} on one slide. Nothing was saved. Remove some, or split the slide in two.',
   // #1072: the Lettering tool when the workspace has no image endpoint of its own (credits alone cannot make lettering)
   'slides.tool.lettering_needs_ai': 'Lettering needs AI image generation from your own image endpoint. Set it up in Settings > AI.',
   // 3.0: move an organization to another server (views/org-import.js, components/org-move.js, docs/move-server.md)
@@ -11231,6 +11235,9 @@ export default {
   'slides.editor.unsaved_lower': 'unsaved changes',
   'slides.editor.warn_title': 'Some motion never finishes',
   'slides.editor.warn_item': '“{name}” settles at {settle}s but is replaced at {dwell}s. On a screen that reads as text that never arrives.',
+  'slides.editor.large_title': 'Large slides',
+  'slides.editor.large_item': '“{name}” has {count} elements. Large slides can stutter on low-power players; test on your slowest screen.',
+  'slides.editor.over_item': '“{name}” has {count} elements, more than this server allows ({max}). It still plays as published, but the deck cannot be saved or published until this slide has {max} or fewer.',
   'slides.editor.saved': 'Saved',
   'slides.editor.conflict_title': "Someone else changed this deck",
   'slides.editor.conflict_body': "This deck was saved by someone else (or in another tab) after you opened it. Reload it to see their version (your unsaved edits here are dropped), or overwrite it with yours (their change is lost).",

@@ -114,14 +114,42 @@ const state = {
   shape: null,
 };
 
-/* The renderer's cap (lib/slide-render.js MAX_ELEMENTS): a paste past it would be cut on save. */
-const MAX_ELEMENTS = 40;
+/*
+ * #1277: how many elements a slide may hold on THIS server (SLIDE_MAX_ELEMENTS, lib/slide-limits.js),
+ * read from the deck the server sent (`limits` on GET /api/slide-decks/:id, save and publish), never
+ * a copy kept here. 40 when an older server sends none. The server checks again on save and
+ * refuses an over-limit slide with SLIDE_TOO_LARGE; this keeps the editor from building one.
+ * Past `soft_elements` (40) the editor warns: big slides can stutter on low-power players.
+ */
+const DEFAULT_MAX_ELEMENTS = 40;
+function deckLimit(key) {
+  const n = Number(state.deck && state.deck.limits && state.deck.limits[key]);
+  return Number.isInteger(n) && n > 0 ? n : DEFAULT_MAX_ELEMENTS;
+}
+const maxElements = () => deckLimit('elements');
+const softElements = () => deckLimit('soft_elements');
+
+/* Said once, when an add or paste takes a slide past the soft line (only where the limit allows it). */
+function warnIfLarge(before, after) {
+  const soft = softElements();
+  if (before <= soft && after > soft) showToast(t('slides.edit.large_slide', { soft }), 'info', 7000);
+}
+
+/* A save refused because a slide is over this server's limit, in the user's language. */
+function oversizedMessage(e) {
+  const b = (e && e.body) || {};
+  if (!e || e.code !== 'SLIDE_TOO_LARGE' || !Number.isInteger(b.count) || !Number.isInteger(b.max)) return null;
+  const what = ['elements', 'fields', 'media'].includes(b.what) ? b.what : 'elements';
+  return t(`slides.edit.over_limit_${what}`, {
+    slide: Number.isInteger(b.slide_index) ? b.slide_index + 1 : 1, count: b.count, max: b.max,
+  });
+}
 
 /*
  * Undo/redo: bounded snapshots of the whole document, taken by touch()/touchValue() — the two
  * places every edit already goes through — so no individual control has to remember to record.
- * A deck is small (40 elements a slide at most), and a string snapshot can never be mutated
- * after the fact, which is the bug a history of live objects always grows.
+ * A deck is small (40 elements a slide by default, SLIDE_MAX_ELEMENTS at most), and a string
+ * snapshot can never be mutated after the fact, which is the bug a history of live objects always grows.
  */
 const undoHistory = createHistory(100);
 const snapshot = () => (state.deck ? JSON.stringify(state.deck.doc) : null);
@@ -1270,11 +1298,13 @@ function renderEditor(container) {
     // element that could never be finished.
     if (b.getAttribute('aria-disabled') === 'true') { showToast(t('slides.tool.lettering_needs_ai'), 'info'); return; }
     const s = slide(); if (!s) return;
-    // The same cap paste keeps: the renderer drops anything past it, so an element added here would
-    // show in the editor and silently vanish from the screen.
-    if (elementsOf(s).length >= MAX_ELEMENTS) { showToast(t('slides.edit.too_many', { max: MAX_ELEMENTS }), 'error'); return; }
+    // The same cap paste keeps: this server's limit (#1277). The server refuses a save past it, so
+    // an element added here would only make the deck unsaveable.
+    const before = elementsOf(s).length;
+    if (before >= maxElements()) { showToast(t('slides.edit.too_many', { max: maxElements() }), 'error'); return; }
     const e = newElement(b.dataset.add);
     s.template.elements.push(e);
+    warnIfLarge(before, before + 1);
     if (TEXT_KINDS.includes(e.kind)) {
       s.fields[e.slot] = e.kind === 'qr' ? 'https://screentinker.com'
         : e.kind === 'countdown' ? t('slides.editor.countdown_default')
@@ -2347,12 +2377,14 @@ function pasteItems(container, items, offset) {
   if (!items || !items.length) return;
   const s = slide();
   if (!s) return;
-  const room = MAX_ELEMENTS - elementsOf(s).length;
+  const before = elementsOf(s).length;
+  const room = maxElements() - before;
   if (room < items.length) {
-    showToast(t('slides.edit.too_many', { max: MAX_ELEMENTS }), 'error');
+    showToast(t('slides.edit.too_many', { max: maxElements() }), 'error');
     if (room <= 0) return;
   }
-  const idx = pasteElements(s, items, offset, MAX_ELEMENTS);
+  const idx = pasteElements(s, items, offset, maxElements());
+  warnIfLarge(before, elementsOf(s).length);
   select(idx, idx[idx.length - 1]);
   touch(container);
 }
@@ -3662,12 +3694,25 @@ function renderStatus(container) {
   const warn = d.doc.slides
     .map((s) => ({ s, settle: Math.max(settleOf(s), exitFitOf(s)) }))
     .filter((x) => x.settle > x.s.dwell_sec);
-  container.querySelector('#warnBox').innerHTML = warn.length ? `
+  /*
+   * #1277: a slide past the soft line (40) may stutter on a low-power player; one past this
+   * server's limit (a deck saved under a higher SLIDE_MAX_ELEMENTS) cannot be saved until it fits.
+   */
+  const max = maxElements(); const soft = softElements();
+  const size = d.doc.slides.map((s) => ({ s, n: elementsOf(s).length })).filter((x) => x.n > soft || x.n > max);
+  container.querySelector('#warnBox').innerHTML = (warn.length ? `
     <div class="settings-section" style="border-left:3px solid var(--danger);margin-bottom:12px;padding:10px 13px">
       <strong style="font-size:13px">${esc(t('slides.editor.warn_title'))}</strong>
       <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-muted)">
         ${warn.map((x) => `<li>${esc(t('slides.editor.warn_item', { name: x.s.name, settle: x.settle.toFixed(2), dwell: x.s.dwell_sec }))}</li>`).join('')}
-      </ul></div>` : '';
+      </ul></div>` : '') + (size.length ? `
+    <div class="settings-section" style="border-left:3px solid ${size.some((x) => x.n > max) ? 'var(--danger)' : 'var(--warning)'};margin-bottom:12px;padding:10px 13px">
+      <strong style="font-size:13px">${esc(t('slides.editor.large_title'))}</strong>
+      <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-muted)">
+        ${size.map((x) => `<li>${esc(x.n > max
+    ? t('slides.editor.over_item', { name: x.s.name, count: x.n, max })
+    : t('slides.editor.large_item', { name: x.s.name, count: x.n }))}</li>`).join('')}
+      </ul></div>` : '');
 }
 
 /*
@@ -3739,7 +3784,7 @@ async function save(container) {
     pollDsImages(container);
     return true;
   } catch (e) {
-    showToast(e.message || t('slides.editor.save_failed'), 'error');
+    showToast(oversizedMessage(e) || e.message || t('slides.editor.save_failed'), 'error', oversizedMessage(e) ? 9000 : 4000);
   } finally { state.saving = false; }
 }
 
@@ -3758,7 +3803,7 @@ async function publish(container) {
     // know that has no idea where to go to put these on a screen.
     showToast(tn('slides.editor.published_toast', n), 'success');
   } catch (e) {
-    showToast(e.message || t('slides.editor.publish_failed'), 'error');
+    showToast(oversizedMessage(e) || e.message || t('slides.editor.publish_failed'), 'error');
   }
 }
 
