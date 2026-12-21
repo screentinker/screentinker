@@ -42,6 +42,11 @@ const CABIN = [
   { name:'sock_count', type:'number', label:'Cabin stockings (0–16, blank follows names)' },
   { name:'stitch', type:'select', label:'Stocking embroidery', default:'auto', options:['auto','name','initial','blank'].map(value=>({value,label:value[0].toUpperCase()+value.slice(1)})) }
 ];
+const MUSIC = [
+  { name: 'audio_content_id', type: 'text', label: 'Music or crackle audio: a content library item id (optional; silent if blank)' },
+  { name: 'volume', type: 'number', label: 'Volume (0 to 100; 0 is silent)', default: 40 },
+  { name: 'mute', type: 'checkbox', label: 'Mute (keep the audio item and volume)', default: false },
+];
 const cabinAssets = ['cabin.jpg','socks.jpg'].map(file=>'data:image/jpeg;base64,'+fs.readFileSync(path.join(__dirname,file)).toString('base64'));
 const COMMON = [
   { name: 'display_code', type: 'text', label: 'Display code (Plugins > HolidayTinker > Screens)', required: true, placeholder: 'htd_...' },
@@ -52,7 +57,7 @@ const SCENE_OPTIONS = [{ value: 'auto', label: 'Follow the schedule' }, { value:
   ...['countdown', 'dashboard', 'fireplace', 'tree', 'photos', 'messages', 'dinner', 'trivia', 'activities', 'memories', 'northpole', 'morning', 'greeting'].map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))];
 
 const WIDGETS = Object.freeze([
-  { type: 'holidaytinker-experience', scene: 'auto', label: 'HolidayTinker: whole experience (follows the schedule)', icon: '🎄', fields: [...COMMON, ...CABIN,
+  { type: 'holidaytinker-experience', scene: 'auto', label: 'HolidayTinker: whole experience (follows the schedule)', icon: '🎄', fields: [...COMMON, ...CABIN, ...MUSIC,
     { name: 'scene', type: 'select', label: 'Show', default: 'auto', options: SCENE_OPTIONS },
     { name: 'sections', type: 'text', label: 'Dashboard sections (comma separated, blank: the experience\'s)', placeholder: 'clock, countdown, messages, photos' }] },
   { type: 'holidaytinker-countdown', scene: 'countdown', label: 'HolidayTinker: Christmas countdown', icon: '⏳', fields: [...COMMON, ...CABIN,
@@ -65,8 +70,7 @@ const WIDGETS = Object.freeze([
     { name: 'intensity', type: 'select', label: 'Fire', default: '2', options: [{ value: '1', label: 'Gentle' }, { value: '2', label: 'Cozy' }, { value: '3', label: 'Roaring' }] },
     { name: 'stockings', type: 'checkbox', label: 'Stockings on the mantel', default: true },
     { name: 'caption', type: 'checkbox', label: 'Show the greeting', default: true },
-    { name: 'audio_content_id', type: 'text', label: 'Music or crackle audio: a content library item id (optional; silent if blank)' },
-    { name: 'volume', type: 'number', label: 'Volume (0 to 100)', default: 40 }] },
+    ...MUSIC] },
   { type: 'holidaytinker-tree', scene: 'tree', label: 'HolidayTinker: Christmas tree', icon: '🎄', fields: [...COMMON,
     { name: 'lights', type: 'select', label: 'Lights', default: 'twinkle', options: [{ value: 'twinkle', label: 'Twinkle' }, { value: 'chase', label: 'Chase' }, { value: 'steady', label: 'Steady' }, { value: 'rainbow', label: 'Rainbow' }, { value: 'warm', label: 'Warm white' }] },
     { name: 'ornament_per_message', type: 'checkbox', label: 'An ornament for every approved message', default: false },
@@ -303,9 +307,12 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
   if (type === 'holidaytinker-experience' && typeof cfg.scene === 'string' && SCENE_OPTIONS.some((o) => o.value === cfg.scene)) scene = cfg.scene;
   if (opts.scene) scene = opts.scene;
 
-  // The crackle file is the operator's own content library item, resolved inside this workspace.
+  // Music or crackle: the operator's own content library item, resolved inside this workspace, and
+  // only when it would be heard (not muted, volume above 0), so a silent screen never requests it.
   let audioUrl = '';
-  if (type === 'holidaytinker-fireplace' && typeof cfg.audio_content_id === 'string' && /^[0-9a-zA-Z-]{8,64}$/.test(cfg.audio_content_id.trim())) {
+  const volume = clampInt(cfg.volume, 0, 100, 40);
+  const muted = cfg.mute === true || cfg.mute === 'true' || volume === 0;
+  if ((type === 'holidaytinker-fireplace' || type === 'holidaytinker-experience') && !muted && typeof cfg.audio_content_id === 'string' && /^[0-9a-zA-Z-]{8,64}$/.test(cfg.audio_content_id.trim())) {
     try { audioUrl = ctx.resolveImage(cfg.audio_content_id.trim()) || ''; } catch { audioUrl = ''; }
     if (audioUrl && !/^(https?:\/\/|\/uploads\/)/.test(audioUrl)) audioUrl = '';
   }
@@ -347,7 +354,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
       ornament_per_message: cfg.ornament_per_message === true || cfg.ornament_per_message === 'true',
       ornament_per_guest: cfg.ornament_per_guest === true || cfg.ornament_per_guest === 'true',
       audio_url: audioUrl,
-      volume: clampInt(cfg.volume, 0, 100, 40) / 100,
+      volume: volume / 100,
       family_label: typeof cfg.family_label === 'string' ? cfg.family_label.slice(0, 40) : '',
       family_text: familyText,
     },

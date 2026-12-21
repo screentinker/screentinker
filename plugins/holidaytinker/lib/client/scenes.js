@@ -1039,17 +1039,50 @@ SCENES.closing = function () {
 };
 
 /* ---------------------------------------------------------------- audio (silent unless chosen) */
-
+/*
+ * Music or crackle for the fireplace: the operator's own content item (lib/render.js resolves it and
+ * leaves audio_url empty when it is muted, at volume 0 or not set, so nothing is requested then).
+ * One element at a time, looping, at the chosen volume. When the browser refuses to start sound
+ * without a gesture, it stays silent and tries again on the first tap or key (players allow
+ * autoplay). Stopping detaches the source without pointing it anywhere else.
+ */
 function startAudio() {
-  if (!CFG.opts.audio_url || CFG.preview) return;
+  stopAudio();
+  if (!CFG.opts.audio_url || CFG.preview || !W.Audio) return;
+  var vol = clamp(Number(CFG.opts.volume), 0, 1);
+  if (!(vol > 0)) return;
   try {
+    var a = new W.Audio(); a.loop = true; a.preload = 'auto'; a.volume = vol;
     // security-ok(url-sink): audio_url is resolved on the server from the operator's own content library and kept only if it starts with http(s):// or /uploads/ (lib/render.js)
-    var a = new Audio(); a.loop = true; a.volume = clamp(Number(CFG.opts.volume), 0, 1); a.src = CFG.opts.audio_url;
-    var pr = a.play(); if (pr && pr['catch']) pr['catch'](function () { /* autoplay refused: stay silent */ });
+    a.src = CFG.opts.audio_url;
     R.audio = a;
+    var retry = function () {
+      if (R.audio !== a) return;
+      try { var p2 = a.play(); if (p2 && p2['catch']) p2['catch'](function () { /* still refused */ }); } catch (e) { /* */ }
+    };
+    var pr = a.play();
+    if (pr && pr['catch']) pr['catch'](function () {
+      // Autoplay refused: silent until someone touches the screen or presses a key.
+      if (R.audio !== a) return;
+      R.audioRetry = retry;
+      on(D, 'pointerdown', retry); on(D, 'touchstart', retry); on(D, 'keydown', retry);
+    });
   } catch (e) { R.audio = null; }
 }
-function stopAudio() { if (R.audio) { try { R.audio.pause(); R.audio.src = ''; } catch (e) { /* */ } R.audio = null; } }
+function stopAudio() {
+  var a = R.audio, fn = R.audioRetry;
+  R.audio = null; R.audioRetry = null;
+  if (fn) {
+    var keep = [];
+    for (var i = 0; i < R.listeners.length; i++) {
+      var l = R.listeners[i];
+      if (l[2] === fn) { try { l[0].removeEventListener(l[1], fn, false); } catch (e) { /* */ } } else keep.push(l);
+    }
+    R.listeners = keep;
+  }
+  if (!a) return;
+  try { a.pause(); a.removeAttribute('src'); a.load(); } catch (e) { /* */ }
+}
 
 /* ---------------------------------------------------------------- the controller */
 

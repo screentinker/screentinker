@@ -337,7 +337,7 @@ function teardown() {
   R.timers = []; R.intervals = [];
   for (i = 0; i < R.listeners.length; i++) { try { R.listeners[i][0].removeEventListener(R.listeners[i][1], R.listeners[i][2], false); } catch (e) { /* */ } }
   R.listeners = [];
-  if (R.audio) { try { R.audio.pause(); R.audio.src = ''; } catch (e) { /* */ } R.audio = null; }
+  if (typeof stopAudio === 'function') stopAudio();
   if (BG.current && BG.current.stop) safe(function () { BG.current.stop(); }, 'bg stop');
   BG.current = null; TICKERS = [];
 }
