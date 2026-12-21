@@ -11,6 +11,12 @@ network) runs canPlayType. When the answer is "" the player declares playback.sl
 the server sends that screen VP9 copies of its slides' clips (server/lib/video-variants.js, kind
 'webm'). The answer is kept in the config, so the first register of the next start already carries
 it; a changed answer is sent at once (app._on_codec_probe).
+
+The same answer covers every web page the player shows, not only slides: web pages, HTML bundles
+and YouTube items run in this engine too. A YouTube live stream is offered only as H.264, so on an
+engine without it the embed stays black (#1281). When the engine refuses H.264 outright (canPlayType
+"" and MediaSource.isTypeSupported false) the player also declares playback.web_no_h264, a statement
+of a limit rather than an ability, and the dashboard's device page says so.
 """
 
 import json
@@ -19,10 +25,16 @@ import logging
 log = logging.getLogger("codec")
 
 CAPABILITY = "playback.slide_video_webm"
+# #1281: this player's web engine has no H.264 at all (web pages, bundles, YouTube items, slides).
+NO_H264_CAPABILITY = "playback.web_no_h264"
 # A JSON string, not an object: runJavaScript hands a JS object back as None on these builds.
+# `mse` is MediaSource.isTypeSupported for the same type, which is what YouTube's player asks; null
+# where the engine has no MediaSource.
 PROBE_JS = ("(function(){var v=document.createElement('video');"
-            "return JSON.stringify({h264:v.canPlayType('video/mp4; codecs=\"avc1.42E01E\"'),"
-            "vp9:v.canPlayType('video/webm; codecs=\"vp9\"')});})()")
+            "var t='video/mp4; codecs=\"avc1.42E01E\"';"
+            "var m=(typeof MediaSource!=='undefined'&&MediaSource.isTypeSupported)?!!MediaSource.isTypeSupported(t):null;"
+            "return JSON.stringify({h264:v.canPlayType(t),"
+            "vp9:v.canPlayType('video/webm; codecs=\"vp9\"'),mse:m});})()")
 
 
 def parse(raw):
@@ -54,11 +66,30 @@ def verdict(answer):
     return False if vp9.strip() else None
 
 
-class CodecProbe:
-    """Runs PROBE_JS in a hidden off-the-record page and calls `on_result(verdict)` once (UI thread).
+def web_h264(answer):
+    """True (the web engine plays H.264), False (it plainly cannot), or None (no usable answer).
 
-    Never raises: without QtWebEngineCore, or when the page does not answer within `timeout_ms`, the
-    result is None and the player keeps what it declared before."""
+    False only when canPlayType says "" AND MediaSource.isTypeSupported is not true: either one
+    saying yes means some H.264 path exists, and a missing or odd answer is no statement at all."""
+    answer = parse(answer)
+    if not isinstance(answer, dict):
+        return None
+    h264, mse = answer.get("h264"), answer.get("mse")
+    if not isinstance(h264, str):
+        return None
+    if h264.strip() or mse is True:
+        return True
+    if mse is not None and not isinstance(mse, bool):
+        return None
+    return False
+
+
+class CodecProbe:
+    """Runs PROBE_JS in a hidden off-the-record page and calls `on_result(verdict, web_h264)` once (UI
+    thread): `verdict()` for slide clips and `web_h264()` for the engine as a whole.
+
+    Never raises: without QtWebEngineCore, or when the page does not answer within `timeout_ms`, both
+    are None and the player keeps what it declared before."""
 
     def __init__(self, on_result, timeout_ms=15000):
         self._on_result = on_result
@@ -102,11 +133,14 @@ class CodecProbe:
             self._timer.stop()
         answer = parse(answer)
         v = verdict(answer)
+        w = web_h264(answer)
         if why:
             log.info("slide engine codec probe: %s", why)
         else:
-            log.info("slide engine codecs: h264=%r vp9=%r -> %s", (answer or {}).get("h264"), (answer or {}).get("vp9"),
-                     {True: "plays H.264", False: "WebM copies needed for slide videos", None: "no verdict"}[v])
+            log.info("slide engine codecs: h264=%r vp9=%r mse_h264=%r -> %s; web H.264: %s",
+                     (answer or {}).get("h264"), (answer or {}).get("vp9"), (answer or {}).get("mse"),
+                     {True: "plays H.264", False: "WebM copies needed for slide videos", None: "no verdict"}[v],
+                     {True: "yes", False: "no (YouTube live streams will not play)", None: "unknown"}[w])
         # The page goes before its profile (Qt warns about a profile released with live pages).
         page, profile = self._page, self._profile
         self._page = self._profile = None
@@ -118,6 +152,6 @@ class CodecProbe:
         except Exception:
             pass
         try:
-            self._on_result(v)
+            self._on_result(v, w)
         except Exception as e:
             log.warning("codec probe result handler failed: %s", e)

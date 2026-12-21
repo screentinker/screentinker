@@ -85,6 +85,13 @@ const CAPABILITIES = [
    * Windows build ship without proprietary codecs; the Debian build has them and does not declare
    * it). Declaring it is what makes the server spend CPU on those copies. In NO baseline. */
   'playback.slide_video_webm',
+  /* #1281: a LIMIT, not an ability. This player's web engine (web pages, HTML bundles, YouTube
+   * items, slides) has no H.264 decoder at all: canPlayType and MediaSource.isTypeSupported both
+   * refuse 'video/mp4; codecs="avc1.42E01E"'. A YouTube live stream is offered only as H.264, so it
+   * stays black there; an ordinary YouTube video still plays (VP9). Declared by the native player
+   * after probing its own QtWebEngine (ui/codec_probe.py; the PySide6 wheels of the Windows build).
+   * Nothing is gated on it: the device page only says so. In NO baseline, and never assumed. */
+  'playback.web_no_h264',
   /* #1174: this player's video decoder lacks one or more of AV1, VP9 and HEVC, and it reports which
    * (`missing_video_codecs` beside the capabilities, a list from av1/vp9/hevc; lib/video-variants.js
    * parseMissingCodecs). A video in one of those codecs then reaches it as a server-made H.264 copy

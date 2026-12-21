@@ -943,6 +943,17 @@ function reportedMissingCodecs(device) {
   const names = { av1: 'AV1', vp9: 'VP9', hevc: 'HEVC' };
   return Object.keys(names).filter((k) => list.includes(k)).map((k) => names[k]);
 }
+/*
+ * #1281: the player declared playback.web_no_h264 (its web engine, the QtWebEngine of the native
+ * Windows build, has no H.264), so a YouTube live stream in a YouTube item, web page or bundle stays
+ * black. A note in the capabilities panel; nothing is blocked. Only for a list the player declared
+ * (never for a baseline) and only fixed text plus a fixed link.
+ */
+function webNoH264Note(device) {
+  const caps = Array.isArray(device && device.capabilities) ? device.capabilities : [];
+  if (!caps.includes('playback.web_no_h264')) return '';
+  return `<div id="webNoH264Note" style="font-size:12px;color:#b45309;margin-bottom:8px">${esc(t('device.caps.web_no_h264'))} <a href="/guides/windows-digital-signage.html#youtube-live" target="_blank" rel="noopener">${esc(t('device.caps.web_no_h264_link'))}</a></div>`;
+}
 function preloadSupported(device) {
   return isAndroidDevice(device) || runsWebPlayer(device) || isNativeDevice(device);
 }
@@ -1812,6 +1823,7 @@ async function loadDevice(deviceId, activeTab = null) {
               : can('playback.web_interactive_framed') && caps ? `<span style="color:#b45309">${esc(t('device.caps.web_interactive_framed'))}</span>`
               : esc(t('device.caps.web_interactive_none'))}
           </div>
+          ${webNoH264Note(device)}
           <div style="display:flex;flex-wrap:wrap;gap:6px">
             ${(device.capabilities || []).map(c => `<span style="font-family:monospace;font-size:11px;background:var(--bg-input);border:1px solid var(--border);border-radius:4px;padding:2px 6px">${esc(c)}</span>`).join('')
               || `<span style="font-size:12px;color:var(--danger)">${t('device.caps.none')}</span>`}

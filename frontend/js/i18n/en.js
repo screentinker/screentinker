@@ -6614,6 +6614,8 @@ export default {
   'device.caps.web_interactive_full': 'full (the site opens in its own browser; links outside the allowed sites are blocked and everything is wiped after each visitor)',
   'device.caps.web_interactive_framed': 'limited (the site runs in a frame: sites that refuse framing stay blank, and the screen cannot block other sites or wipe what a visitor leaves behind, so a login may survive the reset)',
   'device.caps.web_interactive_none': 'not supported (interactive pages show as normal web pages)',
+  'device.caps.web_no_h264': "This player's web engine cannot play H.264 video (YouTube live streams). See #1281.",
+  'device.caps.web_no_h264_link': 'Workarounds',
   'widget.web.support': 'On the screens in this workspace: {full} full, {framed} limited (no wipe), {none} show it as a normal page.',
   'report.kiosk.title': 'Interactive sessions',
   'report.kiosk.hint': 'Visitor sessions on interactive web pages. Length is engaged time, from the first touch to the last.',

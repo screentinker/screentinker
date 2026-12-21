@@ -195,6 +195,10 @@ class App:
         # start's probe has one, so the first register already declares what the engine can do.
         _h = self.config.get("slide_h264")
         self.slide_h264 = _h if isinstance(_h, bool) else None
+        # #1281: whether the web engine plays H.264 at all (web pages, bundles, YouTube items), kept
+        # the same way.
+        _w = self.config.get("web_h264")
+        self.web_h264 = _w if isinstance(_w, bool) else None
         self._codec_probe = None
         self.blanked = False
         self.talk_active = False
@@ -271,16 +275,26 @@ class App:
         # The slide engine has no H.264 (the Windows build's QtWebEngine): slides' clips as WebM copies.
         if self.slide_h264 is False:
             caps.append(codec_probe.CAPABILITY)
+        # #1281: a limit, not an ability. The web engine has no H.264 at all, so YouTube live streams
+        # (H.264 only) stay black; the dashboard's device page says so.
+        if self.web_h264 is False:
+            caps.append(codec_probe.NO_H264_CAPABILITY)
         return caps
 
-    def _on_codec_probe(self, plays_h264):
+    def _on_codec_probe(self, plays_h264, web_h264=None):
         """UI thread. A new answer is kept and declared at once; no answer keeps the last one."""
         self._codec_probe = None
-        if plays_h264 is None or plays_h264 == self.slide_h264:
-            return
-        self.slide_h264 = plays_h264
-        self.config.set("slide_h264", plays_h264)
-        self.link.request_refresh(force=True)
+        changed = False
+        if plays_h264 is not None and plays_h264 != self.slide_h264:
+            self.slide_h264 = plays_h264
+            self.config.set("slide_h264", plays_h264)
+            changed = True
+        if web_h264 is not None and web_h264 != self.web_h264:
+            self.web_h264 = web_h264
+            self.config.set("web_h264", web_h264)
+            changed = True
+        if changed:
+            self.link.request_refresh(force=True)
 
     def device_info(self):
         w = self.stage.window

@@ -43,8 +43,8 @@ def test_probe_reports_none_without_qtwebengine(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", no_webengine)
     got = []
-    P.CodecProbe(got.append).start()
-    assert got == [None]
+    P.CodecProbe(lambda *a: got.append(a)).start()
+    assert got == [(None, None)]
 
 
 def test_the_app_declares_the_capability_only_on_a_no_h264_verdict():
