@@ -207,6 +207,33 @@ test('a cover start closes a lost earlier cover, and a trigger start leaves an o
   } finally { s.close(); }
 });
 
+test('an end moment from before the start never makes an end before the start or a negative duration', async () => {
+  clear();
+  const s = await connect();
+  try {
+    await wait(2200);
+    // The item started 0.3 s ago, but the end says it happened 60 s back (a cover that went up before
+    // the loop advanced to this item, its command still in flight): the review's -58 s case.
+    ev(s, { event: 'play_start', content_id: S.ad, content_name: 'juice-ad.mp4', duration_sec: 10 });
+    await wait(300);
+    ev(s, { event: 'play_end', content_id: S.ad, completed: false, ago_ms: 60000 });
+    // And the same for an overlay row, closed through its remembered rowid.
+    ev(s, { event: 'play_start', content_id: S.card, content_name: 'card.zip', trigger_type: 'trigger', overlay_name: 'T' });
+    await wait(300);
+    ev(s, { event: 'play_end', content_id: S.card, trigger_type: 'trigger', completed: false, ago_ms: 60000 });
+    await wait(300);
+    const all = rows();
+    assert.equal(all.length, 2, JSON.stringify(all));
+    for (const r of all) {
+      assert.ok(r.ended_at != null, 'closed');
+      assert.ok(r.ended_at >= r.started_at, `${r.trigger_type}: ended ${r.ended_at} before it started ${r.started_at}`);
+      assert.equal(r.duration_sec, 0, `${r.trigger_type}: duration ${r.duration_sec}`);
+      assert.equal(r.completed, 0);
+    }
+    await wait(2200);   // leave the play throttle clear for the next test
+  } finally { s.close(); }
+});
+
 test('an unknown trigger_type is an ordinary play, as before', async () => {
   clear();
   const s = await connect();

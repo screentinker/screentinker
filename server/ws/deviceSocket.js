@@ -298,12 +298,12 @@ const _insertOverlayPlay = lazyStatement(`
   VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?, (SELECT workspace_id FROM devices WHERE id = ?))
 `);
 const _closeOverlayPlay = lazyStatement(`
-  UPDATE play_logs SET ended_at = ?, duration_sec = MAX(0, ? - started_at), completed = ?
+  UPDATE play_logs SET ended_at = MAX(started_at, ?), duration_sec = MAX(0, ? - started_at), completed = ?
   WHERE id = (SELECT id FROM play_logs WHERE device_id = ? AND trigger_type = ? AND ended_at IS NULL
               ORDER BY started_at DESC, id DESC LIMIT 1)
 `);
 const _closeOverlayPlayById = lazyStatement(`
-  UPDATE play_logs SET ended_at = ?, duration_sec = MAX(0, ? - started_at), completed = ?
+  UPDATE play_logs SET ended_at = MAX(started_at, ?), duration_sec = MAX(0, ? - started_at), completed = ?
   WHERE rowid = ? AND ended_at IS NULL AND trigger_type = ?
 `);
 /*
@@ -318,17 +318,24 @@ const _closeEarlierOverlayPlays = lazyStatement(`
   WHERE device_id = ? AND trigger_type = ? AND ended_at IS NULL AND started_at <= ?
 `);
 
-/* Close by rowid — the whole point of remembering it. */
+/*
+ * Close by rowid — the whole point of remembering it.
+ *
+ * The end is clamped to the start: an end moment comes from the player (ago_ms, up to 120 s back),
+ * and a cover that went up before the item started (the loop advanced while the command was in
+ * flight) would otherwise write an end before the start and a negative duration_sec, which reports
+ * and the export then sum. Same clamp in every close below.
+ */
 const _closePlayById = db.prepare(`
-  UPDATE play_logs SET ended_at = ?,
-    duration_sec = ? - started_at,
+  UPDATE play_logs SET ended_at = MAX(started_at, ?),
+    duration_sec = MAX(0, ? - started_at),
     completed = ?
   WHERE rowid = ? AND ended_at IS NULL
 `);
 
 const _closePlay = db.prepare(`
-  UPDATE play_logs SET ended_at = ?,
-    duration_sec = ? - started_at,
+  UPDATE play_logs SET ended_at = MAX(started_at, ?),
+    duration_sec = MAX(0, ? - started_at),
     completed = ?
   WHERE id = (
     SELECT id FROM play_logs

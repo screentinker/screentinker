@@ -35,6 +35,18 @@ def _controller(log):
     return PlaylistController(on_item_changed=lambda it: None, on_playlist_empty=lambda: None, on_play_log=on_log)
 
 
+def test_a_cover_from_before_the_item_started_ends_it_no_earlier_than_its_start(qapp):
+    # The loop advanced while the cover command was in flight: the cover's moment is older than the
+    # item now on screen. Its play_end must not land before its play_start (review on #1278).
+    log = []
+    c = _controller(log)
+    c.update_playlist([_w(1), _w(2)])
+    c.start()
+    started = c.item_started_at
+    assert c.begin_cover("local", at_ms=started - 60000) is True
+    assert log[-1] == ("play_end", "w1", False, started)
+
+
 def test_a_natural_advance_still_closes_the_item_as_completed(qapp):
     log = []
     c = _controller(log)
@@ -59,8 +71,9 @@ def test_a_cover_cuts_the_item_short_at_its_moment_and_stops_the_loop(qapp):
     c = _controller(log)
     c.update_playlist([_w(1), _w(2)])
     c.start()
-    assert c.begin_cover("local", at_ms=1234) is True
-    assert log[-1] == ("play_end", "w1", False, 1234)
+    at = c.item_started_at + 500
+    assert c.begin_cover("local", at_ms=at) is True
+    assert log[-1] == ("play_end", "w1", False, at)
     assert c.covered and not c._advance.isActive()
     n = len(log)
     c.next()                                     # an advance under the cover does nothing
@@ -249,6 +262,84 @@ def test_a_capped_or_cleared_trigger_item_is_not_completed(qapp):
     app.overlay.show(_trigger(mode="until_cleared"))
     app.overlay.hide()                            # cleared
     assert app.rows[-1][0] == "play_end" and app.rows[-1][-1] is False
+
+
+def _two_items():
+    return [{"id": i, "content_id": "c%d" % i, "filename": "c%d.png" % i, "mime_type": "image/png", "duration_sec": 6}
+            for i in (1, 2)]
+
+
+@pytest.mark.parametrize("last_completed", [True, False])
+def test_a_once_trigger_ends_with_its_last_item_and_never_starts_the_first_again(qapp, last_completed):
+    # The items finish before once_timer (an item shorter than its duration_sec, or one that failed):
+    # wrapping used to start item 0 again and then close it as completed (review on #1278).
+    log = []
+    c, app = _overlay(qapp, log)
+    app.overlay.show(_trigger(items=_two_items()))
+    app.overlay.next()                            # item 1 ended: item 2
+    app.overlay.next(completed=last_completed)    # item 2 ended (or failed) before once_timer
+    starts = [r for r in app.rows if r[0] == "play_start"]
+    assert [r[2] for r in starts] == ["c1.png", "c2.png"], app.rows
+    assert app.rows[-1] == ("play_end", "trigger", "c2.png", "trg-1", "Price check", "c2", last_completed)
+    assert app.overlay.trigger is None and not app.overlay.once_timer.isActive()
+
+
+def test_an_until_cleared_trigger_still_wraps(qapp):
+    log = []
+    c, app = _overlay(qapp, log)
+    app.overlay.show(_trigger(mode="until_cleared", items=_two_items()))
+    app.overlay.next()
+    app.overlay.next()
+    assert [r[2] for r in app.rows if r[0] == "play_start"] == ["c1.png", "c2.png", "c1.png"]
+    app.overlay.hide()
+
+
+def test_a_bundle_is_fetched_once_at_a_time_and_a_failure_is_not_retried_at_once(qapp):
+    import asyncio
+    import socket
+    import types
+    from screentinker_native.app import App
+    with socket.socket() as sk:                   # a port nothing listens on: the fetch fails at once
+        sk.bind(("127.0.0.1", 0))
+        port = sk.getsockname()[1]
+    sent = []
+
+    class _A:
+        BUNDLE_RETRY_SEC = App.BUNDLE_RETRY_SEC
+        config = types.SimpleNamespace(server_url="http://127.0.0.1:%d" % port)
+
+        def on_net(self, coro):
+            sent.append(coro)
+            return object()
+    a = _A()
+    fetch = App.fetch_bundle.__get__(a)
+    fetch("b1", 3)
+    fetch("b1", 3)                                # a payload while the first is in flight
+    fetch("b1", 4)                                # another revision is another bundle
+    assert len(sent) == 2
+    for co in sent:
+        asyncio.run(co)
+    assert a._bundle_fetching == set()
+    fetch("b1", 3)
+    assert len(sent) == 2, "a failed bundle waits BUNDLE_RETRY_SEC before another try"
+    a._bundle_failed[("b1", 3)] -= App.BUNDLE_RETRY_SEC + 1
+    fetch("b1", 3)
+    assert len(sent) == 3
+    sent[-1].close()
+
+
+def test_a_bundle_fetch_with_no_network_loop_does_not_stay_busy(qapp):
+    from screentinker_native.app import App
+
+    class _A:
+        BUNDLE_RETRY_SEC = App.BUNDLE_RETRY_SEC
+
+        def on_net(self, coro):
+            coro.close()
+            return None
+    a = _A()
+    App.fetch_bundle.__get__(a)("b1", 3)
+    assert a._bundle_fetching == set()
 
 
 def test_a_higher_priority_trigger_closes_the_first_ones_item_and_keeps_the_cover(qapp):

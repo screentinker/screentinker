@@ -265,6 +265,10 @@ class PlaylistController:
         cur = self.current_item
         self._cover_key = cur.key if cur else None
         prev = self.logged_item
+        if at_ms is not None and self.item_started_at:
+            # A cover that went up before this item started (the loop advanced while the command was
+            # in flight) still ends the item no earlier than its own start.
+            at_ms = max(int(at_ms), int(self.item_started_at))
         if prev is not None and self.on_play_log and prev.log_play and not self.wall_follower:
             self._log("play_end", prev, False, at_ms)
         self.logged_item = None
