@@ -69,6 +69,58 @@ test('the uploader is offered exactly what it takes: media, bundles and PDFs', (
   assert.equal(lib.match(/id="fileInput"[^>]*accept="([^"]+)"/)[1], add.UPLOAD_ACCEPT, 'the page and the modal agree');
 });
 
+test('library navigation distinguishes the root, all content and a specific folder', () => {
+  const src = read('views/content-library.js');
+  const en = read('i18n/en.js');
+  assert.match(en, /'library\.nav\.root': 'Root'/);
+  const treeBlock = src.slice(src.indexOf('<ul class="lib-tree"'), src.indexOf('${visible.map((f) => {'));
+  assert.match(treeBlock, /data-folder=""[\s\S]*icons\.root[\s\S]*t\('library\.nav\.root'\)/);
+  assert.doesNotMatch(treeBlock, /lib-tree-spacer/, 'Root sits flush left as the parent of top-level folders');
+  assert.doesNotMatch(treeBlock, /lib-nav-count/, 'Root matches other folders and shows no item count');
+  assert.doesNotMatch(src, /querySelector\('\[data-nav="all"\]'\)/, 'All content is no longer a legacy root drop target');
+  const crumbBlock = src.slice(src.indexOf('const parts ='), src.indexOf('const last = parts.length - 1;'));
+  const crumbsFor = (l, folders = []) => plain(vm.runInNewContext(
+    `${crumbBlock} parts`,
+    {
+      l,
+      t: tStub,
+      locationLabel: () => `label:${l.kind}`,
+      folderById: () => new Map(folders.map((f) => [f.id, f])),
+    },
+  ));
+  assert.deepEqual(crumbsFor({ kind: 'folder', folderId: null }), [{ label: 'library.nav.root', nav: { kind: 'folder', folderId: null } }]);
+  assert.deepEqual(
+    crumbsFor({ kind: 'folder', folderId: 'child' }, [{ id: 'parent', name: 'Parent', parent_id: null }, { id: 'child', name: 'Child', parent_id: 'parent' }]),
+    [
+      { label: 'library.nav.root', nav: { kind: 'folder', folderId: null } },
+      { label: 'Parent', nav: { kind: 'folder', folderId: 'parent' } },
+      { label: 'Child', nav: { kind: 'folder', folderId: 'child' } },
+    ],
+  );
+  assert.deepEqual(crumbsFor({ kind: 'recent', folderId: null }), [
+    { label: 'library.nav.all', nav: { kind: 'all' } },
+    { label: 'label:recent' },
+  ]);
+  const query = src.slice(src.indexOf('const query = {', src.indexOf('async function loadContent()')));
+  const folderFor = (kind, folderId = null) => vm.runInNewContext(
+    query.slice(0, query.indexOf('};') + 2) + ' query.folderId',
+    { l: { kind, folderId }, state: {}, PAGE_SIZE: 48 });
+  assert.equal(folderFor('all'), undefined);
+  assert.equal(folderFor('folder', null), null);
+  assert.equal(folderFor('folder', 'campaigns'), 'campaigns');
+});
+
+test('moving a single checked file clears its selection and keeps unrelated checks', () => {
+  const src = read('views/content-library.js');
+  const state = { selected: new Map([['a', {}], ['b', {}]]), lastClickedId: 'a' };
+  let reloads = 0;
+  const move = src.slice(src.indexOf('function afterMove('), src.indexOf('function moveDialog('));
+  vm.runInNewContext(move + "afterMove(['a']);", { state, scheduleReload: () => reloads++ });
+  assert.deepEqual([...state.selected.keys()], ['b']);
+  assert.equal(state.lastClickedId, null);
+  assert.equal(reloads, 1);
+});
+
 test('folders are listed in tree order with their depth, siblings by name', () => {
   const f = (id, name, parent_id = null) => ({ id, name, parent_id });
   const out = add.treeOrder([f('c', 'Campaigns'), f('l', 'Lobby'), f('a', 'Autumn 2026', 'c'), f('b', 'brand'), f('s', 'Spring', 'c'), f('x', 'Orphan', 'gone')]);
