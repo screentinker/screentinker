@@ -133,8 +133,10 @@ classified before the tests pass (`page-access-readonly.test.js`).
 
 Not covered yet: **plugin pages** can only be shown or hidden, not made view only (a plugin's own API
 is not gated). Some actions that start in one page are owned by the area of the API they call.
-Limiting a member to some folders or playlists of a workspace (#1192) is designed but not built:
-see [scoped-roles.md](scoped-roles.md).
+A group can also limit its members to some content folders and playlists of the workspace (#1192,
+the **What they can reach** section of the group editor): see [scoped-roles.md](scoped-roles.md).
+Unlike hiding, that is a permission boundary: everything outside the scope answers 404, and every API
+but content, folders and playlists answers 403 `scope_restricted`.
 
 Reviews (`/api/approvals`): **Submit for review**, **Withdraw** and **Publish approved version** are
 writes to the item's own area (Playlists, Content, Slides, Widgets or Layouts), so a group that hides
@@ -172,7 +174,7 @@ is turned off instead of uploading.
 | | |
 | --- | --- |
 | `GET /` | `{ groups, members, core_pages: [{ id, api_gated, write_gated }], plugin_pages, locked_for_admins }`. `plugin_pages` lists every page of every plugin the server knows, loaded or not. |
-| `POST /` | `{ name, description?, everyone?, hidden_pages?, readonly_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids? }` |
+| `POST /` | `{ name, description?, everyone?, hidden_pages?, readonly_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids?, scope? }` (`scope`: see [scoped-roles.md](scoped-roles.md)) |
 | `PUT /:id` | the same fields, each optional; `member_ids` replaces the list |
 | `DELETE /:id` | |
 
@@ -183,6 +185,8 @@ core pages for the active workspace, and `readonly_pages` the view-only ones.
 
 ## Data
 
-`member_groups` (with `readonly_pages`, a JSON list of core page ids) and `member_group_members`, workspace-scoped, not replicated by the mesh. A trust export
+`member_groups` (with `readonly_pages`, a JSON list of core page ids, and `scope_mode`), `member_group_members` and
+`member_group_scopes` (#1192), workspace-scoped. A scale-out replica receives all three (lib/mesh/replication.js TABLES), so
+it hides pages and keeps scopes for the reads it answers. A trust export
 carries them (category `members`); an organization import skips them (they name people, who arrive as
 invites), and a whole-server restore restores them.

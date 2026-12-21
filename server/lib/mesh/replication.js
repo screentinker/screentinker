@@ -286,6 +286,14 @@ const TABLES = Object.freeze([
   { table: 'users',                pk: 'id', scope: 'user' },
   { table: 'organization_members', pk: 'id', scope: { via: 'organization_id', parent: 'organizations' } },
   { table: 'workspace_members',    pk: 'id', scope: 'workspace_id' },
+  /*
+   * Member groups (#1153) and their scopes (#1192, lib/resource-scope.js). A replica answers reads of
+   * a copied workspace itself, so it needs them to hide pages and, above all, to keep a person
+   * limited to some folders and playlists from reading the rest of the copy.
+   */
+  { table: 'member_groups',        pk: 'id', scope: 'workspace_id' },
+  { table: 'member_group_members', pk: ['group_id', 'user_id'], scope: { via: 'group_id', parent: 'member_groups' } },
+  { table: 'member_group_scopes',  pk: ['group_id', 'kind', 'resource_id'], scope: { via: 'group_id', parent: 'member_groups' } },
   { table: 'content_folders',      pk: 'id', scope: 'workspace_id' },
   { table: 'content',              pk: 'id', scope: 'workspace_id' },
   { table: 'custom_fonts',         pk: 'id', scope: 'workspace_id' },

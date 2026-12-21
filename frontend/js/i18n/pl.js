@@ -11955,6 +11955,7 @@ export default {
   'activity.ev.org_member_left': "opuszczono organizację",
   'activity.ev.org_ownership_transferred': "przeniesiono własność organizacji",
   'activity.ev.org_renamed': "zmieniono nazwę organizacji",
+  'activity.ev.member_group_scope_changed': "zmieniono, do czego ma dostęp grupa członków",
   'activity.ev.org_live_field_patch_setting_changed': "zmieniono ustawienie aktualizacji pól na żywo",
   'activity.ev.org_pdf_resolution_setting_changed': "zmieniono ustawienie rozdzielczości PDF",
   'activity.ev.org_sso_created': "dodano dostawcę logowania jednokrotnego",

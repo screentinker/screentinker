@@ -15,6 +15,10 @@
  * access helpers. That is a superset by design (a false positive costs a line in the doc; a false
  * negative is a path nobody checks), but it cannot see a handler that reaches these tables only
  * through a lib function, so the doc lists those by hand.
+ *
+ * test/scoped-roles-classification.test.js requires this file: every handler it lists must resolve to
+ * a classified router (lib/resource-scope.js ROUTERS, APP_ROUTES), and every handler of a scope-aware
+ * router must be in that test's table, whether or not this listing flags it.
  */
 
 const fs = require('fs');
@@ -28,9 +32,10 @@ const HELPERS = ['checkContentRead', 'checkContentWrite', 'contentWritable', 'co
 
 const SQL_RX = new RegExp(`\\b(?:FROM|JOIN|UPDATE|INTO)\\s+(${TABLES.join('|')})\\b`, 'g');
 const WORD_RX = new RegExp(`\\b(${IDS.concat(HELPERS).join('|')})\\b`, 'g');
-const ROUTE_RX = /^\s*(router|app|r)\.(get|post|put|patch|delete|all)\(\s*(['"`])([^'"`]*)\3/;
+const ROUTE_RX = /^\s*(router|app|r)\.(get|post|put|patch|delete|all|head)\(\s*(['"`])([^'"`]*)\3/;
 
-function handlersIn(file) {
+/* Every route handler in a file: { line, method, route, body, hits }. `hits` is what it touches (maybe empty). */
+function allHandlers(file) {
   const lines = fs.readFileSync(file, 'utf8').split('\n');
   const starts = [];
   lines.forEach((line, i) => {
@@ -44,17 +49,26 @@ function handlersIn(file) {
     const hits = new Set();
     for (const m of body.matchAll(SQL_RX)) hits.add(m[1]);
     for (const m of body.matchAll(WORD_RX)) hits.add(m[1]);
-    if (hits.size) out.push({ line: s.i + 1, method: s.method, route: s.route, hits: [...hits].sort() });
+    out.push({ line: s.i + 1, method: s.method, route: s.route, body, hits: [...hits].sort() });
   });
   return out;
 }
 
-function main(argv) {
+/* The handlers that touch a scoped resource. */
+function handlersIn(file) { return allHandlers(file).filter((h) => h.hits.length); }
+
+/* Every flagged handler of every route file and server.js: { file (relative to server/), line, method, route, hits }. */
+function inventory() {
   const files = fs.readdirSync(path.join(ROOT, 'routes')).filter((n) => n.endsWith('.js')).sort()
     .map((n) => path.join('routes', n));
   files.push('server.js');
   const all = [];
-  for (const rel of files) for (const h of handlersIn(path.join(ROOT, rel))) all.push({ file: rel, ...h });
+  for (const rel of files) for (const h of handlersIn(path.join(ROOT, rel))) all.push({ file: rel, line: h.line, method: h.method, route: h.route, hits: h.hits });
+  return all;
+}
+
+function main(argv) {
+  const all = inventory();
 
   if (argv.includes('--summary')) {
     const byFile = new Map();
@@ -73,4 +87,5 @@ function main(argv) {
   }
 }
 
-main(process.argv.slice(2));
+if (require.main === module) main(process.argv.slice(2));
+module.exports = { ROOT, allHandlers, handlersIn, inventory };

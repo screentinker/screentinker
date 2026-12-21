@@ -1145,10 +1145,17 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
     // Plus the core pages this person's member groups hide in the active workspace (lib/page-access.js).
     // Hidden plugin pages are left out of GET /api/plugin-pages instead.
     // #1153 step 3: readonly_pages, the core pages they may see but not change (never one hidden).
+    // #1192: a person limited to some folders and playlists (lib/resource-scope.js) gets `scope` (the
+    // folders and playlists they reach) and every page but Content and Playlists hidden: the other
+    // pages' APIs answer them 403 scope_restricted.
     ...(() => {
-      const access = require('../lib/page-access').accessForReq(db, req);
-      const hidden = [...new Set([...hiddenPages(), ...access.core])];
-      return { hidden_pages: hidden, readonly_pages: [...access.readonly].filter((p) => !hidden.includes(p)) };
+      const pa = require('../lib/page-access');
+      const rscope = require('../lib/resource-scope');
+      const access = pa.accessForReq(db, req);
+      const scope = req.workspaceId ? rscope.describeScope(db, req, req.workspaceId) : null;
+      const byScope = scope ? rscope.pagesHiddenByScope(Object.keys(pa.CORE_PAGES)) : [];
+      const hidden = [...new Set([...hiddenPages(), ...access.core, ...byScope])];
+      return { hidden_pages: hidden, readonly_pages: [...access.readonly].filter((p) => !hidden.includes(p)), scope };
     })(),
     // 3.0: everything the app shell needs to pick a menu, a first-run route and a trial banner,
     // without a second request. See accountSummary().

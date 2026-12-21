@@ -17,6 +17,10 @@ const { PLATFORM_ROLES } = require('../middleware/auth');
 // Phase 2.2c: workspace-aware access. Mirrors devices.js / content.js.
 const { resourceAccess, denyReadOnly } = require('../lib/tenancy');
 const { asText } = require('../lib/api-errors');
+// #1192 scoped roles: a person limited to some folders sees and changes only those and the folders
+// below them. The folders granted to them (the anchors) are the admin's: they cannot rename, move or
+// delete those, and they cannot create or move a folder at the root.
+const rscope = require('../lib/resource-scope');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -47,17 +51,25 @@ function accessibleFolder(req, folderId, requireWrite = false) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(row.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) return null;
+  // #1192: a folder outside the person's scope reads exactly like one that does not exist.
+  const scope = rscope.scopeFor(db, req, row.workspace_id);
+  if (scope && !scope.folders.has(row.id)) return null;
   if (requireWrite && !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') return null;
-  return { row, ctx };
+  return { row, ctx, scope };
 }
 
 // List folders accessible to the caller in their current workspace.
 // Includes platform-template folders (workspace_id IS NULL) for everyone.
 router.get('/', (req, res) => {
   if (!req.workspaceId) return res.json([]);
+  const scope = rscope.scopeFor(db, req, req.workspaceId);
+  const inScope = rscope.folderSql(scope, 'f');
+  // security-ok(sql-dynamic): the only addition is lib/resource-scope's fixed fragment, its value bound.
   const rows = db.prepare(
-    'SELECT * FROM content_folders WHERE (workspace_id = ? OR workspace_id IS NULL) ORDER BY name COLLATE NOCASE'
-  ).all(req.workspaceId);
+    'SELECT f.* FROM content_folders f WHERE (f.workspace_id = ? OR f.workspace_id IS NULL)' + inScope.sql + ' ORDER BY f.name COLLATE NOCASE'
+  ).all(req.workspaceId, ...inScope.params);
+  // A scoped person's granted folders are the roots of their tree: the parent above is not theirs.
+  if (scope) for (const r of rows) if (scope.anchors.has(r.id)) { r.parent_id = null; r.scope_root = true; }
   res.json(rows);
 });
 
@@ -85,6 +97,8 @@ router.post('/', (req, res) => {
   }
 
   const parentId = req.body.parent_id || null;
+  // #1192: a scoped person makes folders inside their own, never at the root.
+  if (!parentId && rscope.isScoped(db, req, req.workspaceId)) return res.status(403).json(rscope.folderRequiredBody());
   if (parentId) {
     const parent = accessibleFolder(req, parentId, true);
     if (!parent || parent.row.id === null) return res.status(400).json({ error: 'Invalid parent_id' });
@@ -107,6 +121,8 @@ router.put('/:id', (req, res) => {
   const access = accessibleFolder(req, req.params.id, true);
   if (!access || access.row.id === null) return res.status(404).json({ error: 'Folder not found' });
   const folder = access.row;
+  // #1192: a granted folder is the admin's anchor; renaming or moving it is theirs to do.
+  if (access.scope && access.scope.anchors.has(folder.id)) return res.status(403).json(rscope.refusedBody());
 
   const updates = [];
   const values = [];
@@ -124,6 +140,7 @@ router.put('/:id', (req, res) => {
   if (req.body.parent_id !== undefined) {
     const newParent = req.body.parent_id || null;
     if (newParent === folder.id) return res.status(400).json({ error: 'Folder cannot be its own parent' });
+    if (!newParent && access.scope) return res.status(403).json(rscope.folderRequiredBody());
     if (newParent) {
       const parent = accessibleFolder(req, newParent, true);
       if (!parent || parent.row.id === null) return res.status(400).json({ error: 'Invalid parent_id' });
@@ -158,6 +175,7 @@ router.put('/:id', (req, res) => {
 router.delete('/:id', (req, res) => {
   const access = accessibleFolder(req, req.params.id, true);
   if (!access || access.row.id === null) return res.status(404).json({ error: 'Folder not found' });
+  if (access.scope && access.scope.anchors.has(access.row.id)) return res.status(403).json(rscope.refusedBody());
 
   db.prepare('DELETE FROM content_folders WHERE id = ?').run(access.row.id);
   res.json({ success: true });

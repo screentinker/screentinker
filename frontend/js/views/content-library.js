@@ -135,6 +135,9 @@ function destination() {
     const f = folderById().get(state.location.folderId);
     if (f) return { folderId: f.id, label: folderPathOf(f) };
   }
+  // #1192: someone limited to some folders cannot add at the root; their first folder is the default.
+  const scopeRoot = state.folders.find((x) => x.scope_root);
+  if (scopeRoot) return { folderId: scopeRoot.id, label: folderPathOf(scopeRoot) };
   return { folderId: null, label: rootLabel() };
 }
 

@@ -43,6 +43,9 @@ const storageLocations = require('../lib/storage/locations');
 const storageServe = require('../lib/storage/serve');
 const revisionsLib = require('../lib/revisions');
 const libraryLib = require('../lib/content-library');
+// #1192 scoped roles: a person limited to some folders and playlists sees and changes only content in
+// those folders (and below). Every list, search and by-id check in this file asks lib/resource-scope.
+const rscope = require('../lib/resource-scope');
 const audioTracks = require('../lib/content-audio-tracks');
 // IPTV/HLS: the URL gates (server-fetched vs player-opened) and the live mime live
 // in one place so the route, the PUT boundary and the tests share one definition.
@@ -89,6 +92,10 @@ router.get('/', (req, res) => {
   const folderId = req.query.folder_id;
   let sql = ' FROM content c WHERE (c.workspace_id = ? OR c.workspace_id IS NULL)';
   const params = [req.workspaceId];
+  // #1192: a scoped person's library, search and paging are over their folders only.
+  const inScope = rscope.contentSql(rscope.scopeFor(db, req, req.workspaceId), 'c');
+  sql += inScope.sql;
+  params.push(...inScope.params);
   // #157: by default hide expired/deactivated content (the "live" set). ?include_expired=1
   // returns everything so the library's "Show expired" view can surface + restore them.
   // The library's status filter (lib/content-library.js STATUS_SQL) decides liveness itself.
@@ -197,7 +204,7 @@ router.get('/', (req, res) => {
 // The counts beside the library's navigation (All content, Recently added, Unused).
 router.get('/library-summary', (req, res) => {
   if (!req.workspaceId) return res.json({ all: 0, recent: 0, unused: 0, recent_days: libraryLib.RECENT_DAYS });
-  res.json(libraryLib.summary(db, req.workspaceId));
+  res.json(libraryLib.summary(db, req.workspaceId, rscope.scopeFor(db, req, req.workspaceId)));
 });
 
 /*
@@ -211,6 +218,8 @@ router.get('/library-summary', (req, res) => {
 router.post('/:id/bundle-preview', async (req, res) => {
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
   if (!content) return res.status(404).json({ error: 'Content not found' });
+  // #1192: outside the caller's scope reads exactly like an unknown id.
+  if (!rscope.contentAllowed(db, req, content)) return res.status(404).json({ error: 'Content not found' });
   if (content.workspace_id && content.workspace_id !== req.workspaceId) {
     // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
     if (!workspaceReachable(req, content.workspace_id)) return res.status(404).json({ error: 'Content not found' });
@@ -238,9 +247,11 @@ router.post('/:id/bundle-preview', async (req, res) => {
 // Get folders list for the caller's current workspace.
 router.get('/folders', (req, res) => {
   if (!req.workspaceId) return res.json([]);
+  const inScope = rscope.contentSql(rscope.scopeFor(db, req, req.workspaceId), 'c');
+  // security-ok(sql-dynamic): the only addition is lib/resource-scope's fixed fragment, its value bound.
   const folders = db.prepare(
-    'SELECT folder, COUNT(*) as count FROM content WHERE folder IS NOT NULL AND (workspace_id = ? OR workspace_id IS NULL) GROUP BY folder ORDER BY folder'
-  ).all(req.workspaceId);
+    'SELECT c.folder AS folder, COUNT(*) as count FROM content c WHERE c.folder IS NOT NULL AND (c.workspace_id = ? OR c.workspace_id IS NULL)' + inScope.sql + ' GROUP BY c.folder ORDER BY c.folder'
+  ).all(req.workspaceId, ...inScope.params);
   res.json(folders);
 });
 
@@ -344,6 +355,8 @@ router.post('/', checkStorageLimit, uploadPreflight, uploadContentFilesGuarded, 
         return res.status(400).json({ error: 'Invalid folder_id for this workspace' });
       }
     }
+    // #1192: a scoped person uploads into one of their folders, never the root or another folder.
+    if (scopedFolderRefused(req, res, folderId)) { discardUploads(req); return; }
 
     /*
      * ⚠️ SNIFF THE WHOLE BATCH BEFORE INGESTING ANY OF IT. The loop used to stop at the first
@@ -497,6 +510,7 @@ router.post('/uploads', checkStorageLimit, (req, res) => {
       return res.status(400).json({ error: 'Invalid folder_id for this workspace' });
     }
   }
+  if (scopedFolderRefused(req, res, folderId || null)) return;
 
   const session = uploadSession.create({
     workspaceId: req.workspaceId, userId: req.user.id,
@@ -627,6 +641,9 @@ router.post('/uploads/:id/finalize', async (req, res) => {
     });
   }
 
+  // #1192: the scope may have changed since the session opened; the folder must still be reachable.
+  if (scopedFolderRefused(req, res, session.folder_id || null)) { uploadSession.discard(session); return; }
+
   try {
     const content = await ingestUploadedFile({
       file: uploadSession.stageForIngest(session),
@@ -677,8 +694,20 @@ router.delete('/uploads/:id', (req, res) => {
 // The library's destination for a no-bytes item (remote URL, YouTube, live stream, HDMI input, hold):
 // a folder of THIS workspace, or the root. Same rule as an upload's folder_id. Returns
 // { ok, folderId } or sends the 400 itself.
+/*
+ * #1192: whether a scoped person may add content to this folder of the request's workspace (null =
+ * the root). Sends 403 scope_folder_required and returns true when not. Everyone else: false.
+ */
+function scopedFolderRefused(req, res, folderId) {
+  const scope = rscope.scopeFor(db, req, req.workspaceId);
+  if (!scope || (folderId && scope.folders.has(String(folderId)))) return false;
+  res.status(403).json(rscope.folderRequiredBody());
+  return true;
+}
+
 function bodyFolder(req, res) {
   const folderId = (req.body && req.body.folder_id) || null;
+  if (scopedFolderRefused(req, res, folderId)) return { ok: false };
   if (!folderId) return { ok: true, folderId: null };
   const target = db.prepare('SELECT workspace_id FROM content_folders WHERE id = ?').get(String(folderId));
   if (!target || target.workspace_id !== req.workspaceId) {
@@ -879,6 +908,7 @@ function contentNotFound(res) {
 
 // Can the caller see this row at all? A platform template is visible to everyone.
 function contentVisible(req, content) {
+  if (!rscope.contentAllowed(db, req, content)) return false;   // #1192: outside the scope = not found
   return !content.workspace_id || workspaceReachable(req, content.workspace_id);
 }
 
@@ -890,6 +920,7 @@ function checkContentRead(req, res) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(content.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) return contentNotFound(res);
+  if (!rscope.contentAllowed(db, req, content)) return contentNotFound(res);   // #1192
   return content;
 }
 
@@ -906,6 +937,7 @@ function checkContentWrite(req, res) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(content.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) return contentNotFound(res);
+  if (!rscope.contentAllowed(db, req, content)) return contentNotFound(res);   // #1192
   // Workspace_viewer is read-only; acting-as (platform_admin or org owner/admin) and editor/admin pass.
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
@@ -931,6 +963,7 @@ function contentWritable(req, content) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(content.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) return false;
+  if (!rscope.contentAllowed(db, req, content)) return false;   // #1192
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') return false;
   // CORPORATE: same rule as checkContentWrite (batch delete / move of head office's media).
   try { require('../lib/corporate/guard').assertMediaWritable(req, 'content', content.id); } catch (e) {
@@ -1138,6 +1171,11 @@ router.post('/batch/move', (req, res) => {
       }
     }
   }
+  // #1192: a scoped person moves only into one of their folders, never to the root or elsewhere.
+  for (const content of rows) {
+    const scope = content.workspace_id && rscope.scopeFor(db, req, content.workspace_id);
+    if (scope && !(folderId && scope.folders.has(String(folderId)))) return res.status(403).json(rscope.folderRequiredBody());
+  }
 
   db.transaction(() => {
     const stmt = db.prepare('UPDATE content SET folder_id = ? WHERE id = ?');
@@ -1154,6 +1192,12 @@ router.post('/batch/move', (req, res) => {
  * smartPlaylistsUsingTags: the workspace's smart playlists with a tag rule naming one of `tags`, in
  * the rules being edited or the released ones.
  */
+// #1192: the playlists of a list a scoped person may see named (their own); everyone else sees all.
+function visiblePlaylists(req, list) {
+  const scope = rscope.scopeFor(db, req, req.workspaceId);
+  return scope ? list.filter((p) => scope.playlists.has(p.id)) : list;
+}
+
 function smartPlaylistsUsingTags(workspaceId, tags) {
   const want = new Set(tags);
   const out = [];
@@ -1180,7 +1224,7 @@ router.get('/tags/usage', (req, res) => {
   const raw = req.query.tag === undefined ? [] : [].concat(req.query.tag).slice(0, 50);
   const tags = normalizeTags(raw.map(String));
   if (tags === false) return res.status(400).json({ error: 'tag must be one or more labels' });
-  res.json({ smart_playlists: smartPlaylistsUsingTags(req.workspaceId, tags) });
+  res.json({ smart_playlists: visiblePlaylists(req, smartPlaylistsUsingTags(req.workspaceId, tags)) });
 });
 
 /*
@@ -1197,6 +1241,8 @@ router.post('/tags/rename', (req, res) => {
   if (!from || !from.length || !to || !to.length) return res.status(400).json({ error: 'from and to must each be a tag label' });
   const [a, b] = [from[0], to[0]];
   if (a === b) return res.status(400).json({ error: 'The new name is the same as the old one' });
+  // #1192: a rename changes every item with the tag and the smart rules of the whole workspace.
+  if (rscope.isScoped(db, req, req.workspaceId)) return res.status(403).json(rscope.refusedBody());
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(req.workspaceId);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) return res.status(404).json({ error: 'Workspace not found' });
@@ -1250,7 +1296,15 @@ router.post('/tags/rename', (req, res) => {
 router.get('/:id/usage', (req, res) => {
   const content = checkContentRead(req, res);
   if (!content) return;
-  res.json(libraryLib.usageDetail(db, content));
+  const usage = libraryLib.usageDetail(db, content);
+  // #1192: a scoped person sees the names of their own playlists only; the counts stay whole.
+  const scope = content.workspace_id && rscope.scopeFor(db, req, content.workspace_id);
+  if (scope) {
+    const hidden = usage.playlists.filter((p) => !scope.playlists.has(p.id)).length;
+    usage.playlists = usage.playlists.filter((p) => scope.playlists.has(p.id));
+    usage.elsewhere = { ...usage.elsewhere, other_playlists: hidden };
+  }
+  res.json(usage);
 });
 
 // Batch tag: add and/or remove labels on many items. Tags are live metadata (never a draft) and
@@ -1292,7 +1346,7 @@ router.post('/batch/tags', (req, res) => {
   }
   // QA pass 9: say which smart playlists choose by a removed tag (the library asks before, this is
   // for every other caller of the API).
-  const smart = remove.length ? smartPlaylistsUsingTags(req.workspaceId, remove).map((p) => ({ id: p.id, name: p.name, tags: p.tags })) : [];
+  const smart = remove.length ? visiblePlaylists(req, smartPlaylistsUsingTags(req.workspaceId, remove)).map((p) => ({ id: p.id, name: p.name, tags: p.tags })) : [];
   res.json({ success: true, updated: rows.length, ...(smart.length ? { smart_playlists_using_removed: smart } : {}) });
 });
 
@@ -1455,6 +1509,9 @@ router.put('/:id', (req, res) => {
         return res.status(403).json({ error: 'Cannot move content to a folder in another workspace' });
       }
     }
+    // #1192: a scoped person keeps content inside their folders.
+    const scope = content.workspace_id && rscope.scopeFor(db, req, content.workspace_id);
+    if (scope && !(folder_id && scope.folders.has(String(folder_id)))) return res.status(403).json(rscope.folderRequiredBody());
     updates.push('folder_id = ?');
     values.push(folder_id || null);
   }

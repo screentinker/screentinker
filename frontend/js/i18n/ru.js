@@ -12087,6 +12087,7 @@ export default {
   'activity.ev.org_member_left': "покинул(а) организацию",
   'activity.ev.org_ownership_transferred': "передал(а) права владения организацией",
   'activity.ev.org_renamed': "переименовал(а) организацию",
+  'activity.ev.member_group_scope_changed': "изменил(а), к чему есть доступ у группы участников",
   'activity.ev.org_live_field_patch_setting_changed': "изменил(а) настройку обновления полей в реальном времени",
   'activity.ev.org_pdf_resolution_setting_changed': "изменил(а) настройку разрешения PDF",
   'activity.ev.org_sso_created': "добавил(а) провайдера единого входа",

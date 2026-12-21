@@ -11649,6 +11649,7 @@ export default {
   'activity.ev.org_member_left': "組織から退出しました",
   'activity.ev.org_ownership_transferred': "組織の所有権を移転しました",
   'activity.ev.org_renamed': "組織の名前を変更しました",
+  'activity.ev.member_group_scope_changed': "メンバーグループがアクセスできる範囲を変更しました",
   'activity.ev.org_live_field_patch_setting_changed': "ライブフィールド更新の設定を変更しました",
   'activity.ev.org_pdf_resolution_setting_changed': "PDF解像度の設定を変更しました",
   'activity.ev.org_sso_created': "シングルサインオンのプロバイダーを追加しました",

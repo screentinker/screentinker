@@ -91,7 +91,17 @@ function canWriteWorkspace(socket, workspaceId) {
   if (!ws) return false;
   const ctx = accessContext(socket.userId, socket.userRole, ws);
   if (!ctx) return false;
+  if (scopedIn(socket, ws.id)) return false;   // #1192: screens are not a scoped kind yet
   return ctx.actingAs || ctx.workspaceRole === 'workspace_editor' || ctx.workspaceRole === 'workspace_admin';
+}
+
+/*
+ * #1192 scoped roles (lib/resource-scope.js): a person limited to some folders and playlists in a
+ * workspace does nothing with its screens over this socket, reads included (watching, screenshots),
+ * and does not join its room. Stopping a session they already started stays allowed ('stop').
+ */
+function scopedIn(socket, workspaceId) {
+  try { return !!require('../lib/resource-scope').scopeForUser(db, socket.userId, socket.userRole, workspaceId); } catch (_) { return true; }
 }
 
 /*
@@ -121,6 +131,7 @@ function canActOnDevice(socket, deviceId, tier /* 'read' | 'write' | 'stop' */) 
   if (!ws) return false;
   const ctx = accessContext(socket.userId, socket.userRole, ws);
   if (!ctx) return false;
+  if (tier !== 'stop' && scopedIn(socket, ws.id)) return false;
   if (tier === 'read') return ctx.actingAs || !!ctx.workspaceRole; // viewer/editor/admin all OK
   // write tier: platform_admin or org admin (actingAs), workspace_editor or workspace_admin
   const writer = ctx.actingAs || ctx.workspaceRole === 'workspace_editor' || ctx.workspaceRole === 'workspace_admin';
@@ -199,7 +210,7 @@ module.exports = function setupDashboardSocket(io) {
     // Platform roles additionally join the unclaimed-device room, so live events about a screen
     // that has registered but not yet been paired reach the one operator allowed to see it,
     // instead of being dropped for want of a room. See lib/socket-rooms UNCLAIMED_ROOM.
-    const wsIds = accessibleWorkspaceIds(socket.userId, socket.userRole);
+    const wsIds = accessibleWorkspaceIds(socket.userId, socket.userRole).filter((id) => !scopedIn(socket, id));
     const rooms = roomsForDashboard(wsIds, isPlatformRole(socket.userRole), socket.currentWorkspaceId);
     for (const room of rooms) socket.join(room);
     // Per-user room, used ONLY to find this user's sockets for disconnectUserSockets — nothing is
@@ -752,6 +763,21 @@ module.exports.dropUserFromWorkspace = function dropUserFromWorkspace(userId, wo
  * reads organization roles fresh on every request, so nothing is stale there and no new sign-in is
  * needed; the open dashboard holds a copy of their role, though, and re-reads it on this.
  */
+/*
+ * #1192: a member group's scope changed in this workspace. Take every member now limited there out of
+ * its socket room (their writes and reads are refused live anyway), and tell their dashboards to re-read /me.
+ */
+module.exports.applyScopes = function applyScopes(workspaceId) {
+  if (!_dashboardNs || !workspaceId) return;
+  try {
+    const rscope = require('../lib/resource-scope');
+    const room = require('../lib/socket-rooms').workspaceRoom(workspaceId);
+    for (const m of db.prepare('SELECT wm.user_id, u.role FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.workspace_id = ?').all(workspaceId)) {
+      if (rscope.scopeForUser(db, m.user_id, m.role, workspaceId)) _dashboardNs.in(userRoom(m.user_id)).socketsLeave(room);
+      _dashboardNs.to(userRoom(m.user_id)).emit('dashboard:access-changed', {});
+    }
+  } catch (_) { /* best-effort: every socket action re-checks the scope live */ }
+};
 module.exports.tellAccessChanged = function tellAccessChanged(userId) {
   if (!_dashboardNs || !userId) return;
   try { _dashboardNs.to(userRoom(userId)).emit('dashboard:access-changed', {}); } catch (_) { /* best-effort */ }

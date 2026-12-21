@@ -12060,6 +12060,7 @@ export default {
   'activity.ev.org_member_left': "heeft de organisatie verlaten",
   'activity.ev.org_ownership_transferred': "heeft het eigendom van de organisatie overgedragen",
   'activity.ev.org_renamed': "heeft de organisatie hernoemd",
+  'activity.ev.member_group_scope_changed': "heeft gewijzigd waar een ledengroep bij kan",
   'activity.ev.org_live_field_patch_setting_changed': "heeft de instelling voor live veldupdates gewijzigd",
   'activity.ev.org_pdf_resolution_setting_changed': "heeft de instelling voor PDF-resolutie gewijzigd",
   'activity.ev.org_sso_created': "heeft een single sign-on-provider toegevoegd",

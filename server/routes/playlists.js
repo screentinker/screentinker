@@ -21,6 +21,8 @@ const { emitMuteChanged } = require('../lib/mute-sync');
 const corpGuard = require('../lib/corporate/guard');
 const corpActor = require('../lib/corporate/actor');
 const schemaProbe = require('../lib/corporate/schema-probe');
+// #1192 scoped roles (lib/resource-scope.js): a person limited to some playlists reaches only those.
+const rscope = require('../lib/resource-scope');
 // Local slots and their store content (lazy: lib/corporate/fills requires the guard, which loads late).
 function corpFillsLib() { return require('../lib/corporate/fills'); }
 
@@ -242,9 +244,21 @@ function loadPlaylistAccess(req, res, requireWrite, opts = {}) {
   const ws = playlist && playlist.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(playlist.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) { res.status(404).json({ error: 'playlist not found' }); return null; }
+  /*
+   * #1192: scoped in the PLAYLIST's workspace (never the header's), a playlist that is not granted
+   * reads exactly like one that does not exist. A write to a granted one may not name what is not
+   * scoped yet (widgets, nested playlists, layouts, slots, smart rules) or content outside the scope.
+   */
+  const scope = rscope.scopeFor(db, req, playlist.workspace_id);
+  if (scope && !rscope.playlistInScope(scope, playlist)) { res.status(404).json({ error: 'playlist not found' }); return null; }
   if (requireWrite && !ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
   }
+  if (requireWrite && scope) {
+    const refusal = scopedBodyRefusal(scope, req.body);
+    if (refusal) { res.status(refusal.status).json(refusal.body); return null; }
+  }
+  req.playlistScope = scope;
   /*
    * #714 admin-only playlists: a workspace admin can lock a playlist so only an admin may edit,
    * reorder or delete it. Like the corporate guard below, this one check covers every CONTENT-edit
@@ -296,6 +310,41 @@ function adminLockRefused(req, res, playlistId) {
   if (!adminLockedFor(req, playlistId)) return false;
   res.status(403).json({ error: ADMIN_LOCK_ERROR, code: 'PLAYLIST_ADMIN_LOCKED' });
   return true;
+}
+
+/*
+ * #1192: what a scoped person's write to a granted playlist may not carry. Keys present at all (any
+ * value, null included, because null changes them too): smart rules and the playlist's layout. Keys
+ * that name another kind of thing (non-null anywhere in the body, items of a paste included): widgets,
+ * nested playlists, layout items, slots, layout zone sources. Every content id (content_id, content_ids)
+ * must be in the scope; one that is not answers like an unknown id. A body nested deeper than any the
+ * routes take is refused rather than half read.
+ */
+const SCOPED_REFUSED_KEYS = Object.freeze(['smart_rules', 'layout_id', 'zone_map']);
+const SCOPED_REFUSED_REFS = new Set(['widget_id', 'child_playlist_id', 'layout_ref_id', 'slot_id', 'zone_sources']);
+function scopedBodyRefusal(scope, body) {
+  if (!body || typeof body !== 'object') return null;
+  if (SCOPED_REFUSED_KEYS.some((k) => Object.prototype.hasOwnProperty.call(body, k))) return { status: 403, body: rscope.refusedBody() };
+  const contentIds = [];
+  let refused = false;
+  (function walk(v, depth) {
+    if (refused || v === null || typeof v !== 'object') return;
+    if (depth > 12) { refused = true; return; }
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    for (const [k, x] of Object.entries(v)) {
+      if (SCOPED_REFUSED_REFS.has(k) && x !== null && x !== undefined && x !== '' && x !== false) { refused = true; return; }
+      if (k === 'content_id' && x !== null && x !== undefined && x !== '') contentIds.push(String(x));
+      if (k === 'content_ids' && Array.isArray(x)) for (const y of x) if (y !== null && y !== undefined) contentIds.push(String(y));
+      walk(x, depth + 1);
+    }
+  })(body, 0);
+  if (refused) return { status: 403, body: rscope.refusedBody() };
+  const stmt = db.prepare('SELECT id, workspace_id, folder_id FROM content WHERE id = ?');
+  for (const id of contentIds) {
+    const row = stmt.get(id);
+    if (row && !rscope.contentInScope(scope, row)) return { status: 404, body: { error: 'Content not found' } };
+  }
+  return null;
 }
 
 function requirePlaylistRead(req, res, next) {
@@ -1508,6 +1557,9 @@ function itemPosition(v) {
 
 router.get('/', (req, res) => {
   if (!req.workspaceId) return res.json([]);
+  // #1192: a scoped person lists their granted playlists only.
+  const listScope = rscope.playlistSql(rscope.scopeFor(db, req, req.workspaceId), 'p');
+  // security-ok(sql-dynamic): the only interpolation is lib/resource-scope's fixed fragment, its value bound.
   const playlists = db.prepare(`
     SELECT p.*, COUNT(DISTINCT pi.id) as item_count, COUNT(DISTINCT d.device_id) as display_count,
            EXISTS(SELECT 1 FROM playlist_items z WHERE z.playlist_id = p.id AND z.zone_id IS NOT NULL) as zoned,
@@ -1523,10 +1575,10 @@ router.get('/', (req, res) => {
     -- Resolved, so "used by N screens" counts the screens that actually play it, inherited ones
     -- included. The raw column undercounts every group- and wall-driven display.
     LEFT JOIN device_resolved_playlist d ON d.playlist_id = p.id
-    WHERE p.workspace_id = ?
+    WHERE p.workspace_id = ?${listScope.sql}
     GROUP BY p.id
     ORDER BY p.name ASC
-  `).all(req.workspaceId);
+  `).all(req.workspaceId, ...listScope.params);
   // Screens a head office mandate has paused this playlist on (would play it, play head office's).
   const paused = require('../lib/corporate/resolve').pausedCounts(db, req.workspaceId);
   for (const p of playlists) p.paused_count = paused.get(p.id) || 0;
@@ -1546,6 +1598,8 @@ router.post('/', (req, res) => {
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     return res.status(403).json({ error: 'Read-only access' });
   }
+  // #1192: a new playlist would be in no grant, so its scoped creator would lose it at once.
+  if (rscope.isScoped(db, req, req.workspaceId)) return res.status(403).json(rscope.refusedBody());
   const name = req.body.name === undefined || req.body.name === null ? '' : asText(req.body.name);
   if (name === null) return res.status(400).json({ error: 'name must be text', field: 'name' });
   if (!name.trim()) return res.status(400).json({ error: 'name required' });
@@ -1591,6 +1645,8 @@ router.post('/smart-preview', (req, res) => {
   if (!req.workspaceId) return res.status(400).json({ error: 'No active workspace' });
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(req.workspaceId);
   if (!ws || !resourceAccess(req, ws)) return res.status(403).json({ error: 'Access denied' });
+  // #1192: rules select across the whole workspace, so a scoped person cannot try them.
+  if (rscope.isScoped(db, req, req.workspaceId)) return res.status(403).json(rscope.refusedBody());
   const rules = smartPlaylist.normalizeRules(req.body && req.body.smart_rules);
   if (!rules) return res.status(400).json({ error: SMART_RULES_ERROR });
   // #1004: editing an existing playlist's rules, the "On this day" preview is evaluated in that
@@ -2081,6 +2137,11 @@ router.put('/:id', requirePlaylistWrite, (req, res) => {
 
 // Publish playlist — snapshot current items and push to devices
 router.post('/:id/publish', requirePlaylistWrite, (req, res) => {
+  // #1192: reviews are not available to scoped people yet (phase 2), so where publishing needs one
+  // they are told so instead of being sent to a review they cannot open.
+  if (req.playlistScope && require('../lib/release-policy').approvalRequired(db, req.playlist.workspace_id)) {
+    return res.status(403).json(rscope.reviewUnavailableBody());
+  }
   // ⚠️ Refuse a nested reference that expands to nothing — a documented black screen on
   // BrightSign XD and Samsung Tizen. Named so the operator knows which playlist to fill.
   const empty = emptyChildRefusal(req.params.id);
@@ -2286,6 +2347,8 @@ function scheduleWallCol() {
 
 // Delete playlist
 router.delete('/:id', requirePlaylistWrite, (req, res) => {
+  // #1192: a granted playlist is the admin's anchor.
+  if (req.playlistScope) return res.status(403).json(rscope.refusedBody());
   // Which screens are about to lose their playlist — read BEFORE the delete, because
   // devices.playlist_id is ON DELETE SET NULL and the association is gone immediately after.
   // Resolved: a device inheriting this playlist is just as affected as one pinned to it.
@@ -3439,6 +3502,8 @@ router.post('/:id/items/reorder', requirePlaylistWrite, (req, res) => {
 // workspace could assign their own playlist to a device in that workspace
 // (or vice versa). Now: device must be in the playlist's workspace.
 router.post('/:id/assign', requirePlaylistAssign, (req, res) => {
+  // #1192: screens are not a scoped kind yet.
+  if (req.playlistScope) return res.status(403).json(rscope.refusedBody());
   const { device_id } = req.body;
   if (!device_id) return res.status(400).json({ error: 'device_id required' });
 

@@ -11671,6 +11671,7 @@ export default {
   'activity.ev.org_member_left': "ने संगठन छोड़ दिया",
   'activity.ev.org_ownership_transferred': "ने संगठन का स्वामित्व स्थानांतरित किया",
   'activity.ev.org_renamed': "ने संगठन का नाम बदला",
+  'activity.ev.member_group_scope_changed': "ने बदला कि सदस्य समूह किन चीज़ों तक पहुँच सकता है",
   'activity.ev.org_live_field_patch_setting_changed': "ने लाइव फ़ील्ड अपडेट सेटिंग बदली",
   'activity.ev.org_pdf_resolution_setting_changed': "ने PDF रिज़ॉल्यूशन सेटिंग बदली",
   'activity.ev.org_sso_created': "ने एक सिंगल साइन-ऑन प्रदाता जोड़ा",

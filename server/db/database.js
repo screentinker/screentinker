@@ -6417,6 +6417,28 @@ migrationStep('#1153 view-only areas', () => {
   try { db.prepare("ALTER TABLE member_groups ADD COLUMN readonly_pages TEXT NOT NULL DEFAULT '[]'").run(); console.log('[migrate] member_groups.readonly_pages added'); } catch (_) { /* present */ }
 });
 
+migrationStep('#1192 scoped roles', () => {
+  /*
+   * lib/resource-scope.js (docs/scoped-roles.md): a member group limited to some content folders and
+   * playlists. 'all' (the default, every existing group) changes nothing. A 'limited' group reaches
+   * only its member_group_scopes rows, and none at all when it has none: the rows have no foreign key
+   * to the folder or playlist on purpose, so deleting the last grant never lifts the limit.
+   */
+  try { db.prepare("ALTER TABLE member_groups ADD COLUMN scope_mode TEXT NOT NULL DEFAULT 'all'").run(); console.log('[migrate] member_groups.scope_mode added'); } catch (_) { /* present */ }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS member_group_scopes (
+      group_id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('content_folder', 'playlist')),
+      resource_id TEXT NOT NULL,
+      added_by TEXT,
+      added_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      PRIMARY KEY (group_id, kind, resource_id),
+      FOREIGN KEY (group_id) REFERENCES member_groups(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_member_group_scopes_resource ON member_group_scopes(kind, resource_id);
+  `);
+});
+
 /*
  * A pairing code is exactly six digits (lib/numeric-code isPairingCode). The register handler, the
  * replica's forwarded provisioning and the pair routes refuse anything else.

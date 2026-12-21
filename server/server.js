@@ -2122,7 +2122,7 @@ app.use('/api/stripe', stripeRouter);
 // URL (frontend/js/utils.js hydrateAuthImages), and nothing else ever used the query form — players,
 // mesh children and native apps don't call this route. Do not bring the query parameter back.
 const { resolveSessionUser } = require('./middleware/auth');
-app.get('/api/devices/:id/screenshot', bearerAuth, resolveTenancy, tokenScopeGate, (req, res) => {
+app.get('/api/devices/:id/screenshot', bearerAuth, resolveTenancy, require('./lib/resource-scope').scopeGate('/api/devices'), tokenScopeGate, (req, res) => {
   if (req.sessionKind === 'recovery') return res.status(401).json({ error: 'User not found' });
 
   const { db: sdb } = require('./db/database');
@@ -2170,7 +2170,13 @@ function requesterCanAccessContent(req, content) {
     // An API token bound to this content's workspace (documented for scope `read`). It was
     // handed to the session resolver below, which refused it, so an integration could not read
     // back a file it had just uploaded until the item was put in a playlist.
-    if (m[1].startsWith('st_')) return require('./middleware/apiToken').tokenReadsWorkspace(m[1].trim(), content.workspace_id);
+    // #1192: and, for a person limited to some folders (lib/resource-scope.js), only content in them;
+    // a token answers for the person who minted it.
+    if (m[1].startsWith('st_')) {
+      const holder = require('./middleware/apiToken').tokenReadsWorkspace(m[1].trim(), content.workspace_id);
+      return !!holder && require('./lib/resource-scope').contentInScope(
+        require('./lib/resource-scope').scopeForUser(require('./db/database').db, holder.user_id, 'user', content.workspace_id), content);
+    }
     // Same resolver as requireAuth: a pre-TOTP token, a deleted user or an outstanding
     // forced password change all throw here and fall through to false.
     const session = resolveSessionUser(m[1]);
@@ -2180,8 +2186,9 @@ function requesterCanAccessContent(req, content) {
     // Role from the LIVE users row, not the token claim, so a demotion takes effect at once.
     if (user.role === 'platform_admin') return true;
     const { db } = require('./db/database');
-    return !!db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
-      .get(content.workspace_id, user.id);
+    if (!db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(content.workspace_id, user.id)) return false;
+    const rscope = require('./lib/resource-scope');
+    return rscope.contentInScope(rscope.scopeForUser(db, user.id, user.role, content.workspace_id), content);
   } catch { return false; }
 }
 
@@ -2793,7 +2800,12 @@ const withHiddenGate = (r, ...handlers) => { const g = mountGate(r); return g ? 
 // person's groups make view only (lib/page-access.js writeGate).
 const pageGate = (r) => require('./lib/page-access').mountGate(r.path);
 const writeGate = (r) => require('./lib/page-access').writeGate(r.path);
-const withPageGate = (r, mw) => [mw, pageGate(r), writeGate(r)].filter(Boolean);
+// #1192 scoped roles (lib/resource-scope.js): before both, the scope gate. A person limited to some
+// folders and playlists reaches only the scope-aware routers (content, folders, playlists); every
+// other router answers them 403 scope_restricted, reads included. Mounted on every router, so an
+// unclassified one is refused (test/scoped-roles-classification.test.js).
+const scopeGate = (r) => require('./lib/resource-scope').scopeGate(r.path);
+const withPageGate = (r, mw) => [mw, scopeGate(r), pageGate(r), writeGate(r)].filter(Boolean);
 for (const r of PUBLIC_ROUTERS) {
   // renderBypass routers let the public /:id/render through (req._skipAuth) before bearerAuth.
   const front = r.renderBypass
@@ -2816,7 +2828,7 @@ for (const r of AGENCY_ROUTERS) {
   // #73: capability-restricted token surface. bearerAuth + resolveTenancy + agencyGate
   // (NOT tokenScopeGate). 'agency' is off the read/write/full ladder, so these tokens
   // reach ONLY here; agencyGate enforces the playlist allowlist + bound workspace.
-  app.use(r.path, bearerAuth, resolveTenancy, agencyGate, require(r.mod));
+  app.use(r.path, bearerAuth, resolveTenancy, scopeGate(r), agencyGate, require(r.mod));
 }
 
 /*
@@ -3843,7 +3855,7 @@ function auditTokenCreate(req, action, deviceId, deviceName) {
   } catch (e) { console.warn(`[audit] ${action} for ${deviceId}: ${e && e.message}`); }
 }
 
-app.post('/api/devices/web-player', bearerAuth, resolveTenancy, requireTokenScope('full'), checkDeviceLimit, (req, res) => {
+app.post('/api/devices/web-player', bearerAuth, resolveTenancy, require('./lib/resource-scope').scopeGate('/api/devices'), requireTokenScope('full'), checkDeviceLimit, (req, res) => {
   // ⚠️ A read-only member must not create displays (and mint their enrolment keys) in the
   // workspace. Required inline: only this handler is touched, not the module-scope import.
   if (require('./lib/tenancy').denyReadOnly(req, res)) return;
@@ -3904,7 +3916,7 @@ app.post('/api/devices/web-player', bearerAuth, resolveTenancy, requireTokenScop
   });
 });
 
-app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('full'), pairTokenLimit, checkDeviceLimit, (req, res) => {
+app.post('/api/provision/pair', bearerAuth, resolveTenancy, require('./lib/resource-scope').scopeGate('/api/provision'), requireTokenScope('full'), pairTokenLimit, checkDeviceLimit, (req, res) => {
   // ⚠️ A read-only member must not claim screens into the workspace. Checked before the lockout
   // bookkeeping so a viewer's attempts neither pair nor burn the IP's guess budget.
   if (require('./lib/tenancy').denyReadOnly(req, res)) return;

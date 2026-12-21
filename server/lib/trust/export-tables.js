@@ -49,6 +49,8 @@ const EXPORTED = {
   // member groups that hide dashboard pages (lib/page-access.js)
   member_groups: { category: 'members', scope: ws() },
   member_group_members: { category: 'members', scope: via('group_id', 'member_groups') },
+  // #1192: the folders and playlists a limited group reaches (lib/resource-scope.js)
+  member_group_scopes: { category: 'members', scope: via('group_id', 'member_groups') },
   org_sso_providers: { category: 'members', scope: org() },
   org_sso_domains: { category: 'members', scope: org() },
   org_sso_only_requests: { category: 'members', scope: org() },

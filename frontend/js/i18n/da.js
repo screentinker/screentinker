@@ -11624,6 +11624,7 @@ export default {
   'activity.ev.org_member_left': "forlod organisationen",
   'activity.ev.org_ownership_transferred': "overdrog ejerskabet af organisationen",
   'activity.ev.org_renamed': "omdøbte organisationen",
+  'activity.ev.member_group_scope_changed': "ændrede, hvad en medlemsgruppe kan nå",
   'activity.ev.org_live_field_patch_setting_changed': "ændrede indstillingen for live-feltopdateringer",
   'activity.ev.org_pdf_resolution_setting_changed': "ændrede indstillingen for PDF-opløsning",
   'activity.ev.org_sso_created': "tilføjede en udbyder af single sign-on",

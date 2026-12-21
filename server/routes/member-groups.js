@@ -7,8 +7,12 @@
  * ACTIVE workspace and never takes a workspace id from the request. Workspace admins only: a group's
  * membership says who is limited, which is not for every member to read.
  *
- *   GET    /       { groups, members, core_pages, plugin_pages, locked_for_admins }
- *   POST   /       { name, description?, everyone?, hidden_pages?, readonly_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids? }
+ *   GET    /       { groups, members, core_pages, plugin_pages, locked_for_admins, scope_options }
+ *   POST   /       { name, description?, everyone?, hidden_pages?, readonly_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids?, scope? }
+ *
+ * #1192 scope: { mode: 'all' | 'limited', content_folders: [ids], playlists: [ids] } limits the group's
+ * members to those folders (and below) and playlists (lib/resource-scope.js). Ids must be of this
+ * workspace. Workspace admins in a limited group are not limited (the response says who is not).
  *   PUT    /:id    the same fields, each optional
  *   DELETE /:id
  *
@@ -26,6 +30,7 @@ const pa = require('../lib/page-access');
 const { canAdmin } = require('../lib/permissions');
 const { asText, errorBody } = require('../lib/api-errors');
 const { logActivity, getClientIp } = require('../services/activity');
+const rscope = require('../lib/resource-scope');
 
 const MAX_GROUPS = 100;
 
@@ -94,6 +99,8 @@ function readBody(req, res, { creating }) {
   if (pages.value.plugin_pages_shown) fields.plugin_pages_shown = JSON.stringify(pages.value.plugin_pages_shown);
   if (pages.value.readonly_pages) fields.readonly_pages = JSON.stringify(pages.value.readonly_pages);
   if (pages.value.plugin_pages_default) fields.plugin_pages_default = pages.value.plugin_pages_default;
+  const scope = rscope.cleanScope(db, req.workspaceId, b.scope);
+  if (scope.error) { res.status(400).json({ error: scope.error, field: 'scope' }); return null; }
 
   let memberIds;
   if (b.member_ids !== undefined) {
@@ -104,7 +111,7 @@ function readBody(req, res, { creating }) {
     const inWs = new Set(workspaceMembers(req.workspaceId).map((m) => m.id));
     if (memberIds.some((id) => !inWs.has(id))) { res.status(400).json({ error: 'member_ids must be members of this workspace' }); return null; }
   }
-  return { fields, memberIds };
+  return { fields, memberIds, scope: scope.value };
 }
 
 function setMembers(groupId, memberIds, byUser) {
@@ -116,9 +123,40 @@ function setMembers(groupId, memberIds, byUser) {
 function summary(g) {
   const hidden = pa.parseList(g.hidden_pages);
   const readonly = pa.parseCoreList(g.readonly_pages).filter((p) => !hidden.includes(p));
+  const sc = rscope.groupScopeView(db, g);
   return `${g.name}: ${g.everyone ? 'everyone' : `${membersOf(g.id).length} members`}, hides ${hidden.length ? hidden.join(', ') : 'nothing'}`
     + `${g.plugin_pages_default === 'hide' ? ', and plugin pages not listed' : ''}`
-    + `${readonly.length ? `; view only: ${readonly.join(', ')}` : ''}`;
+    + `${readonly.length ? `; view only: ${readonly.join(', ')}` : ''}`
+    + `${sc.mode === 'limited' ? `; limited to ${scopeText(sc)}` : ''}`;
+}
+
+/* "folders Lobby, Signs; playlists Lobby", or "nothing" for a limited group with no grants. */
+function scopeText(sc) {
+  const parts = [];
+  if (sc.content_folders.length) parts.push(`folders ${sc.content_folders.map((f) => f.name).join(', ')}`);
+  if (sc.playlists.length) parts.push(`playlists ${sc.playlists.map((p) => p.name).join(', ')}`);
+  return parts.length ? parts.join('; ') : 'nothing';
+}
+
+/* The group as the API shows it: page settings, its scope, and the members its scope does not limit (admins). */
+function view(g) {
+  const members = membersOf(g.id);
+  const out = { ...pa.groupView(g, members), scope: rscope.groupScopeView(db, g) };
+  if (out.scope.mode === 'limited') {
+    const ids = g.everyone ? workspaceMembers(g.workspace_id).map((m) => m.id) : members;
+    const ws = db.prepare('SELECT organization_id FROM workspaces WHERE id = ?').get(g.workspace_id);
+    out.scope.not_limited = ids.filter((id) => {
+      const m = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(g.workspace_id, id);
+      const o = ws && db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?').get(ws.organization_id, id);
+      return (m && m.role === 'workspace_admin') || (o && (o.role === 'org_owner' || o.role === 'org_admin'));
+    });
+  }
+  return out;
+}
+
+/* After any change to a group: who is limited may have changed, so open dashboards re-read it. */
+function scopesChanged(workspaceId) {
+  try { require('../ws/dashboardSocket').applyScopes(workspaceId); } catch (_) { /* best-effort */ }
 }
 
 router.get('/', (req, res) => {
@@ -126,11 +164,17 @@ router.get('/', (req, res) => {
   const rows = db.prepare('SELECT * FROM member_groups WHERE workspace_id = ? ORDER BY created_at, id').all(req.workspaceId);
   res.setHeader('Cache-Control', 'no-store');
   res.json({
-    groups: rows.map((g) => pa.groupView(g, membersOf(g.id))),
+    groups: rows.map(view),
     members: workspaceMembers(req.workspaceId),
     core_pages: Object.keys(pa.CORE_PAGES).map((id) => ({ id, api_gated: pa.CORE_PAGES[id].api.length > 0, write_gated: pa.CORE_PAGES[id].write.length > 0 || Object.values(pa.WRITE_BY_SEGMENT).some((m) => Object.values(m).includes(id)) })),
     plugin_pages: knownPluginPages(),
     locked_for_admins: pa.LOCKED_FOR_ADMINS,
+    // #1192: what a group's scope can name, for the editor's pickers.
+    scope_options: {
+      content_folders: db.prepare('SELECT id, name, parent_id FROM content_folders WHERE workspace_id = ? ORDER BY name COLLATE NOCASE').all(req.workspaceId),
+      playlists: db.prepare('SELECT id, name FROM playlists WHERE workspace_id = ? ORDER BY name COLLATE NOCASE').all(req.workspaceId),
+      scope_pages: rscope.SCOPE_PAGES,
+    },
   });
 });
 
@@ -147,10 +191,15 @@ router.post('/', (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, req.workspaceId, f.name, f.description || null, f.everyone || 0,
       f.hidden_pages || '[]', f.plugin_pages_default || 'show', f.plugin_pages_shown || '[]', f.readonly_pages || '[]', req.user.id);
     if (body.memberIds) setMembers(id, body.memberIds, req.user.id);
+    if (body.scope) rscope.setScope(db, id, body.scope, req.user.id);
   })();
   const g = db.prepare('SELECT * FROM member_groups WHERE id = ?').get(id);
   try { logActivity(req.user.id, 'member_group_created', summary(g), null, getClientIp(req), req.workspaceId); } catch (_) { /* never fail over the log line */ }
-  res.status(201).json(pa.groupView(g, membersOf(id)));
+  if (body.scope && body.scope.mode === 'limited') {
+    try { logActivity(req.user.id, 'member_group_scope_changed', `${g.name}: limited to ${scopeText(rscope.groupScopeView(db, g))}`, null, getClientIp(req), req.workspaceId); } catch (_) { /* never fail over the log line */ }
+  }
+  scopesChanged(req.workspaceId);
+  res.status(201).json(view(g));
 });
 
 router.put('/:id', (req, res) => {
@@ -160,6 +209,7 @@ router.put('/:id', (req, res) => {
   const body = readBody(req, res, { creating: false });
   if (!body) return;
   const keys = Object.keys(body.fields);
+  const scopeBefore = body.scope ? rscope.groupScopeView(db, g) : null;
   db.transaction(() => {
     if (keys.length) {
       // security-ok(sql-dynamic): column names come from readBody's fixed set, values are bound
@@ -167,18 +217,31 @@ router.put('/:id', (req, res) => {
         .run(...keys.map((k) => body.fields[k]), g.id);
     }
     if (body.memberIds) setMembers(g.id, body.memberIds, req.user.id);
+    if (body.scope) rscope.setScope(db, g.id, body.scope, req.user.id);
   })();
   const fresh = db.prepare('SELECT * FROM member_groups WHERE id = ?').get(g.id);
   try { logActivity(req.user.id, 'member_group_updated', summary(fresh), null, getClientIp(req), req.workspaceId); } catch (_) { /* never fail over the log line */ }
-  res.json(pa.groupView(fresh, membersOf(g.id)));
+  if (scopeBefore) {
+    const after = rscope.groupScopeView(db, fresh);
+    const text = (sc) => (sc.mode === 'limited' ? `limited to ${scopeText(sc)}` : 'the whole workspace');
+    if (text(scopeBefore) !== text(after)) {
+      try { logActivity(req.user.id, 'member_group_scope_changed', `${fresh.name}: ${text(scopeBefore)} -> ${text(after)}`, null, getClientIp(req), req.workspaceId); } catch (_) { /* never fail over the log line */ }
+    }
+  }
+  scopesChanged(req.workspaceId);
+  res.json(view(fresh));
 });
 
 router.delete('/:id', (req, res) => {
   if (!gate(req, res)) return;
   const g = loadGroup(req, res);
   if (!g) return;
-  db.prepare('DELETE FROM member_groups WHERE id = ?').run(g.id);
+  db.transaction(() => {
+    try { db.prepare('DELETE FROM member_group_scopes WHERE group_id = ?').run(g.id); } catch (_) { /* table absent in a bare fixture */ }
+    db.prepare('DELETE FROM member_groups WHERE id = ?').run(g.id);
+  })();
   try { logActivity(req.user.id, 'member_group_deleted', `Deleted member group ${g.name}`, null, getClientIp(req), req.workspaceId); } catch (_) { /* never fail over the log line */ }
+  scopesChanged(req.workspaceId);
   res.json({ ok: true });
 });
 
