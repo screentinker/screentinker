@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Added
+- **Zero-touch enrollment (#1194).** A workspace admin makes an enrollment key under Settings,
+  Zero-touch enrollment (or `POST /api/enrollment-keys` with a full-scope token), with an optional use
+  limit, expiry, default group, playlist and name pattern. A player started with the key adds itself to
+  the workspace on first boot, with no pairing code: the web player at `/player#enroll=<key>`, the
+  native Raspberry Pi / Debian player with `--enroll <key>` at install. The key is shown once and
+  stored hashed, is revocable and rate limited, and creation, revocation, every enrollment and every
+  refusal are in the activity log. Android and the packaged TV apps do not take a key yet. See
+  docs/zero-touch-enrollment.md.
 - **Android: see what fills a screen's disk, and keep media on a USB drive or SD card.** The Storage
   card shows what ScreenTinker's media takes and what the screen's assigned content adds up to, and
   the Health tab says when that content can never fit ("bigger than the space it can use") instead of

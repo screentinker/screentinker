@@ -27,6 +27,7 @@ ScreenTinker is a free, open-source **digital signage CMS** you can self-host on
 
 - **Playlists** — first-class playlist objects: create, reorder, set per-item duration, share one playlist across multiple displays; draft/publish workflow with revert-to-published
 - **Slides** — a built-in slide editor: build decks of slides with templates, fields, and per-element entrance animations, an optional voiceover per slide and a music bed across the deck, then publish a deck straight to a playlist. (The 2.1 launch [video](https://youtu.be/FW8eVv8GHAw) is itself a ScreenTinker deck.)
+- **Zero-touch enrollment**: screens that add themselves to a workspace on first boot with an enrollment key (use limit, expiry, default group and playlist, revocable, audited), instead of a pairing code read off each screen. Web player and native Raspberry Pi / Debian player today. See [`docs/zero-touch-enrollment.md`](docs/zero-touch-enrollment.md)
 - **Device groups** — organize displays into groups, assign a playlist to an entire group, send bulk commands (reboot, screen on/off, launch, update, shutdown), schedule content group-wide
 - **Multi-zone layouts** — split screens into zones with drag-and-drop editor; 7 built-in templates (fullscreen, split, L-bar, PiP, grid)
 - **Video walls** — combine multiple displays into one screen with bezel compensation, device rotation, and leader-based sync
@@ -1139,6 +1140,16 @@ keytool -genkey -v -keystore android/release-key.jks -keyalg RSA -keysize 2048 -
    - **Samsung Tizen TV / signage**: open `https://your-instance/player` in the TV's or panel's built-in web browser, no signing needed. Samsung's URL Launcher is not a browser: it installs a signed app from `https://your-instance/tizen` and needs a Samsung partner-signed `.wgt`. See [tizen/README.md](tizen/README.md)
    - **Any browser**: Open `https://your-instance/player` in kiosk/fullscreen mode
 4. Enter the pairing code shown on the device
+
+**Rolling out many screens?** Skip the pairing codes with **zero-touch enrollment**: make an
+enrollment key under **Settings > Zero-touch enrollment** (a name, optionally a use limit, an expiry,
+and a group, playlist and name pattern for the new screens), then start each player with it. A web
+player opens `https://your-instance/player#enroll=<key>`; the native Raspberry Pi / Debian player is
+installed with `--native https://your-instance --enroll <key>` (or `sudo screentinker-pi setup URL
+--enroll <key>`), which also works from a disk image. Each screen adds itself to the workspace on
+first boot. The key is shown once and stored hashed, can be revoked, is rate limited, and every use
+is in the activity log. Android and the packaged TV apps do not take a key yet. See
+[docs/zero-touch-enrollment.md](docs/zero-touch-enrollment.md).
 
 **A browser screen shows an empty setup page, or never shows a pairing code?** Open
 `https://your-instance/player/check` on that screen. It runs on very old browsers and says which
