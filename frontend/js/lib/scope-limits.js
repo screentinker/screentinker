@@ -37,9 +37,15 @@ export const SCOPE_REFUSED_IDS = Object.freeze([
   'editRulesBtn',           // smart playlist: edit rules
   'addSlotBtn',             // corporate: add slot
 ]);
+// Controls with no id, by attribute: the History button of components/approval-actions.js (the
+// revisions router is refused to a limited person, so it only ever opened a refusal).
+export const SCOPE_REFUSED_SELECTORS = Object.freeze([
+  '[data-history]',
+]);
 export const SCOPE_CLASS = 'st-scope-limited';
 export function scopeStylesheet() {
-  return SCOPE_REFUSED_IDS.map((id) => `html.${SCOPE_CLASS} #${id}`).join(',\n') + ' { display: none !important; }';
+  const sel = SCOPE_REFUSED_IDS.map((id) => `#${id}`).concat(SCOPE_REFUSED_SELECTORS);
+  return sel.map((s) => `html.${SCOPE_CLASS} ${s}`).join(',\n') + ' { display: none !important; }';
 }
 
 /** Mark the document for a limited person (and unmark it for anyone else). Safe to call again. */
