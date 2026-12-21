@@ -1583,9 +1583,11 @@
         second = raw('&nbsp;');
       }
       const fit = fitId && p.id === fitId;
+      const isFeatured = p.name === featured || p.id === featured;
+      const ctaId = `pricing-${p.name}`; // escaped by h`` where it is used
       const n = Number(p.max_devices);
       return h`
-        <div class="price-card${p.name === featured || p.id === featured ? ' featured' : ''}${fit ? ' fit' : ''}">
+        <div class="price-card${isFeatured ? ' featured' : ''}${fit ? ' fit' : ''}">
           ${onSale ? h`<span class="off">&minus;${Number(sale.percent_off)}%</span>` : ''}
           <h3>${p.display_name}</h3>
           <div class="price">${headline}</div>
@@ -1600,7 +1602,7 @@
             ${p.priority_support ? raw('<li>Priority support</li>') : ''}
           </ul>
           ${fit ? raw('<p class="fit-mark">&#10003; Your fit</p>') : (n > 0 ? h`<button type="button" class="try" data-try="${n}">Try ${n} screen${n === 1 ? '' : 's'} in the calculator</button>` : '')}
-          <a href="/app#/login" data-cta="pricing-${p.name}" class="btn ${p.price_monthly > 0 ? 'btn-primary' : 'btn-outline'}">${p.price_monthly > 0 ? 'Start Trial' : 'Get Started'}</a>
+          <a href="/app#/login" data-cta="${ctaId}" class="btn ${p.price_monthly > 0 ? 'btn-primary' : 'btn-outline'}">${p.price_monthly > 0 ? 'Start Trial' : 'Get Started'}</a>
         </div>
       `;
     };
