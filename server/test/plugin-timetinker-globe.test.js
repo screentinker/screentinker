@@ -271,7 +271,10 @@ describe('snow globe in a browser', { skip: SKIP }, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-globe-qr-'));
     for (const [w, h] of SIZES) {
       const page = await open('timetinker-participate', { display_code: c.code }, w, h);
-      await sleep(400);
+      // Settled, not a fixed delay: under load the page can still be painting at 400 ms. The QR and
+      // its text are in place and nothing but the drifting dust is still animating.
+      await page.waitForFunction(() => !!document.querySelector('#qr svg') && document.getAnimations().every((a) => a.playState !== 'running' || (a.effect && a.effect.target && a.effect.target.classList.contains('dust'))), { polling: 100, timeout: 8000 });
+      await sleep(150);
       const file = path.join(dir, `qr-${w}x${h}.png`);
       await page.screenshot({ path: file });
       const px = await page.evaluate(() => { const q = document.getElementById('qr'); const r = q && q.getBoundingClientRect(); return r ? Math.round(Math.min(r.width, r.height)) : 0; });
