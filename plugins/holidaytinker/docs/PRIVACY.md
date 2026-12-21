@@ -10,12 +10,12 @@ telemetry, advertising, accounts or licence checks, and no AI.
 | Setting | Default |
 | --- | --- |
 | Guest participation | Off |
-| Personal greetings (first names on screens) | Off, and no names stored |
+| Personal greetings (first names on screens, including stocking embroidery) | Off, and no names stored. The cabin's stockings are embroidered only with these names, sent in the live feed, never in the cached screen page |
 | Guest messages | Always held for approval; there is no auto-publish switch |
 | Showing a guest's nickname | Only if the experience shows nicknames AND the guest ticks "show my nickname" (unticked by default). The same rule applies to the trivia scoreboard |
 | Keeping a guest's message as a memory for future years | Only if the guest ticks "also keep it as a Christmas memory" (unticked) |
 | Meal poll on phones | Off |
-| Audio | Silent; the fireplace plays only a file you choose from your own library |
+| Audio | Silent and nothing requested; the fireplace plays only an item you choose from your own library, and nothing at all when muted or at volume 0 |
 | North Pole location | A general area you type; default "Your neighborhood". No address, no GPS, nothing from devices |
 
 ## What a guest's phone does

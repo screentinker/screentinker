@@ -30,9 +30,9 @@ fence allows (by default: private networks such as home Wi-Fi). See `docs/INSTAL
 | Widget | What it shows |
 | --- | --- |
 | Whole experience | Follows the Christmas schedule: countdown, dashboard, fireplace, North Pole, morning, memories |
-| Christmas countdown | Days, hours, minutes and seconds; "Merry Christmas" all of Christmas Day; rolls to next year |
+| Christmas countdown | Days, hours, minutes and seconds over the Christmas cabin (or the theme's background); "Merry Christmas" all of Christmas Day; rolls to next year |
 | Christmas dashboard | Clock, countdown, dinner, greeting, messages, photos, coming up, QR, a family tile |
-| Animated fireplace | Procedural fire, logs, embers, stockings; silent unless you pick a crackle file |
+| Animated fireplace | The Christmas cabin: an illustrated room with fire in the hearth, embers, candlelight, tree lights, snow outside and 0 to 16 embroidered stockings (or the drawn fireplace); silent unless you pick music or a crackle file |
 | Christmas tree | Twinkle, chase, steady, rainbow or warm lights; an ornament per message or player |
 | Family photo wall | Polaroids under string lights |
 | Message wall | Approved holiday messages with an optional QR to send one |
@@ -51,4 +51,6 @@ family and TimeTinker integration notes, privacy, and known limitations.
 
 ## Licence and provenance
 
-MIT, like ScreenTinker. See packs/christmas/assets/PROVENANCE.md for the illustrated cabin assets.
+MIT, like ScreenTinker. Two illustrations ship with the plugin for the Christmas cabin
+(`lib/cabin.jpg`, `lib/socks.jpg`); everything else on screen is drawn by the plugin's own code. No
+fonts, audio or video are bundled. See `packs/christmas/assets/PROVENANCE.md`.

@@ -20,6 +20,9 @@
    the **display code**. In ScreenTinker, add a widget (TimeTinker: countdown, scan to take part,
    reveal, then and now, leaderboard, or memories), paste the display code, and put it on a
    playlist. A display code from another workspace shows "paste a display code" and nothing else.
+   Christmas campaigns (festive theme) show the **snow globe** artwork; untick "Christmas snow globe
+   artwork" on a widget for the campaign's plain colors. A widget's own accent and text colors still
+   apply over the globe.
 6. **Open** the campaign (Open for submissions).
 
 ## During the event

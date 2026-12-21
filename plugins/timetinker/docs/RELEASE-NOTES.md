@@ -1,4 +1,4 @@
-# Proposed release notes: TimeTinker 1.1.0-experimental
+# Proposed release notes: TimeTinker 1.2.0-experimental
 
 **New (experimental, optional): TimeTinker, digital time capsules for your screens.** Capture today.
 Discover tomorrow.
@@ -28,3 +28,9 @@ need a separate ingress that is not part of this version; a screen that is physi
 keeps showing what it had until it reconnects, even if access was revoked meanwhile; sharing a private capsule with chosen
 people is not available yet; ScreenTinker's backup script does not include plugin data (see the
 operator guide). A scheduled reveal is enforced by the server, not by cryptography.
+
+- **Christmas snow globe (1.2.0).** Christmas campaigns (festive theme) show their screens beside an
+  illuminated snow globe holding a wax-sealed letter, with drifting golden light, letter-style
+  type and a gentle "unseal" as each entry appears. On by default for festive campaigns
+  ("Christmas snow globe artwork" on each widget); other themes are unchanged. Reduced motion stills
+  it. The artwork travels inside the page (about 0.35 MB), so it works offline.

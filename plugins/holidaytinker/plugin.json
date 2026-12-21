@@ -1,7 +1,7 @@
 {
   "id": "holidaytinker",
   "name": "HolidayTinker",
-  "version": "0.10.0-experimental",
+  "version": "0.11.0-experimental",
   "description": "Make every celebration a little more memorable. Seasonal experiences for your screens: Christmas 2026 brings a countdown, tree, fireplace, North Pole Operations, a Christmas morning reveal, family photos and messages, and games.",
   "screentinker": ">=3.4.0",
   "main": "index.js",

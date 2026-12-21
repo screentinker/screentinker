@@ -1,8 +1,21 @@
 # Christmas pack: asset provenance
 
-The optional cabin renderer bundles two locally embedded AI-generated illustrations, lib/cabin.jpg and lib/socks.jpg, derived from the ScreenTinker Christmas cabin study. Snow, fire, glow and embroidery are rendered locally. Audio is operator supplied. The original fallback art is described below.
+The Christmas cabin (fireplace and countdown backgrounds, on by default) uses **two bundled
+illustrations**, embedded in the screen page so it works offline:
 
-Everything a screen shows is drawn at run time by HolidayTinker's own code (`lib/client/*.js`,
+| File | What | Origin |
+| --- | --- | --- |
+| `lib/cabin.jpg` (1672x941) | A log cabin at night: tree, window, stone fireplace, mantel | AI-generated illustration, supplied with the "Letters by the Fire" visual design (2026-12-20) and approved by the project owner |
+| `lib/socks.jpg` (400x200) | Three knitted stockings, used as the texture for every stocking | Same |
+
+The fire, embers, sparks, candlelight, tree lights, snow and the embroidered names are drawn over
+them at run time by `lib/client/cabin.js`. The generator and its terms were not recorded with the
+files; see the release review before distributing them publicly. No logos, signatures or real
+places appear in them.
+
+Unticking "Christmas cabin artwork" uses the original drawn art described below.
+
+Everything else a screen shows is drawn at run time by HolidayTinker's own code (`lib/client/*.js`,
 written for this plugin, MIT like the rest of ScreenTinker):
 
 | Visual | How it is made |

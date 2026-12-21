@@ -25,9 +25,22 @@ screen with this experience plays The Five-Minute Christmas.
   you allowed them) all of Christmas Day; then counts to next year.
 - **Dashboard:** up to six tiles: clock, countdown, dinner, greeting, messages, photos, coming up, QR,
   a family tile.
-- **Fireplace:** stone surround, mantel and stockings, flickering flame tongues, logs, rising embers,
-  the room lit by the fire. Fire intensity: gentle, cozy, roaring. Silent unless you choose a crackle
-  sound from your content library (paste its id into the widget).
+- **Fireplace (the Christmas cabin):** an illustrated log cabin at night. Fire moves inside the stone
+  hearth with glowing embers and rising sparks, candles flicker on the mantel, the tree's lights
+  twinkle, and snow falls outside the window. Fire intensity: gentle, cozy, roaring. Turn off "Show
+  the greeting" for a quiet room.
+  - **Stockings:** 0 to 16 ("Cabin stockings"; blank gives one per first name, or three plain ones
+    when there are none; untick "Stockings on the mantel" for none). Names appear only when personal
+    greetings are on, in the order you list them.
+  - **Embroidery:** Automatic (names, or initials when space is short), Names, Initials or Blank. A
+    name too long to read is embroidered as its initial. From about 9 stockings they are small, and
+    at 16 they are decorative: initials are hard to read from across a room.
+  - **Music or crackle:** silent unless you choose an audio item from your content library (paste its
+    id), with its own volume and a mute switch. Mute or volume 0 means nothing is even requested.
+    Use only audio you have the rights to play where the screen is.
+  - Untick "Christmas cabin artwork" for the drawn fireplace instead (also used automatically if the
+    artwork cannot load). The cabin works offline: the artwork travels inside the screen's page.
+- **Countdown over the cabin:** the countdown on a softly dimmed cabin; the same cabin settings.
 - **Tree:** five tiers, garland, light patterns (twinkle, chase, steady, rainbow, warm), baubles, a
   glowing star, presents, snow. Optionally an ornament per approved message or trivia player.
 - **North Pole Operations:** an original map of fictional islands, the route flown so far, a radar

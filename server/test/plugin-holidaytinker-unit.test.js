@@ -195,7 +195,7 @@ describe('settings validation', () => {
     const h = harness();
     const id = h.svc.createExperience('ws1', {});
     for (const b of [{ theme: 'neon' }, { quality: 'ultra' }, { timeline: [{ from: '12-01T00:00', to: '12-01T00:00', scene: 'countdown' }] }, { timeline: [{ from: '12-01T00:00', to: '12-02T00:00', scene: 'rm -rf' }] },
-      { guests: { retention_days: 0 } }, { morning: { duration_s: 5 } }, { personalization: { names: Array(9).fill('x').map((x, i) => x + i) } }, { base_url: 'javascript:x' }]) {
+      { guests: { retention_days: 0 } }, { morning: { duration_s: 5 } }, { personalization: { names: Array(17).fill('x').map((x, i) => x + i) } }, { base_url: 'javascript:x' }]) {
       assert.throws(() => h.svc.updateExperience('ws1', id, b), undefined, JSON.stringify(b));
     }
     const e = h.store.load('ws1').experiences[0];
