@@ -51,6 +51,7 @@ class PlaylistController:
         self.on_play_log = on_play_log
         self.load_resume = load_resume
         self.save_resume = save_resume
+        self.on_covered = None   # called when the screen becomes covered (the engine prepares what comes next)
 
         self.items = []
         self.current_index = -1
@@ -103,6 +104,17 @@ class PlaylistController:
         self.skip_guard = BS.Guard()
         self._skip_advancing = False
         self._skip_ignored_at = None
+        # Something covers the whole screen: a full-screen trigger overlay, or another app on the
+        # same PC that said so through the local API (cover_start). While COVERED the item underneath
+        # is not being seen, so its play was closed as cut short when the cover began, nothing is
+        # logged for what plays under it, and nothing advances. Several owners can cover at once
+        # (a trigger fired while an app's cover is up): the screen is uncovered when the last one leaves.
+        self.cover_owners = set()
+        self._cover_key = None            # the item the cover went over (to tell whether it changed)
+
+    @property
+    def covered(self):
+        return bool(self.cover_owners)
 
     # ------------------------------------------------------------------ state
     @property
@@ -240,6 +252,58 @@ class PlaylistController:
         if not self.wall_follower and PL.ends_on_timer(item.mime_type, item.is_widget):
             self._schedule_advance(slot_ms(item))
 
+    # ------------------------------------------------------------------ covers
+    def begin_cover(self, owner, at_ms=None):
+        """Something now covers the whole screen. The first owner closes the item underneath as cut
+        short (completed=false) at at_ms, the moment the cover really went up (a command can arrive
+        late), and stops the advance. Returns True when this call covered the screen."""
+        first = not self.cover_owners
+        self.cover_owners.add(owner)
+        if not first:
+            return False
+        self._advance.stop()
+        cur = self.current_item
+        self._cover_key = cur.key if cur else None
+        prev = self.logged_item
+        if prev is not None and self.on_play_log and prev.log_play and not self.wall_follower:
+            self._log("play_end", prev, False, at_ms)
+        self.logged_item = None
+        log.info("covered by %s", owner)
+        if self.on_covered:
+            try:
+                self.on_covered()
+            except Exception:
+                log.exception("on_covered failed")
+        return True
+
+    def end_cover(self, owner, after="next"):
+        """An owner's cover is gone. When the last one leaves, the loop carries on: `next` moves to the
+        next item, `replay` shows the covered item again as a new play. Either way the item on screen
+        gets a play row of its own. If the item changed under the cover (an emergency alert was raised,
+        the playlist was edited), that item is shown as a new play instead of being skipped."""
+        if owner not in self.cover_owners:
+            return False
+        self.cover_owners.discard(owner)
+        if self.cover_owners:
+            return False
+        key, self._cover_key = self._cover_key, None
+        log.info("uncovered (%s): %s", owner, after)
+        if not self.is_running or not self.items or self.held or self.frozen:
+            return True
+        cur = self.current_item
+        if after == "replay" or cur is None or cur.key != key or self.wall_follower:
+            if cur is not None:
+                self._play_current()
+        else:
+            self.next()
+        return True
+
+    def _log(self, event, item, completed, at_ms=None):
+        if at_ms is None:
+            self.on_play_log(event, item, completed)
+        else:
+            self.on_play_log(event, item, completed, at_ms)
+
     # ------------------------------------------------------------------ playlist updates
     def update_playlist(self, assignments, order="sequential"):
         if self.held:
@@ -312,7 +376,8 @@ class PlaylistController:
                 if ai >= 0:
                     log.info("emergency alert raised: interrupting at index %d", ai)
                     self.current_index = ai
-                    self._play_current()
+                    # The item it cuts into did not reach its end: its row says so.
+                    self._play_current(prev_completed=False)
                     return
             if playing_key is not None:
                 ni = next((i for i, it in enumerate(self.items) if it.key == playing_key), -1)
@@ -408,7 +473,7 @@ class PlaylistController:
         self.logged_item = None
 
     def next(self):
-        if self.held or self.frozen:
+        if self.held or self.frozen or self.covered:
             return
         # #649: any end but a bundle's own skip, after a real run, closes the skip guard's pass.
         if not self._skip_advancing:
@@ -547,7 +612,9 @@ class PlaylistController:
             return 0
         return self.item_started_at + int(slot_ms(item))
 
-    def _play_current(self):
+    def _play_current(self, prev_completed=True):
+        """prev_completed: whether the item this replaces reached its end. False when it was cut
+        into (an emergency alert); a cover closes its item itself (begin_cover)."""
         self._advance.stop()
         self._retry.stop()
         self._fault_retry.stop()
@@ -568,10 +635,14 @@ class PlaylistController:
         if not self.wall_follower and self.on_play_log:
             prev = self.logged_item
             if prev is not None and prev is not item and prev.log_play:
-                self.on_play_log("play_end", prev, True)
-            if item.log_play:
+                self.on_play_log("play_end", prev, bool(prev_completed))
+            # Under a cover nothing is seen, so nothing is logged: end_cover gives the item on screen
+            # its row when the cover lifts.
+            if item.log_play and not self.covered:
                 self.on_play_log("play_start", item, False)
-            self.logged_item = item if item.log_play else None
+            self.logged_item = item if (item.log_play and not self.covered) else None
+        if self.covered:
+            return                         # nothing advances under a cover
         if not self.wall_follower and PL.ends_on_timer(item.mime_type, item.is_widget):
             # #624: a play-to-end YouTube item waits for the page to report the length or the end;
             # this timer is only the fallback.
@@ -592,7 +663,7 @@ class PlaylistController:
 
     def _schedule_advance(self, delay_ms):
         self._advance.stop()
-        if self.held or self.frozen:
+        if self.held or self.frozen or self.covered:
             return
         self._advance.start(int(max(delay_ms, MIN_ADVANCE_MS)))
 

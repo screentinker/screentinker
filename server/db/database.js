@@ -3836,6 +3836,12 @@ const migrations = [
   'ALTER TABLE device_telemetry ADD COLUMN media_external INTEGER',
   'ALTER TABLE device_telemetry ADD COLUMN media_free_mb INTEGER',
   'ALTER TABLE device_telemetry ADD COLUMN media_total_mb INTEGER',
+  /*
+   * Play rows for what covers the screen (lib/play-overlay): the trigger that showed an overlay item,
+   * or a cover's reference and name. Nullable and additive: NULL on every playlist and layout row.
+   */
+  'ALTER TABLE play_logs ADD COLUMN overlay_id TEXT',
+  'ALTER TABLE play_logs ADD COLUMN overlay_name TEXT',
 ];
 // Apply each ALTER idempotently. A "duplicate column name" / "already exists"
 // error means the column is already present (expected on a migrated DB) - benign.

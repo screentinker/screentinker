@@ -1,5 +1,6 @@
 const express = require('express');
-const playReport = require('../lib/play-report');   // raw + rollup, one series across the seam
+const playReport = require('../lib/play-report');
+const { overlayFilterSql } = require('../lib/play-overlay');   // trigger / cover rows in a listing   // raw + rollup, one series across the seam
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
@@ -60,6 +61,7 @@ router.get('/plays', (req, res) => {
   if (content_id) { sql += ' AND pl.content_id = ?'; params.push(content_id); }
   if (start) { sql += ' AND pl.started_at >= ?'; params.push(Math.floor(new Date(start).getTime() / 1000)); }
   if (end) { sql += ' AND pl.started_at <= ?'; params.push(Math.floor(new Date(end).getTime() / 1000)); }
+  sql += overlayFilterSql(req.query);
 
   sql += ' ORDER BY pl.started_at DESC LIMIT ?';
   params.push(parseInt(lim) || 500);
@@ -288,16 +290,24 @@ router.get('/export', (req, res) => {
    * layout in the Layout column), so the step row is left out unless ?include_layouts=1 asks.
    */
   if (!(req.query.include_layouts === '1' || req.query.include_layouts === 'true')) sql += " AND COALESCE(pl.trigger_type, '') != 'layout'";
+  /*
+   * What covered the screen (lib/play-overlay): a trigger overlay's items are plays of their content
+   * and are kept unless ?exclude_triggers=1; a cover (another app's window) is left out unless
+   * ?include_covers=1. Source says which a row is (playlist, layout, trigger, cover), Overlay names the
+   * trigger or cover, Overlay ref the trigger's id or the cover's reference. Appended after the
+   * others, like Layout and Zone.
+   */
+  sql += overlayFilterSql(req.query);
   sql += ' ORDER BY pl.started_at ASC';
 
   const rows = db.prepare(sql).all(...params);
 
-  const header = 'Device,Content,Started,Ended,Duration (sec),Completed,Layout,Zone\n';
+  const header = 'Device,Content,Started,Ended,Duration (sec),Completed,Layout,Zone,Source,Overlay,Overlay ref\n';
   const csv = header + rows.map(r => {
     const started = new Date(r.started_at * 1000).toISOString();
     const ended = r.ended_at ? new Date(r.ended_at * 1000).toISOString() : '';
     const dur = r.duration_sec === null || r.duration_sec === undefined ? '' : r.duration_sec;
-    return `${csvCell(r.device_name)},${csvCell(r.content_name)},"${started}","${ended}",${dur},${r.completed ? 'Yes' : 'No'},${csvCell(r.layout_name || '')},${csvCell(r.zone_name || '')}`;
+    return `${csvCell(r.device_name)},${csvCell(r.content_name)},"${started}","${ended}",${dur},${r.completed ? 'Yes' : 'No'},${csvCell(r.layout_name || '')},${csvCell(r.zone_name || '')},${csvCell(r.trigger_type || 'playlist')},${csvCell(r.overlay_name || '')},${csvCell(r.overlay_id || '')}`;
   }).join('\n');
 
   res.setHeader('Content-Type', 'text/csv');

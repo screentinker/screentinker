@@ -125,6 +125,12 @@ def _lift(names):
     import logging
     ns = {"time": time, "asyncio": asyncio, "log": logging.getLogger("t"), "make_play": make_play,
           "display_name": types.SimpleNamespace(item_name=lambda item: item.name)}
+    # app.py's own module-level helpers and plain constants (e.g. _ago_ms, MAX_AGO_MS), which the
+    # methods call by bare name.
+    for n in ast.parse(src).body:
+        plain_const = isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+        if isinstance(n, ast.FunctionDef) or plain_const:
+            exec(compile(ast.get_source_segment(src, n), "app.py", "exec"), ns)
     out = {}
     for n in cls.body:
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names:

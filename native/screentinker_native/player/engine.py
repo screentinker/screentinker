@@ -391,6 +391,7 @@ class PlaybackEngine:
             on_play_log=self._on_play_log,
             load_resume=self._load_resume, save_resume=self._save_resume)
         self.controller.content_ready = self._ready
+        self.controller.on_covered = self._prepare_behind_cover
         # #624: play to end is ignored while a shared clock drives the screen (a wall or a sync group).
         self.controller.sync_driven = lambda: bool(self.wall or self.group_id)
         self.controller.content_usable = self._usable
@@ -563,6 +564,8 @@ class PlaybackEngine:
         self.preload_stage = PRE.from_payload(p)   # absent = Standard, never "off"
         if not PRE.warms_images(self._preload_effective()):
             self.stage.prepareItem.emit("main", {})  # drop anything prepared
+            if self.controller.covered:
+                self._prepare_behind_cover()          # ...but keep the next item ready behind a cover
         # Tell the server what it now prepares once this payload (wall, group) is fully applied.
         QTimer.singleShot(0, self._maybe_report_preload)
         self.controller.set_default_content(p.get("default_content"))
@@ -1135,12 +1138,19 @@ class PlaybackEngine:
         except Exception:
             log.debug("preload report failed", exc_info=True)
 
-    def _preload_next(self):
+    def _prepare_behind_cover(self):
+        """The screen is now covered (the price card, a trigger overlay): get the next item ready
+        behind the cover, a clip included, whatever the preload stage. The cover usually ends with
+        next(), and without this the next clip only starts loading then, so the covered ad stays on
+        screen for the second or two a cold load takes on a slow player."""
+        QTimer.singleShot(0, lambda: self._preload_next(PRE.ALL))
+
+    def _preload_next(self, eff=None):
         """Load the next item into the main surface's back slot ahead of its turn (Surface.qml
         prepare): a slide in hold (server HOLD_SCRIPT), an image, and on "all" a clip paused on its
         first frame. Only full screen in sequential order: a wall, a synced group, a follower and
-        zones have their own boundaries."""
-        eff = self._preload_effective()
+        zones have their own boundaries. `eff` overrides the payload's stage (a cover, above)."""
+        eff = eff or self._preload_effective()
         if (not PRE.warms_images(eff) or self.mode != "single" or self.wall or self.group_id
                 or self.controller.wall_follower or self.suspension):
             return
@@ -1330,10 +1340,13 @@ class PlaybackEngine:
                 self.main_token = tok
 
     # ------------------------------------------------------------------ proof of play
-    def _on_play_log(self, event, it, completed):
+    def _on_play_log(self, event, it, completed, at_ms=None):
         if self.suspension:
             return          # no proof-of-play while suspended
-        self.app.play_event(event, it, completed)
+        if at_ms is None:
+            self.app.play_event(event, it, completed)
+        else:
+            self.app.play_event(event, it, completed, at_ms=at_ms)
 
     def show_suspension(self):
         s = self.suspension or {}

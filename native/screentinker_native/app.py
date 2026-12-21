@@ -41,6 +41,7 @@ from .net import device_http, onvif_relay
 from .net.link import DeviceLink
 from .net.triggers import TriggerManager
 from .player.cache import ContentCache, DownloadCoordinator, trigger_content_ids
+from .player.cover import LocalCover
 from .player.engine import PlaybackEngine
 from .player.slide_cache import SlidePageCache
 from .platform import audio, brightness, deviceinfo, display, ops, privileged, shell
@@ -59,6 +60,18 @@ from .ui.poster_scale import scale_poster
 
 
 log = logging.getLogger("app")
+
+# How far back a reported moment may lie (a cover command's `at`). The server applies the same bound.
+MAX_AGO_MS = 120_000
+
+
+def _ago_ms(at_ms, now_ms=None):
+    """How long ago at_ms was, as the wire's ago_ms: the server subtracts it from its own clock, so a
+    player whose clock is off still reports the right moment. 0 = now (or no moment given)."""
+    if not at_ms:
+        return 0
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    return int(min(max(0, now_ms - int(at_ms)), MAX_AGO_MS))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXIT_BY_OPERATOR = 42
@@ -123,6 +136,8 @@ class App:
         self.slide_audio_player = SlideAudio(lambda: self.config.server_url)
         self.queue_chime_player = None  # created on the first chime (ui/extras.QueueChimePlayer)
         self.triggers_ui = TriggerOverlay(self)
+        # Another app's window over this screen, reported on the local API (cover_start / cover_end).
+        self.cover = LocalCover(lambda: self.engine.controller, self.overlay_play)
         # #845: any trigger on screen hides and silences the screen share (logic/screen_share.py).
         self.share_suppression = screen_share.Suppression(
             lambda: bool(self.stage.triggerVisible),
@@ -146,6 +161,10 @@ class App:
         self._offline_open = None
         self._offline_ready = False        # registered on the current connection
         self._offline_flush_handle = None  # resends a batch that got no reply
+        # The overlay's own lane (a trigger item or a cover), so its offline start never displaces the
+        # base item's, and the server's support for overlay rows (play_log_overlays in the payload).
+        self._offline_overlay_open = None
+        self.overlay_types = frozenset()
         # #473 v2: interactive-page usage records (persisted, sent on ack) and incidents held offline.
         self.kiosk_sessions = SessionQueue(path=os.path.join(self.config.state_dir, "kiosk-sessions.json"))
         self.kiosk_sessions.load()
@@ -466,7 +485,12 @@ class App:
         self.poller.update(d.get("endpoints"))
 
     def _adopt_ui_payload(self, d):
+        # An older server stores every play row as 'playlist' and could never close a cover's row, so
+        # overlay rows are sent only to a server that says it takes them. Cut-short ends need nothing.
+        ov = d.get("play_log_overlays")
+        self.overlay_types = frozenset(t for t in ov if isinstance(t, str)) if isinstance(ov, list) else frozenset()
         self.power.update(d.get("power_schedule"))
+        self.triggers_ui.prepare(d.get("triggers"))
         self.engine.on_payload(d)
         self.audience.on_payload(d)
 
@@ -564,7 +588,9 @@ class App:
         self.on_net(go())
 
     # ------------------------------------------------------------------ proof of play
-    def play_event(self, event, item, completed):
+    def play_event(self, event, item, completed, at_ms=None):
+        """at_ms: when it really happened (epoch ms), for an end that is reported a moment late (a
+        cover command names the moment the cover went up). None = now."""
         cid = item.content_id or item.widget_id or ""
         if event == "play_start":
             self.audience.set_item("content" if item.content_id else "widget", cid or None)
@@ -587,19 +613,56 @@ class App:
                 p["duration_sec"] = item.duration_sec if item.duration_sec > 0 else None
             else:
                 p["completed"] = bool(completed)
+            ago = _ago_ms(at_ms)
+            if ago:
+                p["ago_ms"] = ago
             self.emit("device:play-event", p)
             return
         # Offline: remember the start; on leaving, queue the whole play. An end with no matching start
         # is DISCARDED — a fabricated start time in a customer report is worse than a missing row.
-        now = int(time.time())
+        now = int(at_ms / 1000) if at_ms else int(time.time())
         if event == "play_start":
             self._offline_open = (cid, display_name.item_name(item), now)
         else:
             o, self._offline_open = self._offline_open, None
             if o and o[0] == cid:
                 self.play_queue.add(make_play(self.play_queue.new_id(), o[2], content_id=cid or None, content_name=o[1],
-                                              ended_at=now, completed=bool(completed)))
+                                              ended_at=max(now, o[2]), completed=bool(completed)))
                 self.play_queue.save()
+
+    def overlay_play(self, event, trigger_type, name, overlay_id=None, overlay_name=None, content_id=None,
+                     completed=True, at_ms=None):
+        """A play row for what covers the screen rather than the playlist (Qt thread): an item a
+        trigger overlay shows (trigger_type 'trigger', with the trigger's id and name), or a cover
+        another app reported through the local API ('cover', with its name and optional reference).
+        Same device:play-event path and offline queue as every other play."""
+        if trigger_type not in self.overlay_types or self.engine.suspension:
+            return
+        name = (name or "").strip()[:200] or ("Trigger" if trigger_type == "trigger" else "Cover")
+        if self.link.connected:
+            self._offline_overlay_open = None
+            p = {"device_id": self.config.device_id, "event": event, "content_id": content_id or None,
+                 "content_name": name, "trigger_type": trigger_type,
+                 "overlay_id": overlay_id or None, "overlay_name": overlay_name or None}
+            if event == "play_end":
+                p["completed"] = bool(completed)
+            ago = _ago_ms(at_ms)
+            if ago:
+                p["ago_ms"] = ago
+            self.emit("device:play-event", p)
+            return
+        now = int(at_ms / 1000) if at_ms else int(time.time())
+        key = (trigger_type, content_id or "", overlay_id or "")
+        if event == "play_start":
+            self._offline_overlay_open = (key, name, overlay_name, now)
+            return
+        o, self._offline_overlay_open = self._offline_overlay_open, None
+        if o and o[0] == key:
+            self.play_queue.add(make_play(self.play_queue.new_id(), o[3], content_id=content_id or None, content_name=o[1],
+                                          ended_at=max(now, o[3]), completed=bool(completed),
+                                          trigger_type=trigger_type, overlay_id=overlay_id,
+                                          overlay_name=o[2]))
+            self.play_queue.save()
 
     def play_skipped(self, item, elapsed_ms):
         """#649: a bundle asked to be skipped, so its play was not a play. Live: play_end skipped=true (the
@@ -1295,10 +1358,18 @@ class App:
                 "last_error": self.last_problem.last}
 
     def local_status(self):
+        cover = getattr(self, "cover", None)
         return {"ok": True, "device_id": self.config.device_id, "name": self.config.get("device_name"),
                 "app_version": VERSION, "connected": self.link.connected,
                 "screen": "off" if self.blanked else "on",
+                "cover": cover.status() if cover else None,
                 "uptime_ms": int((time.monotonic() - self.started_at) * 1000)}
+
+    def cover_command(self, typ, payload):
+        """cover_start / cover_end from the local API (Qt thread): another app's window covers this
+        screen, or no longer does (player/cover.py)."""
+        what = self.cover.command(typ, payload)
+        log.info("local API %s: %s", typ, what)
 
     # ------------------------------------------------------------------ talk + live video
     def _ensure_rtc(self):
