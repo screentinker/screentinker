@@ -63,6 +63,7 @@
     .hero p { font-size: 17.5px; color: #cbd5e1; margin-bottom: 32px; max-width: 420px; }
     .hero-btns { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
     .trust { font-size: 13.5px; color: var(--muted); }
+    .tm-notice { font-size: 12px; color: var(--muted); margin-top: 28px; text-align: center; }
     .section { padding: 110px 24px; }
     .container { max-width: 1120px; margin: 0 auto; }
     .section h2 { font-size: clamp(34px, 4.5vw, 52px); font-weight: 800; text-align: center; letter-spacing: -1px; margin-bottom: 16px; }
@@ -174,7 +175,7 @@
       "name": "Is there free digital signage software?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. ScreenTinker is free and open source under the MIT licence. Self-host it with no per-screen fee and no device cap, or use the hosted Free plan, which runs {{plan:free.screens}} screen with {{plan:free.storage}} of storage."
+        "text": "Yes. ScreenTinker is free and open source under the MIT licence. Self-host it with no per-screen fee and no device cap, or use the hosted Free plan, which runs {{plan:free.screens_noun}} with {{plan:free.storage}} of storage."
       }
     },
     {
@@ -277,7 +278,7 @@
       <div class="dual-grid">
         <div class="dual-card">
           <h3>Self-host free</h3>
-          <p>Run ScreenTinker on your own server. Unlimited screens, your data stays with you, MIT licensed. A $5 VPS can drive hundreds of screens.</p>
+          <p>Run ScreenTinker on your own server. No screen limit in the software, your data stays with you, MIT licensed. It runs on modest hardware: Node.js and SQLite, in Docker or as a service.</p>
           <a href="/guides/self-hosted-digital-signage.html" class="btn btn-outline">Self-hosting guide →</a>
         </div>
         <div class="dual-card">
@@ -286,6 +287,7 @@
           <a href="/app#/login" class="btn btn-primary" data-cta="home-hosted">Start Free Today →</a>
         </div>
       </div>
+      <p class="sub" style="margin-top:28px">Single sign-on shouldn't require a larger subscription. SAML and OIDC sign-in, roles, approvals and the activity log come with every plan, Free included. <a href="/solutions/enterprise-digital-signage.html#security-by-plan">See what every plan includes</a>.</p>
     </div>
   </section>
 
@@ -354,8 +356,8 @@
       </div>
       <p class="sub" style="margin:44px auto 18px">Switching from another signage tool?</p>
       <div class="chips">
-        <a href="/compare/yodeck-alternative.html">Yodeck alternative</a>
-        <a href="/compare/optisigns-alternative.html">OptiSigns alternative</a>
+        <a href="/compare/yodeck-alternative.html">Yodeck™ alternative</a>
+        <a href="/compare/optisigns-alternative.html">OptiSigns™ alternative</a>
         <a href="/compare/screencloud-alternative.html">ScreenCloud alternative</a>
         <a href="/compare/xibo-alternative.html">Xibo alternative</a>
         <a href="/compare/magicinfo-alternative.html">MagicINFO alternative</a>
@@ -369,7 +371,7 @@
     <div class="container">
       <h2>Questions</h2>
       <div class="faq">
-        <details><summary>Is there free digital signage software?</summary><p>Yes. ScreenTinker is free and open source under the MIT licence. Self-host it with no per-screen fee and no device cap, or use the hosted Free plan, which runs {{plan:free.screens}} screen with {{plan:free.storage}} of storage.</p></details>
+        <details><summary>Is there free digital signage software?</summary><p>Yes. ScreenTinker is free and open source under the MIT licence. Self-host it with no per-screen fee and no device cap, or use the hosted Free plan, which runs {{plan:free.screens_noun}} with {{plan:free.storage}} of storage.</p></details>
         <details><summary>How does the free trial work?</summary><p>Every new hosted account gets 14 days of the Pro plan: up to {{plan:pro.screens}} screens and {{plan:pro.storage}} of storage, with no credit card. At the end you pick a plan, or the account moves to the Free plan with one screen.</p></details>
         <details><summary>What screens and players does it run on?</summary><p>Android TV, Fire TV, Samsung Tizen, LG webOS, BrightSign, Raspberry Pi, Windows, Mac, ChromeOS, Roku, e-paper displays and any web browser. Every player app is free.</p></details>
         <details><summary>Do screens keep playing if the internet goes down?</summary><p>Yes. Players keep their content on the device and keep playing through an internet or server outage, then catch up when the connection returns.</p></details>
@@ -377,6 +379,7 @@
         <details><summary>Can it show emergency alerts?</summary><p>Yes. Public alert feeds such as the US National Weather Service, or your own alerting system, can put the same alert on every screen at once. ScreenTinker is a display channel for alerts, not a certified life-safety system.</p></details>
       </div>
       <p class="sub" style="margin-top:28px"><a href="/pricing">See pricing</a> &middot; <a href="#enterprise-contact">Talk to us about enterprise</a></p>
+      <p class="tm-notice">Yodeck™ and OptiSigns™ are trademarks of their respective owners. Other product names are trademarks of their respective owners. ScreenTinker is not affiliated with or endorsed by them.</p>
     </div>
   </section>
 
@@ -409,6 +412,7 @@
         <a href="mailto:dan.walters@bytetinker.net">Contact</a>
       </div>
     </div>
+    <p class="tm-notice">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</p>
   </footer>
   <!-- Enterprise contact form modal. Opened by the Enterprise / Custom card's
        Contact Us button. Submits to POST /api/contact/enterprise which sends
@@ -585,5 +589,6 @@
       })
       .catch(() => {});
   </script>
+  <script src="/js/attribution.js" defer></script>
 </body>
 </html>

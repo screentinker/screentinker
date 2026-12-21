@@ -42,7 +42,7 @@
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
         <a href="/pricing">Pricing</a>
-        <a href="/#compare">Compare</a>
+        <a href="/compare/">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
       </div>
@@ -192,7 +192,24 @@
       <p>Passkeys need the server to have a host name, be served over HTTPS and have <code>APP_URL</code> set to that address. Settings tells you what is missing. Sign-in with Google or Microsoft for the whole server is set up by whoever runs it, not in Settings.</p>
     </div>
 
+    <h2 id="activity">See who changed what</h2>
+    <p>The <strong>Activity</strong> log records changes, sign-ins and automation calls. A workspace Admin (and an organization owner or admin working in the workspace) sees every entry for that workspace, whoever made it; everyone else sees their own. Entries are kept for 90 days. For the content itself, <strong>History</strong> on a playlist, layout, slide deck, widget or media item lists every meaningful save, compares two versions and restores an older one as a new draft. See <a href="/guides/digital-signage-approvals-history.html">approvals and history</a>.</p>
+
+    <h2 id="plans">What every plan includes</h2>
+    <p>Everything on this page works the same on every hosted plan, the Free plan ({{plan:free.screens_noun}}) included, and on a self-hosted server. The server decides by role, never by plan:</p>
+    <ul>
+      <li>Organizations, workspaces and the Admin, Editor and Viewer roles, plus organization owners and admins.</li>
+      <li>Member groups, content approval, version history and the activity log.</li>
+      <li>Two-factor authentication with recovery codes, and passkeys.</li>
+      <li>Single sign-on (OpenID Connect, SAML 2.0, Active Directory or LDAP), Require single sign-on, domain verification and SCIM user provisioning.</li>
+    </ul>
+    <p>What does change with the plan is capacity: how many screens and how much storage, plus priority support. White-label branding is offered on the Enterprise plan. See <a href="/pricing">pricing</a> for the current figures, and the <a href="/solutions/enterprise-digital-signage.html">enterprise overview</a> for a control-by-control table.</p>
+
     <h2 id="faq">FAQ</h2>
+    <h3>Is single sign-on included on the Free plan?</h3>
+    <p>Yes. An organization owner or admin can set up single sign-on on any plan, Free included. They need a verified email address and a company email domain they can prove with a DNS TXT record.</p>
+    <h3>Who can approve changes?</h3>
+    <p>The Admins and Editors a workspace Admin ticks as reviewers. Nobody can approve their own work, so approval needs at least two Admins or Editors in the workspace.</p>
     <h3>Someone says their invite link does not work.</h3>
     <p>Check that they signed in with the exact email address you invited, and that the invite is less than 7 days old. If it has expired, cancel it under <strong>Pending invites</strong> and send a new one.</p>
     <h3>It says "Only an organization owner or admin can create a workspace".</h3>
@@ -204,7 +221,7 @@
 
     <div class="cta">
       <h2>Try it on your own screens</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, no credit card. Roles, approvals and sign-in security stay included on every plan, Free too.</p>
       <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
       <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
     </div>
@@ -221,7 +238,7 @@
   </main>
 
   <footer>
-    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
     <div class="links">
       <a href="/solutions/">Solutions</a>
       <a href="/integrations/">Integrations</a>
@@ -326,5 +343,62 @@
   }
 }
   </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is single sign-on included on the Free plan?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. An organization owner or admin can set up single sign-on on any plan, Free included. They need a verified email address and a company email domain they can prove with a DNS TXT record."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Who can approve changes?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The Admins and Editors a workspace Admin ticks as reviewers. Nobody can approve their own work, so approval needs at least two Admins or Editors in the workspace."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Someone says their invite link does not work.",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Check that they signed in with the exact email address you invited, and that the invite is less than 7 days old. If it has expired, cancel it under Pending invites and send a new one."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "It says \"Only an organization owner or admin can create a workspace\".",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Creating a workspace is for the organization's owner and org admins. Ask one of them to open Members, choose the Whole organization tab and set your Organization role to Org admin."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I give someone access to only one site?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Keep each site in its own workspace and invite them to that workspace only. They will not see the other workspaces at all."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can someone watch a screen without an account?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. An Admin can open the screen's page and turn on Allow view-only access in the View-only access card. Anyone with the Share link can then watch what that screen shows from a browser, with no control over it."
+      }
+    }
+  ]
+}
+  </script>
+  <script src="/js/attribution.js" defer></script>
 </body>
 </html>

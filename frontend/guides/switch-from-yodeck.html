@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How to Switch from Yodeck: Step-by-Step Migration | ScreenTinker</title>
+  <meta name="description" content="Move from Yodeck to ScreenTinker: inventory, the built-in import, a pilot screen, phased rollout, rollback and closing the old account. Cloud or self-hosted.">
+  <meta name="keywords" content="switch from yodeck, migrate from yodeck, replace yodeck, yodeck migration, self-hosted yodeck alternative, move off yodeck, yodeck to screentinker">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/guides/switch-from-yodeck.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/switch-from-yodeck.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/guides/switch-from-yodeck.html">
+  <meta property="og:title" content="How to Switch from Yodeck: Step-by-Step Migration">
+  <meta property="og:description" content="Move from Yodeck to ScreenTinker: inventory, the built-in import, a pilot screen, phased rollout, rollback and closing the old account. Cloud or self-hosted.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="How to Switch from Yodeck: Step-by-Step Migration">
+  <meta name="twitter:description" content="Move from Yodeck to ScreenTinker: inventory, the built-in import, a pilot screen, phased rollout, rollback and closing the old account. Cloud or self-hosted.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+  <style>
+    .move-table td { vertical-align: top; }
+    .checklist { list-style: none; margin-left: 0; padding-left: 0; }
+    .checklist li { padding-left: 28px; position: relative; margin: 8px 0; }
+    .checklist li::before { content: ''; position: absolute; left: 0; top: 4px; width: 14px; height: 14px; border: 2px solid var(--accent); border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/compare/">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/guides/">Guides</a>
+      <span>/</span>
+      <span>Switch from Yodeck</span>
+    </nav>
+
+    <h1>How to Switch from Yodeck to ScreenTinker: A Step-by-Step Migration Guide</h1>
+    <p class="lead">To switch from Yodeck™, list your screens and content, choose hosted or self-hosted
+    ScreenTinker, bring your playlists, layouts, schedules and screens across with the built-in Yodeck
+    import (or re-upload your original files), then replace one player and run a pilot before moving the
+    rest in phases. Keep Yodeck running until each phase is validated, keep a rollback path, and close
+    the old account only at the end, under Yodeck's terms.</p>
+
+    <p>This guide is for a planned migration. If you are changing systems because of an active security
+    incident, follow your organisation's incident-response process first.</p>
+
+    <h2 id="overview">The migration at a glance</h2>
+    <ol>
+      <li><a href="#inventory">Inventory your screens and hardware</a></li>
+      <li><a href="#platforms">Pick a player for each screen</a></li>
+      <li><a href="#content">Inventory media, playlists, schedules and layouts</a></li>
+      <li><a href="#what-moves">Decide what moves directly and what you recreate</a></li>
+      <li><a href="#hosting">Choose hosted or self-hosted</a></li>
+      <li><a href="#test-env">Set up a test environment</a></li>
+      <li><a href="#import">Import or rebuild your content</a></li>
+      <li><a href="#first-player">Replace your first player</a></li>
+      <li><a href="#identity">Map users, roles, sign-in and approvals</a></li>
+      <li><a href="#integrations">Reconnect integrations</a></li>
+      <li><a href="#validate">Validate offline playback, resolution and orientation</a></li>
+      <li><a href="#pilot">Run a pilot</a></li>
+      <li><a href="#rollout">Roll out in phases, with a rollback plan</a></li>
+      <li><a href="#retire">Retire the old deployment</a></li>
+    </ol>
+
+    <h2 id="inventory">Step 1: Inventory your screens and hardware</h2>
+    <p>Make one row per screen in a spreadsheet. It becomes your migration tracker, so add a status column.
+    For each screen, record:</p>
+    <ul>
+      <li><strong>Where it is</strong> and who looks after it on site.</li>
+      <li><strong>The display:</strong> make, model, resolution, landscape or portrait, and whether it is a smart TV or signage panel that could run a player itself.</li>
+      <li><strong>The player:</strong> a Yodeck-supplied Raspberry Pi, a Pi you built yourself, or another device (Android or Fire TV box, Windows PC, Chromebox, the display's own app). Note the Pi model if you know it.</li>
+      <li><strong>Who owns the player:</strong> bought, supplied with the subscription, leased, or from a reseller. This decides whether you may reuse it.</li>
+      <li><strong>The network:</strong> Ethernet or Wi-Fi, and any proxy, firewall or guest network. ScreenTinker players need outgoing HTTPS (port 443) and keep one connection open all the time; some guest Wi-Fi and office firewalls cut long connections.</li>
+      <li><strong>What it plays</strong> (playlist, layout or schedule), and its Yodeck tags.</li>
+    </ul>
+    <h3 id="hardware">Hardware compatibility considerations</h3>
+    <ul>
+      <li><strong>Yodeck Raspberry Pi players.</strong> Yodeck's documentation describes its player as a Raspberry Pi 4 Model B. A Pi you own can usually be reimaged with Raspberry Pi OS and the ScreenTinker player; one that was supplied or leased may have to be returned. See <a href="/guides/reuse-yodeck-raspberry-pi.html">Reuse a Yodeck Raspberry Pi player</a> for the ownership check, a compatibility table by Pi generation and the install steps.</li>
+      <li><strong>Smart displays.</strong> Many Samsung and LG signage panels can run ScreenTinker without a separate player, which removes a box from each screen.</li>
+      <li><strong>Mixed fleets.</strong> Android TV and Fire TV boxes, Windows PCs, Chromeboxes and BrightSign players all have ScreenTinker players, and one dashboard manages them together.</li>
+      <li><strong>Tested devices.</strong> The <a href="/certified-hardware">Certified Hardware</a> page lists the devices ScreenTinker has tested, with the limits found.</li>
+    </ul>
+
+    <h2 id="platforms">Step 2: Pick a player for each screen</h2>
+    <p>Add a "new player" column to your tracker. Each platform guide covers install, pairing and known limits:</p>
+    <ul>
+      <li><a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi</a>: the native player or a browser kiosk.</li>
+      <li><a href="/guides/digital-signage-android-tv.html">Android TV and Fire TV</a>, and <a href="/guides/digital-signage-vega.html">the newer Vega OS Fire TV sticks</a>.</li>
+      <li><a href="/guides/samsung-tv-digital-signage.html">Samsung TVs and signage displays</a> and <a href="/guides/lg-webos-digital-signage.html">LG webOS Signage</a>.</li>
+      <li><a href="/guides/windows-digital-signage.html">Windows</a>, <a href="/guides/chromeos-digital-signage.html">ChromeOS</a> and <a href="/guides/mac-ipad-digital-signage.html">Mac and iPad</a>.</li>
+      <li><a href="/guides/brightsign-digital-signage.html">BrightSign</a> and <a href="/guides/roku-digital-signage.html">Roku</a> (read the Roku guide first: a Roku has real limits as a sign).</li>
+      <li>Any other device with a modern browser can open the web player at your ScreenTinker address followed by <code>/player</code>.</li>
+    </ul>
+
+    <h2 id="content">Step 3: Inventory media, playlists, schedules and layouts</h2>
+    <p>In Yodeck, list what you have, so you can check it off after the move:</p>
+    <ul>
+      <li><strong>Media:</strong> images, videos, audio and documents. Find the <strong>original files</strong> (the exports from your design tools, the camera originals, the PDFs) in your own storage. Originals are better than anything downloaded back from a signage system, which may have been transcoded.</li>
+      <li><strong>Playlists</strong>, with item order and durations, and whether they play in random order.</li>
+      <li><strong>Layouts</strong> and what fills each region.</li>
+      <li><strong>Schedules</strong>, including repeats, end dates, screen-off times and the time zone each screen runs in.</li>
+      <li><strong>Apps and widgets:</strong> web pages, dashboards, news, weather, clocks, social feeds, menu boards, and anything that pulls in live data.</li>
+      <li><strong>Users</strong>, their roles, and any single sign-on.</li>
+      <li><strong>Reports</strong> you rely on, such as proof of play. Export the history you need to keep before the old account closes; it is not imported.</li>
+    </ul>
+
+    <h2 id="what-moves">Step 4: What moves directly and what you recreate</h2>
+    <div class="compare-table-wrap">
+      <table class="compare-table move-table">
+        <thead>
+          <tr><th>In Yodeck</th><th>How it reaches ScreenTinker</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Your own media files</td><td class="yes">Moves directly</td><td>Upload your originals, or a zip of them. The Yodeck import also brings media that Yodeck itself fetched from a web address, and videos as the version Yodeck plays (its transcode).</td></tr>
+          <tr><td>Uploaded images, audio and documents</td><td class="partial">Re-upload</td><td>Yodeck's API does not hand out uploaded originals, so the import lists these instead of importing them. Add them from your own copies, or download them from your Yodeck account and use the zip import.</td></tr>
+          <tr><td>Playlists</td><td class="yes">Imported</td><td>Item order and durations are kept. Random playback becomes in-order, and the report says so.</td></tr>
+          <tr><td>Layouts</td><td class="yes">Imported</td><td>Regions become zones. A region showing a playlist or media item is filled; widget regions arrive empty.</td></tr>
+          <tr><td>Schedules</td><td class="partial">Imported, with changes</td><td>Daily, weekly (with weekdays) and monthly repeats come across. "Screen off" events do not: use a display power schedule. Check every schedule afterwards.</td></tr>
+          <tr><td>Screens and tags</td><td class="partial">Placeholders</td><td>Each screen becomes a placeholder with its old name and content, and tags become groups. You still install a player on each screen and pair it.</td></tr>
+          <tr><td>Widgets, web pages and apps</td><td class="no">Recreate</td><td>Never imported, because the same thing is built differently in each system. The scan lists each one so you can add the matching <a href="/guides/digital-signage-widgets.html">ScreenTinker widget</a>.</td></tr>
+          <tr><td>Users and roles</td><td class="no">Recreate</td><td>Invite people again and give them a role. See <a href="/guides/digital-signage-users-roles.html">users and roles</a>.</td></tr>
+          <tr><td>Integrations and data feeds</td><td class="no">Reconnect</td><td>Connect each source again in ScreenTinker, with your own credentials.</td></tr>
+          <tr><td>Reports and play history</td><td class="no">Stays behind</td><td>Export what you need from Yodeck before you close the account.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="hosting">Step 5: Choose hosted or self-hosted</h2>
+    <p>The same MIT-licensed software runs both ways. ScreenTinker's pricing page says moving between hosted
+    and self-hosted later is supported, with a workspace export that carries your media, playlists and
+    schedules.</p>
+    <div class="compare-table-wrap">
+      <table class="compare-table move-table">
+        <thead>
+          <tr><th>Concern</th><th>Hosted (screentinker.com)</th><th>Self-hosted (your server)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Who runs the server</td><td>ScreenTinker: hosting, updates and backups</td><td>You: the server, its security updates, monitoring and backups</td></tr>
+          <tr><td>Getting started</td><td>Create an account; a 14-day Pro trial, no credit card</td><td>Install on a Linux server or VM; see the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a></td></tr>
+          <tr><td>Screens</td><td>Set by your plan: Free covers {{plan:free.screens_noun}}, Pro up to {{plan:pro.screens}} for {{plan:pro.monthly}} a month, larger plans on the <a href="/pricing">pricing page</a></td><td>No screen limit and every feature; your cost is the server</td></tr>
+          <tr><td>Where content lives</td><td>On ScreenTinker's hosting</td><td>On your server's disk, or S3-compatible or Azure storage you configure</td></tr>
+          <tr><td>Player address</td><td><code>https://screentinker.com</code></td><td>Your server's address, for example <code>https://signage.example.com</code></td></tr>
+          <tr><td>Single sign-on</td><td>Organization owners and admins add their own SAML 2.0 or OIDC provider in Settings</td><td>The same per-organization setup, plus optional server-wide sign-in (Google, Microsoft or any OIDC provider) configured by the operator. SAML and passkeys need the server on HTTPS</td></tr>
+          <tr><td>Invite emails</td><td>Sent for you</td><td>Need email configured on the server; without it, copy invite links from Simple view or create accounts with Add user</td></tr>
+          <tr><td>Private networks</td><td>Players need outgoing HTTPS to screentinker.com</td><td>Can run on a private network with no internet access</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>To compare running costs, use the calculator in <a href="/guides/digital-signage-without-per-screen-fees.html">digital signage without per-screen fees</a>; if single sign-on is one of your requirements, start from its <a href="/guides/digital-signage-without-per-screen-fees.html#scenario=sso-22">SSO scenario</a>. For reference, Yodeck's per-screen rate was {{rival:yodeck.rate}} a screen per month, as published on Yodeck's pricing page in September 2026. For a feature comparison, see <a href="/compare/yodeck-alternative.html">ScreenTinker vs Yodeck</a> and the other <a href="/compare/">comparisons</a>.</p>
+
+    <h2 id="test-env">Step 6: Set up a test environment</h2>
+    <ul>
+      <li>Create the ScreenTinker account (or install your server) and a workspace for the migration. Do the first import there, not into a workspace other teams already use.</li>
+      <li>Get a spare screen and a spare player of the type you plan to use. Do not touch a live Yodeck screen yet.</li>
+      <li>Put the test player on the same kind of network as your real screens, including the same Wi-Fi, VLAN or firewall rules. A test on an open office network can hide a firewall problem.</li>
+    </ul>
+
+    <h2 id="import">Step 7: Import or rebuild your content</h2>
+    <h3 id="yodeck-import">Use the built-in Yodeck import</h3>
+    <p>ScreenTinker has an import for Yodeck. It reads your account through Yodeck's own API with a token you
+    create, so it sees only what that token is allowed to see.</p>
+    <ol>
+      <li>In Yodeck, open <strong>Account Settings</strong>, then <strong>Advanced Settings</strong>, then <strong>API Tokens</strong>, and generate a token. Yodeck's API tokens need its Premium or Enterprise plan.</li>
+      <li>In ScreenTinker, open <strong>Switch to ScreenTinker</strong> (offered to new accounts in the first-run guide, under <strong>Content</strong>, <strong>Add content</strong>, <strong>From another signage system</strong>, and in <strong>Settings</strong>). Choose Yodeck.</li>
+      <li>Paste the token as <code>label:token</code>, where the label is the name you gave it in Yodeck. Optionally give a time zone for screens that have none.</li>
+      <li>Read the scan. It shows what was found and lists everything it cannot bring across, with the reason.</li>
+      <li>Choose what to import and where the media goes, and whether to publish the imported playlists. The import runs in the background; you can leave the page.</li>
+      <li>Read the report: what was created, what was reused, what failed, and every change made on the way.</li>
+    </ol>
+    <p>Running the same import again does not create duplicates, and an import that stopped (for example because
+    storage ran out) can be resumed. The token is deleted when the import ends, and kept for at most three hours
+    in any case. The full details are in the import documentation (<code>docs/migrate.md</code>) in the
+    <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub repository</a>.</p>
+    <h3 id="zip-import">Without API access: re-upload your files</h3>
+    <p>If your Yodeck plan has no API tokens, or you prefer to start clean, upload your original files. The same
+    import accepts a zip: each folder of media becomes a playlist, or a <code>playlists.csv</code> defines them,
+    and an optional <code>screens.csv</code> creates screen placeholders. Then build layouts and schedules in
+    ScreenTinker. Only use files you have the right to use, from your own storage or your own account.</p>
+    <h3 id="check-content">Check what came across</h3>
+    <ul>
+      <li>Go through your inventory and tick off each playlist, layout and schedule.</li>
+      <li>Check each schedule's time zone. A schedule imported with no known time zone runs in UTC, and the report says so.</li>
+      <li>In Advanced view, playlist edits are drafts until you press <strong>Publish</strong>.</li>
+      <li>Use <strong>Preview at…</strong> on a screen's page to see what it will play at any time, and why. The <a href="/guides/digital-signage-scheduling.html">scheduling guide</a> explains which schedule wins.</li>
+      <li>Rebuild widgets and web pages listed in the scan. See <a href="/guides/digital-signage-content-playlists.html">content and playlists</a> and <a href="/guides/digital-signage-layouts-zones.html">layouts and zones</a>.</li>
+    </ul>
+
+    <h2 id="first-player">Step 8: Replace your first player</h2>
+    <ol>
+      <li>Install the ScreenTinker player on the test device (see the platform guide from Step 2).</li>
+      <li>It shows a 6-digit pairing code. If you imported from Yodeck, press <strong>Pair</strong> next to the old screen under <strong>Screens to pair</strong> and type the code: the screen takes its old name, groups and content. Otherwise use <strong>Add screen</strong> on the Screens page.</li>
+      <li>Watch it for a full day, through every schedule change.</li>
+    </ol>
+    <p>ScreenTinker never claims a screen by itself: nothing is paired until someone types the code or confirms it.</p>
+
+    <h2 id="identity">Step 9: Map users, roles, sign-in and approvals</h2>
+    <p>Users and roles are not imported. Recreate them deliberately: a migration is a good moment to remove
+    accounts nobody uses. Yodeck's roles and ScreenTinker's are not one-to-one, so map each person by what they
+    actually do, not by their old role name.</p>
+    <h3 id="role-mapping">Map each person to a role</h3>
+    <div class="compare-table-wrap">
+      <table class="compare-table move-table">
+        <thead>
+          <tr><th>What the person does today</th><th>ScreenTinker role</th><th>What it allows</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Owns the account and the billing</td><td>Org owner</td><td>Everything in every workspace of the organization, plus the subscription. One per organization; it can be handed over in Settings.</td></tr>
+          <tr><td>Runs the whole deployment, sets up sign-in</td><td>Org admin</td><td>The owner's reach without the subscription: every workspace, creating workspaces, single sign-on.</td></tr>
+          <tr><td>Manages one site's people and settings</td><td>Workspace Admin</td><td>Everything in that workspace, including inviting people, changing roles and turning on content approval.</td></tr>
+          <tr><td>Uploads media, edits playlists and schedules, adds screens</td><td>Editor</td><td>All content and screen work in the workspace; can be a reviewer.</td></tr>
+          <tr><td>Only checks that screens are working</td><td>Viewer</td><td>Sees everything, changes nothing. The server refuses every change from a Viewer.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul>
+      <li><strong>Workspaces.</strong> Each workspace has its own screens, media, playlists and schedules. If your Yodeck setup separated sites or departments, give each its own workspace, and invite people to the workspaces they need. Someone can be an Admin in one and a Viewer in another.</li>
+      <li><strong>Inviting.</strong> On the Members page, <strong>Invite member</strong> sends an email link that works for 7 days for that address. <strong>Add user</strong> creates an account with a password you choose.</li>
+      <li><strong>Hide what people do not need.</strong> Member groups hide pages from the menu for some people. Their role still decides what they may change.</li>
+    </ul>
+    <p>The <a href="/guides/digital-signage-users-roles.html">users and roles guide</a> has every detail.</p>
+    <h3 id="sso">Single sign-on</h3>
+    <p>Organization owners and admins connect their own identity provider in <strong>Settings</strong>,
+    <strong>Single sign-on</strong>, over <strong>SAML 2.0</strong> (Okta, Entra ID, ADFS, Google Workspace and
+    others) or <strong>OpenID Connect</strong>. Active Directory or LDAP password checking is also offered for
+    organizations without an identity provider. Single sign-on is available on hosted plans and on self-hosted
+    servers; see <a href="/pricing#included-title">Every plan includes</a> on the pricing page.</p>
+    <ol>
+      <li>Add the provider (paste the IdP metadata for SAML, or the issuer, client ID and secret for OIDC), and give your IdP the values Settings shows.</li>
+      <li>Verify each email domain with the DNS TXT record shown. A provider can only sign in addresses at domains you have verified.</li>
+      <li>Test sign-in with a few people. Someone signing in through your provider for the first time joins the organization as a member and a Viewer in its first workspace; raise roles afterwards.</li>
+      <li>Only then consider <strong>Require single sign-on</strong>, which stops passwords working for your verified domains. Turning it off again needs the approval of whoever runs the server.</li>
+      <li>Optionally, let your identity provider create and remove people through user provisioning (SCIM).</li>
+    </ol>
+    <p>Setup for each kind of provider is in <code>docs/sso-setup.md</code> in the
+    <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub repository</a>, and
+    <a href="/solutions/enterprise-digital-signage.html">enterprise digital signage</a> covers SSO, roles and
+    the activity log together.</p>
+    <h3 id="approvals">Approvals and version history</h3>
+    <p>If changes must be checked before they reach screens, a workspace Admin turns on
+    <strong>Content approval</strong> at the bottom of the Members page and picks the reviewers (Admins or
+    Editors). From then on, publishing playlists, slide decks, widgets, layouts or replaced media goes through
+    Draft, Submitted, Approved, Published. Nobody approves their own work, so a workspace needs at least two
+    Admins or Editors first, and what is already on the screens keeps playing when approval is turned on.
+    <strong>Version history</strong> keeps every saved version of an item so you can compare and restore, and
+    the <strong>Activity Log</strong> records who changed what; both are always on. Turn approval on before
+    the pilot if your organisation needs it, so editors learn the flow once. See
+    <a href="/guides/digital-signage-approvals-history.html">approvals and history</a>.</p>
+
+    <h2 id="integrations">Step 10: Reconnect integrations</h2>
+    <p>Connections to other services are not imported, and each is reconnected with your own credentials.
+    Go through the apps and data feeds in your inventory:</p>
+    <ul>
+      <li><strong>Live data:</strong> Google Sheets, REST APIs, CSV files and RSS feeds as <a href="/guides/digital-signage-data-sources.html">data sources</a>.</li>
+      <li><strong>Documents and dashboards:</strong> <a href="/integrations/microsoft-365-digital-signage.html">Microsoft 365</a>, <a href="/integrations/google-slides-digital-signage.html">Google Slides</a>, <a href="/integrations/power-bi-digital-signage.html">Power BI</a>, <a href="/integrations/tableau-digital-signage.html">Tableau</a> and <a href="/integrations/grafana-digital-signage.html">Grafana</a>.</li>
+      <li><strong>Design and media:</strong> <a href="/integrations/canva-digital-signage.html">Canva</a>, <a href="/integrations/youtube-digital-signage.html">YouTube</a>, <a href="/integrations/rss-digital-signage.html">RSS</a> and <a href="/integrations/weather-digital-signage.html">weather</a>.</li>
+      <li><strong>Automation:</strong> <a href="/integrations/zapier-digital-signage.html">Zapier</a>, and <a href="/solutions/emergency-alert-digital-signage.html">emergency alerts</a> from CAP feeds and alerting systems.</li>
+      <li><strong>Monitoring:</strong> offline alerts to email, Slack, Microsoft Teams, Telegram, PagerDuty or a webhook (<a href="/integrations/slack-teams-offline-alerts.html">Slack and Teams alerts</a>), so you know at once if a migrated screen drops.</li>
+    </ul>
+    <p>All integrations are listed on the <a href="/integrations/">integrations page</a>. On a self-hosted server,
+    integrations reach out from your server, so check its outbound firewall allows them.</p>
+
+    <h2 id="validate">Step 11: Validate offline playback, resolution and orientation</h2>
+    <h3 id="offline">Offline playback</h3>
+    <p>ScreenTinker players keep playing what they have already downloaded when the network or the server goes
+    away, and pick up changes when they reconnect. How much is kept, and whether a player can start up again
+    with no network, depends on the platform: the Raspberry Pi and Windows native players keep a media cache and can
+    start from their cached playlist, the Android app and the web player cache media too, and a Roku keeps
+    no offline media cache. Test each player type you deploy: let the
+    playlist play once, unplug the network, check it keeps playing, then restart the device with the network
+    still unplugged. Live streams, web pages and live data need the network by nature.</p>
+    <h3 id="resolution">Resolution and orientation</h3>
+    <ul>
+      <li>Set each screen's <strong>Orientation / Rotation</strong> on its page. A layout can have portrait and 4:3 versions with the same zones, so one playlist serves screens hung both ways.</li>
+      <li>Check the resolution the screen reports on its Device Info tab, and match your media to it.</li>
+      <li>Use MP4 (H.264 video, AAC sound) at 1080p or below unless you have tested more on that device. Many TVs and boxes cannot decode 4K or HEVC, and a video a screen cannot play is skipped.</li>
+    </ul>
+
+    <h2 id="pilot">Step 12: Run a pilot</h2>
+    <p>Pick a small group of real screens that represents your estate: each player type, each network type, a
+    portrait screen if you have one, and your busiest schedule. Run them on ScreenTinker for one to two weeks
+    with the people who update content day to day. Agree beforehand what "passed" means, for example no
+    unexplained offline periods, every schedule changing on time, and editors able to make their usual
+    changes without help.</p>
+
+    <h2 id="rollout">Step 13: Roll out in phases, with a rollback plan</h2>
+    <p>Move screens in batches, by site or by screen type, and keep Yodeck running for the screens not yet
+    moved. After each batch, check every screen is online and playing before you start the next.</p>
+    <h3 id="rollback">Rollback plan</h3>
+    <ul>
+      <li><strong>Keep the old setup recoverable</strong> until the whole rollout is done: Yodeck's account active, and on reused Raspberry Pis, the original SD card kept unmodified and labelled with its screen.</li>
+      <li><strong>Write down the steps back</strong> for each player type: swap the card back, reinstall the old app, or reconnect the old box.</li>
+      <li><strong>Set a trigger:</strong> decide in advance what makes you roll a batch back, and who decides.</li>
+      <li><strong>Roll back one batch, not everything.</strong> Small batches keep a rollback small.</li>
+    </ul>
+
+    <h2 id="retire">Step 14: Retire the old deployment</h2>
+    <p>Once every screen has run on ScreenTinker for an agreed period:</p>
+    <ul>
+      <li>Export any reports and play history you must keep.</li>
+      <li>Check your agreement for notice periods, renewal dates and whether supplied players must be returned. Close or cancel the Yodeck account under its terms.</li>
+      <li>Revoke the API token you created for the import.</li>
+      <li>Remove old players you no longer need, and wipe or return them as your agreement and your data policy require. For Raspberry Pis you own, see <a href="/guides/reuse-yodeck-raspberry-pi.html">reusing a Yodeck Raspberry Pi</a>.</li>
+      <li>Update your documentation, on-site contacts and support processes to point at ScreenTinker.</li>
+    </ul>
+
+    <h2 id="checklist">Migration checklist</h2>
+    <ul class="checklist">
+      <li>Every screen listed, with display, player, owner of the player, network and content</li>
+      <li>Player ownership and return obligations checked against your agreement</li>
+      <li>A ScreenTinker player chosen and tested for each device type</li>
+      <li>Original media files located</li>
+      <li>Hosted or self-hosted chosen; account or server ready</li>
+      <li>Yodeck import run (or files re-uploaded), and its report read</li>
+      <li>Every playlist, layout and schedule checked against the inventory, including time zones</li>
+      <li>Widgets, web pages and data sources rebuilt</li>
+      <li>Each person mapped to a role (Org owner, Org admin, workspace Admin, Editor or Viewer) and invited</li>
+      <li>Single sign-on tested before Require single sign-on is turned on; content approval and reviewers set if needed</li>
+      <li>Integrations reconnected; offline alerts set up</li>
+      <li>First player replaced and watched for a full day</li>
+      <li>Offline playback, resolution and orientation validated on each player type</li>
+      <li>Pilot passed against agreed criteria</li>
+      <li>Rollback steps written down for each player type</li>
+      <li>Phased rollout complete, every screen online and playing</li>
+      <li>Reports exported, import token revoked, old account closed under its terms, old players wiped or returned</li>
+    </ul>
+
+    <h2 id="examples">Planning examples: 1, 10, 50 and 100 screens</h2>
+    <p>These are suggested shapes for a plan, not quotes or measurements. Your timeline depends on how much
+    content you rebuild and how easy your sites are to reach.</p>
+    <h3 id="example-1">One screen</h3>
+    <p>Do it in one sitting. Re-upload your files (or import), build the playlist, install the player on a spare
+    device or a new card, pair, and check it for a day. The hosted Free plan covers {{plan:free.screens_noun}}.
+    Keep the old setup until you are happy.</p>
+    <h3 id="example-10">Ten screens</h3>
+    <p>Plan for a week or two. Import, check content, replace one player and watch it for a day or two, then move
+    the rest in one or two batches. One person can usually do it, with someone on site at each location. On the
+    hosted service this fits within the Pro plan's {{plan:pro.screens}} screens.</p>
+    <h3 id="example-50">Fifty screens</h3>
+    <p>Plan for several weeks. Write the inventory first, decide hosted or self-hosted, and run a pilot of a few
+    screens covering every player and network type. Roll out by site, a batch at a time, with a written rollback
+    step per player type. Set up groups and offline alerts before the rollout, not after.</p>
+    <h3 id="example-100">A hundred screens or more</h3>
+    <p>Treat it as a project with an owner, a schedule and a change window per site. Involve your network and
+    security teams early (outgoing HTTPS, firewall rules, single sign-on), and stage new players before site
+    visits. If you self-host, size and back up the server before the first batch. Move in waves of one site or
+    region at a time, and do not start a wave until the previous one is stable.</p>
+
+    <h2 id="challenges">Common challenges</h2>
+    <ul>
+      <li><strong>Missing originals.</strong> Yodeck's API does not return uploaded originals. Collect them from your own storage early; it is the step that most often takes longest.</li>
+      <li><strong>Widgets and apps.</strong> They are rebuilt, not imported. Budget time for each one in your inventory.</li>
+      <li><strong>Time zones.</strong> A screen's time zone comes from the device itself. A Raspberry Pi set up without a locale runs on UK time.</li>
+      <li><strong>Firewalls and guest Wi-Fi</strong> that cut long-lived connections make screens show as Reconnecting or Offline. Test on the real network.</li>
+      <li><strong>Supplied hardware.</strong> Players that are not yours to keep need replacing, which affects your schedule and budget.</li>
+      <li><strong>Video formats.</strong> 4K or HEVC files that played on one player may not play on another. Re-export as 1080p H.264 MP4 where in doubt.</li>
+      <li><strong>Unpublished changes.</strong> In Advanced view, a playlist change does nothing until you press Publish.</li>
+    </ul>
+
+    <h2 id="faq">FAQ</h2>
+    <h3>Can ScreenTinker import my Yodeck content?</h3>
+    <p>Partly. The built-in import uses a Yodeck API token (Premium or Enterprise plan) and brings across playlists, layouts, schedules and screens, plus media Yodeck fetched from a web address and videos as Yodeck's transcode. Uploaded images, audio and documents are listed, not imported; add those from your own originals.</p>
+    <h3>Can I reuse my Yodeck Raspberry Pi players?</h3>
+    <p>If you own them and they boot a standard Raspberry Pi OS card, usually yes. Check your agreement first, because supplied players may have to be returned.</p>
+    <h3>Are Yodeck widgets and apps imported?</h3>
+    <p>No. Web pages, apps and widgets are built differently in each system, so the import lists each one and you add the matching ScreenTinker widget.</p>
+    <h3>Can I self-host ScreenTinker instead of using the cloud?</h3>
+    <p>Yes. ScreenTinker is open source under the MIT licence and runs on your own server, with every feature and no screen limit. You run the server, its updates and its backups.</p>
+    <h3>Do my screens keep playing during the switch?</h3>
+    <p>Yes, if you move in phases. Screens not yet moved stay on Yodeck, and a ScreenTinker screen keeps playing what it has downloaded if the network drops.</p>
+    <h3>When should I cancel Yodeck?</h3>
+    <p>After every screen has run on ScreenTinker for an agreed period and you have exported any reports you need. Check your agreement for notice periods and whether supplied players must be returned.</p>
+
+    <h3>Are Yodeck users and roles imported?</h3>
+    <p>No. Invite people again and give each one a role by what they do: Org owner or Org admin for the whole organization, workspace Admin, Editor, or Viewer for people who only check screens.</p>
+    <h3>Does ScreenTinker support single sign-on?</h3>
+    <p>Yes. Organization owners and admins connect their own identity provider over SAML 2.0 or OpenID Connect in Settings, verify their email domains with a DNS record, and can then require single sign-on. It works on hosted plans and on self-hosted servers.</p>
+    <div class="cta">
+      <h2>Start your migration</h2>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card.</p>
+      <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
+      <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
+    </div>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/guides/reuse-yodeck-raspberry-pi.html">Reuse a Yodeck Raspberry Pi player</a></li>
+        <li><a href="/compare/yodeck-alternative.html">Compare: ScreenTinker vs Yodeck</a></li>
+        <li><a href="/compare/screentinker-vs-anthias-vs-xibo.html">Compare: ScreenTinker vs Anthias vs Xibo</a></li>
+        <li><a href="/guides/digital-signage-without-per-screen-fees.html">Digital signage without per-screen fees</a></li>
+        <li><a href="/guides/digital-signage-getting-started.html">Getting started with ScreenTinker</a></li>
+        <li><a href="/guides/digital-signage-troubleshooting.html">Troubleshooting your screens</a></li>
+        <li><a href="/guides/">All guides</a></li>
+      </ul>
+    </div>
+      <p class="tm-notice">Yodeck™ and OptiSigns™ are trademarks of their respective owners. Other product names are trademarks of their respective owners. ScreenTinker is not affiliated with or endorsed by them.</p>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="/guides/">Guides</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://screentinker.com/" },
+      { "@type": "ListItem", "position": 2, "name": "Guides", "item": "https://screentinker.com/guides/" },
+      { "@type": "ListItem", "position": 3, "name": "Switch from Yodeck", "item": "https://screentinker.com/guides/switch-from-yodeck.html" }
+    ]
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "How to Switch from Yodeck to ScreenTinker: A Step-by-Step Migration Guide",
+    "description": "Move from Yodeck to ScreenTinker: inventory, the built-in import, a pilot screen, phased rollout, rollback and closing the old account. Cloud or self-hosted.",
+    "image": "https://screentinker.com/assets/social-card.png",
+    "datePublished": "2026-12-21",
+    "dateModified": "2026-12-21",
+    "author": { "@id": "https://screentinker.com/#org" },
+    "publisher": { "@id": "https://screentinker.com/#org" },
+    "mainEntityOfPage": "https://screentinker.com/guides/switch-from-yodeck.html"
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Can ScreenTinker import my Yodeck content?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Partly. The built-in import uses a Yodeck API token (Premium or Enterprise plan) and brings across playlists, layouts, schedules and screens, plus media Yodeck fetched from a web address and videos as Yodeck's transcode. Uploaded images, audio and documents are listed, not imported; add those from your own originals."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I reuse my Yodeck Raspberry Pi players?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "If you own them and they boot a standard Raspberry Pi OS card, usually yes. Check your agreement first, because supplied players may have to be returned."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Are Yodeck widgets and apps imported?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. Web pages, apps and widgets are built differently in each system, so the import lists each one and you add the matching ScreenTinker widget."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I self-host ScreenTinker instead of using the cloud?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. ScreenTinker is open source under the MIT licence and runs on your own server, with every feature and no screen limit. You run the server, its updates and its backups."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Do my screens keep playing during the switch?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes, if you move in phases. Screens not yet moved stay on Yodeck, and a ScreenTinker screen keeps playing what it has downloaded if the network drops."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "When should I cancel Yodeck?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "After every screen has run on ScreenTinker for an agreed period and you have exported any reports you need. Check your agreement for notice periods and whether supplied players must be returned."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Are Yodeck users and roles imported?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. Invite people again and give each one a role by what they do: Org owner or Org admin for the whole organization, workspace Admin, Editor, or Viewer for people who only check screens."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does ScreenTinker support single sign-on?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Organization owners and admins connect their own identity provider over SAML 2.0 or OpenID Connect in Settings, verify their email domains with a DNS record, and can then require single sign-on. It works on hosted plans and on self-hosted servers."
+        }
+      }
+    ]
+  }
+  </script>
+  <script src="/js/attribution.js" defer></script>
+</body>
+</html>

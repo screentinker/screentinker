@@ -10,6 +10,7 @@
  *
  * Tokens (in the HTML, including JSON-LD):
  *   {{plan:<id>.screens}}        max_devices                      22
+ *   {{plan:<id>.screens_noun}}   the same with its noun           22 screens (1 screen)
  *   {{plan:<id>.monthly}}        price_monthly                    $99
  *   {{plan:<id>.yearly}}         price_yearly                     $989
  *   {{plan:<id>.storage}}        max_storage_mb as GB or MB       20 GB
@@ -20,6 +21,7 @@
  *   {{rival:<vendor>.month@<n>}} the same for one month                           $176-264
  *   {{rival:<vendor>.rate}}      the per-screen monthly range                     $8-12
  *   {{rival:<vendor>.top_year@<n>}} the upper rate only, for a year (the live-data tier)  $2,640
+ *   {{pricing:sso}} / {{pricing:features}}  the pricing page's SSO-cost and included-features sections (HTML)
  *   {{crossover:<vendor>}}       the screen count from which the vendor's cheapest rate costs more
  *                                than the Pro plan each month                    13
  * <n> is a plan id (its screen count) or a whole number.
@@ -55,7 +57,7 @@ const FALLBACK_PLANS = Object.freeze({
 const withFallback = (plans) => ({ ...FALLBACK_PLANS, ...(plans || {}) });
 const isHidden = (p) => !!p && p.active !== undefined && Number(p.active) === 0;
 
-const TOKEN = /\{\{(plan|rival|crossover|cards):([a-z0-9_.@-]+)\}\}/g;
+const TOKEN = /\{\{(plan|rival|crossover|cards|pricing):([a-z0-9_.@-]+)\}\}/g;
 
 function money(v) {
   const n = Number(v) || 0;
@@ -82,6 +84,8 @@ function resolve(kind, body, plansIn) {
     const screens = Number(p.max_devices);
     switch (m[2]) {
       case 'screens': return screens < 0 ? 'unlimited' : String(screens);
+      // The count with its noun, so a sentence reads right for 1 or many: "1 screen", "2 screens".
+      case 'screens_noun': return screens < 0 ? 'unlimited screens' : `${screens} ${screens === 1 ? 'screen' : 'screens'}`;
       case 'monthly': return money(p.price_monthly);
       case 'yearly': return money(p.price_yearly);
       case 'monthly_number': return String(Number(p.price_monthly) || 0);
@@ -106,6 +110,7 @@ function resolve(kind, body, plansIn) {
     return null;
   }
   if (kind === 'cards' && body === 'visible') return planCards(plansIn || {});
+  if (kind === 'pricing' && (body === 'sso' || body === 'features')) return pricingSection(body, plansIn || {});
   if (kind === 'crossover') {
     const r = rivals.VENDORS[body];
     const pro = plans.pro;
@@ -152,6 +157,48 @@ function planCards(plans) {
   }).join('\n        ');
 }
 
+/*
+ * The pricing page's "What does single sign-on actually cost?" and "Enterprise features. Included."
+ * sections, rendered on the server with the SAME code the page's script runs
+ * (frontend/js/cost-calculator.js), from the plan rows, data/feature-matrix.json and
+ * data/competitor-pricing.json. Visitors without JavaScript and search engines get the real
+ * comparison, and the three-year line appears only when these rows make it true. Hidden plans never
+ * count. Anything missing or failing gives a plain link instead (no comparison, no claim), and the
+ * page's script still draws the full section in the browser.
+ */
+let pricingData = null;
+let pricingDataAt = 0;
+function pricingInputs() {
+  if (pricingData && Date.now() - pricingDataAt < 60000) return pricingData;
+  const path = require('path');
+  const fs = require('fs');
+  let dir;
+  try { dir = require('../config').frontendDir; } catch (e) { dir = null; }
+  dir = dir || path.join(__dirname, '..', '..', 'frontend');
+  const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+  // The calculator ships beside the server in every layout (server/ and frontend/ are siblings, as config.frontendDir assumes).
+  pricingData = { calc: require('../../frontend/js/cost-calculator.js'), matrix: read('data/feature-matrix.json'), competitors: read('data/competitor-pricing.json') };
+  pricingDataAt = Date.now();
+  return pricingData;
+}
+function pricingSection(which, plans) {
+  try {
+    const rows = Object.values(plans).filter((p) => p && !isHidden(p));
+    if (!rows.length) throw new Error('no plans');
+    const { calc, matrix, competitors } = pricingInputs();
+    const d = { plans: calc.normalisePlans(rows), matrix: calc.normaliseMatrix(matrix), competitors: calc.normaliseCompetitors(competitors) };
+    const out = which === 'sso'
+      ? calc.renderSsoSection(calc.ssoComparison({ ...d, today: new Date().toISOString().slice(0, 10) }))
+      : calc.renderFeatureTable(d);
+    const html = typeof out === 'string' ? out : out && out.s;
+    if (typeof html === 'string' && html) return html;
+  } catch (e) { /* fall through to the plain fallback */ }
+  // Data missing or unreadable: no comparison, no claim, but the way to the calculator stays.
+  return which === 'sso'
+    ? '<p><a class="btn btn-outline" href="/guides/digital-signage-without-per-screen-fees.html#scenario=sso-22">Work out the cost in the calculator</a></p>'
+    : '<p>See the <a href="/solutions/enterprise-digital-signage.html#security-by-plan">security controls on every plan</a>.</p>';
+}
+
 const warned = new Set();
 /** Replace every token in `html` from `plans` (id -> row). */
 function fill(html, plans) {
@@ -183,7 +230,7 @@ function currentPlans(db, now = Date.now()) {
   if (cache && now - cachedAt < TTL_MS) return cache;
   const out = {};
   try {
-    for (const p of db.prepare('SELECT id, name, display_name, active, sort_order, max_devices, max_storage_mb, price_monthly, price_yearly, remote_url, priority_support FROM plans').all()) out[p.id] = p;
+    for (const p of db.prepare('SELECT id, name, display_name, active, sort_order, max_devices, max_storage_mb, price_monthly, price_yearly, remote_control, remote_url, priority_support FROM plans').all()) out[p.id] = p;
     cache = out;
     cachedAt = now;
   } catch (e) {

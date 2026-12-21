@@ -1,0 +1,729 @@
+{
+  "currency": "USD",
+  "reviewed": "2026-12-21",
+  "stale_after_days": 90,
+  "notes": "Competitors only. ScreenTinker prices come from the plans table (lib/plan-copy.js tokens, /api/subscription/plans). Feature values: included | addon | not_included | unverified. unverified means the vendor does not document it either way; never read it as absent. Money is integer US cents per screen per month.",
+  "feature_keys": [
+    "sso_saml",
+    "sso_oidc",
+    "enforce_sso",
+    "rbac",
+    "audit_log",
+    "approvals",
+    "version_history",
+    "api",
+    "mfa"
+  ],
+  "providers": [
+    {
+      "id": "yodeck",
+      "name": "Yodeck",
+      "pricing_url": "https://www.yodeck.com/pricing/",
+      "reviewed": "2026-12-21",
+      "plan_copy": {
+        "low_plan": "yodeck-basic",
+        "high_plan": "yodeck-premium"
+      },
+      "plans": [
+        {
+          "id": "yodeck-free",
+          "name": "Free",
+          "monthly_per_screen_cents": 0,
+          "annual_per_screen_month_cents": 0,
+          "min_screens": 1,
+          "max_screens": 1,
+          "quote_only": false,
+          "annual_commitment": false,
+          "features": {
+            "sso_saml": "unverified",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "included",
+            "audit_log": "unverified",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "unverified",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://www.yodeck.com/pricing/",
+            "rbac": "https://www.yodeck.com/docs/user-manual/users/",
+            "mfa": "https://www.yodeck.com/pricing/"
+          },
+          "notes": "Pricing card: \"Single screen license, All Basic features\". Yodeck docs for SAML, audit log and password policy say the Enterprise plan is free for one screen, which conflicts with the card, so SSO, audit log and API are left unverified for Free."
+        },
+        {
+          "id": "yodeck-basic",
+          "name": "Basic",
+          "monthly_per_screen_cents": 800,
+          "annual_per_screen_month_cents": 800,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "not_included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "included",
+            "audit_log": "not_included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "not_included",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://www.yodeck.com/pricing/",
+            "sso_saml": "https://www.yodeck.com/pricing/",
+            "rbac": "https://www.yodeck.com/docs/user-manual/user-permissions-for-screens/",
+            "audit_log": "https://www.yodeck.com/pricing/",
+            "api": "https://www.yodeck.com/pricing/",
+            "mfa": "https://www.yodeck.com/pricing/"
+          },
+          "notes": "Same per-screen price on the monthly and annual tabs; annual billing adds a free Yodeck Player (Raspberry Pi 4, 1GB) per screen, or $20 off per screen with your own device. Standard user roles on all plans; custom roles are Enterprise only. 2-factor authentication on all plans; enforcing it is Enterprise only."
+        },
+        {
+          "id": "yodeck-premium",
+          "name": "Premium",
+          "monthly_per_screen_cents": 1200,
+          "annual_per_screen_month_cents": 1200,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "not_included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "included",
+            "audit_log": "not_included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "included",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://www.yodeck.com/pricing/",
+            "sso_saml": "https://www.yodeck.com/pricing/",
+            "rbac": "https://www.yodeck.com/docs/user-manual/user-permissions-for-screens/",
+            "audit_log": "https://www.yodeck.com/pricing/",
+            "api": "https://www.yodeck.com/pricing/",
+            "mfa": "https://www.yodeck.com/pricing/"
+          },
+          "notes": "Same per-screen price on both tabs; annual billing adds a free Yodeck Player Plus (Raspberry Pi 4, 4GB) per screen, or $70 off per screen with your own device. \"Yodeck API\" from Premium. Standard roles only."
+        },
+        {
+          "id": "yodeck-enterprise",
+          "name": "Enterprise",
+          "monthly_per_screen_cents": 1600,
+          "annual_per_screen_month_cents": 1600,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "included",
+            "audit_log": "included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "included",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://www.yodeck.com/pricing/",
+            "sso_saml": "https://www.yodeck.com/docs/user-manual/introduction-to-single-sign-on-saml-2-0/",
+            "rbac": "https://www.yodeck.com/docs/user-manual/user-permissions-for-screens/",
+            "audit_log": "https://www.yodeck.com/docs/user-manual/audit-log/",
+            "api": "https://www.yodeck.com/pricing/",
+            "mfa": "https://www.yodeck.com/docs/user-manual/password-policy/",
+            "entra_id": "https://www.yodeck.com/docs/user-manual/how-to-configure-sso-with-azure-active-directory/"
+          },
+          "notes": "Same $16 on the monthly and annual tabs. SAML 2.0 SSO (Microsoft Entra ID guide published), custom roles, workspaces, audit log (90 days), enforceable 2FA and password policy are Enterprise only. OIDC, enforcing SSO, an approval workflow and version history are not documented (unverified). Annual billing adds a free Yodeck Player Plus per screen, or $70 off per screen with your own device."
+        },
+        {
+          "id": "yodeck-enterprise-plus",
+          "name": "Enterprise+",
+          "monthly_per_screen_cents": null,
+          "annual_per_screen_month_cents": null,
+          "min_screens": null,
+          "max_screens": null,
+          "quote_only": true,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "included",
+            "audit_log": "included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "included",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://www.yodeck.com/pricing/",
+            "sso_saml": "https://www.yodeck.com/pricing/",
+            "rbac": "https://www.yodeck.com/pricing/",
+            "audit_log": "https://www.yodeck.com/pricing/",
+            "api": "https://www.yodeck.com/pricing/",
+            "mfa": "https://www.yodeck.com/pricing/"
+          },
+          "notes": "\"Talk to sales\". Enterprise plus services (onboarding, account manager, 24/7 priority support)."
+        }
+      ],
+      "incentives": [
+        {
+          "id": "yodeck-free-player-basic",
+          "kind": "included_hardware",
+          "amount_per_screen_cents": null,
+          "list_value_cents": 8500,
+          "cadence": "annual",
+          "applies_to_plans": [
+            "yodeck-basic"
+          ],
+          "conditions": "Free Yodeck Player (Raspberry Pi 4, 1GB) per screen on an annual Basic subscription. Owned by the customer after one full year of consecutive payments (Terms of Service). Whether a new player is supplied at renewal is not stated. $85 is the list price of the player if bought.",
+          "mutually_exclusive_with": [
+            "yodeck-own-device-basic"
+          ],
+          "first_year_only": null,
+          "verified": true,
+          "source": "https://www.yodeck.com/pricing/",
+          "terms_source": "https://www.yodeck.com/terms-of-service/"
+        },
+        {
+          "id": "yodeck-free-player-plus",
+          "kind": "included_hardware",
+          "amount_per_screen_cents": null,
+          "list_value_cents": 15500,
+          "cadence": "annual",
+          "applies_to_plans": [
+            "yodeck-premium",
+            "yodeck-enterprise"
+          ],
+          "conditions": "Free Yodeck Player Plus (Raspberry Pi 4, 4GB) per screen on an annual Premium or Enterprise subscription. Same ownership terms as the Basic player. $155 is the list price if bought.",
+          "mutually_exclusive_with": [
+            "yodeck-own-device-premium-enterprise"
+          ],
+          "first_year_only": null,
+          "verified": true,
+          "source": "https://www.yodeck.com/pricing/",
+          "terms_source": "https://www.yodeck.com/terms-of-service/"
+        },
+        {
+          "id": "yodeck-own-device-basic",
+          "kind": "one_time_credit",
+          "amount_per_screen_cents": 2000,
+          "cadence": "annual",
+          "applies_to_plans": [
+            "yodeck-basic"
+          ],
+          "conditions": "Pricing-page tooltip only: \"Get a free Yodeck Player or save $20 per screen with your own device.\" Whether it is a one-time credit or a recurring discount, first year only, or limited by region is not documented. Do not apply it in calculations.",
+          "mutually_exclusive_with": [
+            "yodeck-free-player-basic"
+          ],
+          "first_year_only": null,
+          "verified": false,
+          "source": "https://www.yodeck.com/pricing/"
+        },
+        {
+          "id": "yodeck-own-device-premium-enterprise",
+          "kind": "one_time_credit",
+          "amount_per_screen_cents": 7000,
+          "cadence": "annual",
+          "applies_to_plans": [
+            "yodeck-premium",
+            "yodeck-enterprise"
+          ],
+          "conditions": "Pricing-page tooltip only: \"Get a free Yodeck Player or save $70 per screen with your own device.\" Mechanics (one-time or recurring, first year only, region, renewals) are not documented. Do not apply it in calculations.",
+          "mutually_exclusive_with": [
+            "yodeck-free-player-plus"
+          ],
+          "first_year_only": null,
+          "verified": false,
+          "source": "https://www.yodeck.com/pricing/"
+        }
+      ]
+    },
+    {
+      "id": "optisigns",
+      "name": "OptiSigns",
+      "pricing_url": "https://www.optisigns.com/pricing",
+      "reviewed": "2026-12-21",
+      "plan_copy": {
+        "low_plan": "optisigns-standard",
+        "high_plan": "optisigns-pro-plus"
+      },
+      "plans": [
+        {
+          "id": "optisigns-free",
+          "name": "Free",
+          "monthly_per_screen_cents": 0,
+          "annual_per_screen_month_cents": 0,
+          "min_screens": 1,
+          "max_screens": 3,
+          "quote_only": false,
+          "annual_commitment": false,
+          "features": {
+            "sso_saml": "not_included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "not_included",
+            "rbac": "not_included",
+            "audit_log": "not_included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "not_included",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://support.optisigns.com/hc/en-us/articles/33940834613139",
+            "sso_saml": "https://support.optisigns.com/hc/en-us/articles/4407252213395",
+            "enforce_sso": "https://support.optisigns.com/hc/en-us/articles/360061576673",
+            "rbac": "https://support.optisigns.com/hc/en-us/articles/360046356113",
+            "audit_log": "https://support.optisigns.com/hc/en-us/articles/4403332894867",
+            "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
+            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779"
+          },
+          "notes": "Up to 3 screens with the OptiSigns logo shown; OptiSigns devices, Windows, macOS, Linux and Raspberry Pi only; 3 users; no schedules. \"Manage User Roles\" is off for Free in the pricing grid."
+        },
+        {
+          "id": "optisigns-standard",
+          "name": "Standard",
+          "monthly_per_screen_cents": 1000,
+          "annual_per_screen_month_cents": 900,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "not_included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "not_included",
+            "rbac": "not_included",
+            "audit_log": "not_included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "not_included",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://www.optisigns.com/pricing",
+            "sso_saml": "https://support.optisigns.com/hc/en-us/articles/4407252213395",
+            "enforce_sso": "https://support.optisigns.com/hc/en-us/articles/360061576673",
+            "rbac": "https://support.optisigns.com/hc/en-us/articles/360046356113",
+            "audit_log": "https://support.optisigns.com/hc/en-us/articles/4403332894867",
+            "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
+            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779"
+          },
+          "notes": "Annual billing is 10% off and prepaid; no refund for unused time. Up to 25 users, all in one team. Role security is Pro Plus and up."
+        },
+        {
+          "id": "optisigns-pro-plus",
+          "name": "Pro Plus",
+          "monthly_per_screen_cents": 1500,
+          "annual_per_screen_month_cents": 1350,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "included",
+            "rbac": "included",
+            "audit_log": "included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "included",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://www.optisigns.com/pricing",
+            "sso_saml": "https://support.optisigns.com/hc/en-us/articles/4407252213395",
+            "enforce_sso": "https://support.optisigns.com/hc/en-us/articles/360061576673",
+            "rbac": "https://support.optisigns.com/hc/en-us/articles/360046356113",
+            "audit_log": "https://support.optisigns.com/hc/en-us/articles/4403332894867",
+            "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
+            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779",
+            "entra_id": "https://support.optisigns.com/hc/en-us/articles/4407252213395",
+            "approvals": "https://support.optisigns.com/hc/en-us/articles/360063693093"
+          },
+          "notes": "SAML 2.0 SSO (Microsoft Entra ID, Okta, OneLogin, Google Workspace guides), enforce Google Workspace or Microsoft SSO, user roles with custom permissions and team workspaces, audit log (2 years or 200K records), GraphQL API. The in-app approval workflow (Content Proposal and Content Approval roles) depends on roles, but its article still uses old plan names, so approvals stay unverified here. OIDC and version history are not documented."
+        },
+        {
+          "id": "optisigns-engage",
+          "name": "Engage",
+          "monthly_per_screen_cents": 3000,
+          "annual_per_screen_month_cents": 2700,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "included",
+            "rbac": "included",
+            "audit_log": "included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "included",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://www.optisigns.com/pricing",
+            "sso_saml": "https://support.optisigns.com/hc/en-us/articles/4407252213395",
+            "enforce_sso": "https://support.optisigns.com/hc/en-us/articles/360061576673",
+            "rbac": "https://support.optisigns.com/hc/en-us/articles/360046356113",
+            "audit_log": "https://support.optisigns.com/hc/en-us/articles/4403332894867",
+            "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
+            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779"
+          },
+          "notes": "Everything in Pro Plus plus the Engage features."
+        },
+        {
+          "id": "optisigns-enterprise",
+          "name": "Enterprise",
+          "monthly_per_screen_cents": 4500,
+          "annual_per_screen_month_cents": 4050,
+          "min_screens": 25,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "included",
+            "rbac": "included",
+            "audit_log": "included",
+            "approvals": "included",
+            "version_history": "unverified",
+            "api": "included",
+            "mfa": "included"
+          },
+          "sources": {
+            "price": "https://www.optisigns.com/pricing",
+            "sso_saml": "https://support.optisigns.com/hc/en-us/articles/4407252213395",
+            "enforce_sso": "https://support.optisigns.com/hc/en-us/articles/360061576673",
+            "rbac": "https://support.optisigns.com/hc/en-us/articles/360046356113",
+            "audit_log": "https://support.optisigns.com/hc/en-us/articles/4403332894867",
+            "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
+            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779",
+            "approvals": "https://www.optisigns.com/lp/revue",
+            "mass_provisioning": "https://support.optisigns.com/hc/en-us/articles/4416542923667"
+          },
+          "notes": "\"Minimum 25 screens\", bought through sales. Adds the Revue approval workflow (a separate contributor portal for proposals checked against preset requirements; Enterprise only), mass device provisioning, an on-premise or private cloud option, a dedicated customer success manager and priority support. The GraphQL API is already in Pro Plus (pricing grid and API key article), so it is not an Enterprise-only addition."
+        }
+      ],
+      "incentives": [
+        {
+          "id": "optisigns-nonprofit-education",
+          "kind": "discount",
+          "amount_per_screen_cents": null,
+          "percent": 10,
+          "cadence": "any",
+          "applies_to_plans": [
+            "optisigns-standard",
+            "optisigns-pro-plus",
+            "optisigns-engage",
+            "optisigns-enterprise"
+          ],
+          "conditions": "Flat 10% off subscriptions for verified nonprofits and education; not on hardware. Apply by email to support.",
+          "mutually_exclusive_with": [],
+          "first_year_only": false,
+          "verified": true,
+          "source": "https://support.optisigns.com/hc/en-us/articles/360016252654"
+        }
+      ]
+    },
+    {
+      "id": "screencloud",
+      "name": "ScreenCloud",
+      "pricing_url": "https://screencloud.com/pricing",
+      "reviewed": "2026-12-21",
+      "plan_copy": {
+        "low_plan": "screencloud-core",
+        "high_plan": "screencloud-pro"
+      },
+      "plans": [
+        {
+          "id": "screencloud-core",
+          "name": "Core",
+          "monthly_per_screen_cents": 2400,
+          "annual_per_screen_month_cents": 2000,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "addon",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "included",
+            "audit_log": "included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "included",
+            "mfa": "unverified"
+          },
+          "sources": {
+            "price": "https://screencloud.com/pricing",
+            "sso_saml": "https://help.screencloud.com/en/articles/10119903",
+            "rbac": "https://help.screencloud.com/en/articles/10120864",
+            "audit_log": "https://help.screencloud.com/en/articles/11884399",
+            "api": "https://screencloud.com/pricing",
+            "entra_id": "https://help.screencloud.com/en/articles/10124654"
+          },
+          "notes": "SAML SSO is a paid add-on (price not published). Five preset roles; custom roles need Pro. Audit log on all plans per the help centre, with 90 days of history below Pro. The annual price is the discount option; new customers may take a free device instead, in which case the page shows the monthly rate."
+        },
+        {
+          "id": "screencloud-pro",
+          "name": "Pro",
+          "monthly_per_screen_cents": 3600,
+          "annual_per_screen_month_cents": 3000,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "addon",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "included",
+            "audit_log": "included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "included",
+            "mfa": "unverified"
+          },
+          "sources": {
+            "price": "https://screencloud.com/pricing",
+            "sso_saml": "https://help.screencloud.com/en/articles/10119903",
+            "rbac": "https://help.screencloud.com/en/articles/10120864",
+            "audit_log": "https://help.screencloud.com/en/articles/10116158",
+            "api": "https://screencloud.com/pricing"
+          },
+          "notes": "SAML SSO is included at 35 or more screen licences and a paid add-on below that (price not published). Custom roles. Audit history beyond 90 days, up to one year."
+        },
+        {
+          "id": "screencloud-enterprise",
+          "name": "Enterprise",
+          "monthly_per_screen_cents": null,
+          "annual_per_screen_month_cents": null,
+          "min_screens": null,
+          "max_screens": null,
+          "quote_only": true,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "included",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "included",
+            "audit_log": "included",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "included",
+            "mfa": "unverified"
+          },
+          "sources": {
+            "price": "https://screencloud.com/pricing",
+            "sso_saml": "https://help.screencloud.com/en/articles/10119903",
+            "rbac": "https://help.screencloud.com/en/articles/10120864",
+            "audit_log": "https://screencloud.com/pricing",
+            "api": "https://screencloud.com/pricing",
+            "scim": "https://help.screencloud.com/en/articles/10114877"
+          },
+          "notes": "Contact sales, billed annually. SAML SSO (Microsoft Entra ID named) and SCIM. Forcing SSO is switched on by support; tiers not stated. OIDC, an approval workflow, version history and MFA are not documented for Studio."
+        }
+      ],
+      "incentives": [
+        {
+          "id": "screencloud-free-device",
+          "kind": "included_hardware",
+          "amount_per_screen_cents": null,
+          "cadence": "annual",
+          "applies_to_plans": [
+            "screencloud-core",
+            "screencloud-pro",
+            "screencloud-enterprise"
+          ],
+          "conditions": "New customers only; not on renewals or added screens (pricing FAQ). On Core and Pro the annual card offers a free device OR the annual discount. The device is not named.",
+          "mutually_exclusive_with": [],
+          "first_year_only": true,
+          "verified": true,
+          "source": "https://screencloud.com/pricing"
+        }
+      ]
+    },
+    {
+      "id": "xibo",
+      "name": "Xibo Pro",
+      "pricing_url": "https://xibosignage.com/pricing",
+      "reviewed": "2026-12-21",
+      "plans": [
+        {
+          "id": "xibo-essentials",
+          "name": "Essentials",
+          "monthly_per_screen_cents": 515,
+          "annual_per_screen_month_cents": 489,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "unverified",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "unverified",
+            "audit_log": "unverified",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "unverified",
+            "mfa": "unverified"
+          },
+          "sources": {
+            "price": "https://xibosignage.com/pricing"
+          },
+          "notes": "Xibo Cloud, per display. The monthly price was read from the pricing page's own price data, not visible text. Self-hosted Xibo Pro pricing is not published. Xibo Community Edition (self-hosted, AGPLv3) is free. Per-plan security features are not stated; SAML is documented for the CMS at docs.xibosignage.com."
+        },
+        {
+          "id": "xibo-growth",
+          "name": "Growth",
+          "monthly_per_screen_cents": 810,
+          "annual_per_screen_month_cents": 770,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "unverified",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "unverified",
+            "audit_log": "unverified",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "unverified",
+            "mfa": "unverified"
+          },
+          "sources": {
+            "price": "https://xibosignage.com/pricing"
+          },
+          "notes": "Xibo Cloud, per display. The monthly price was read from the pricing page's own price data, not visible text. Self-hosted Xibo Pro pricing is not published. Xibo Community Edition (self-hosted, AGPLv3) is free. Per-plan security features are not stated; SAML is documented for the CMS at docs.xibosignage.com."
+        },
+        {
+          "id": "xibo-enterprise",
+          "name": "Enterprise",
+          "monthly_per_screen_cents": 1325,
+          "annual_per_screen_month_cents": 1259,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "unverified",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "unverified",
+            "audit_log": "unverified",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "unverified",
+            "mfa": "unverified"
+          },
+          "sources": {
+            "price": "https://xibosignage.com/pricing"
+          },
+          "notes": "Xibo Cloud, per display. The monthly price was read from the pricing page's own price data, not visible text. Self-hosted Xibo Pro pricing is not published. Xibo Community Edition (self-hosted, AGPLv3) is free. Per-plan security features are not stated; SAML is documented for the CMS at docs.xibosignage.com."
+        }
+      ],
+      "incentives": []
+    },
+    {
+      "id": "screenly",
+      "name": "Screenly",
+      "pricing_url": "https://www.screenly.io/pricing/",
+      "reviewed": "2026-12-21",
+      "plans": [
+        {
+          "id": "screenly-starter",
+          "name": "Starter",
+          "monthly_per_screen_cents": 1700,
+          "annual_per_screen_month_cents": 1500,
+          "min_screens": 1,
+          "max_screens": 5,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "unverified",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "unverified",
+            "audit_log": "unverified",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "unverified",
+            "mfa": "unverified"
+          },
+          "sources": {
+            "price": "https://www.screenly.io/pricing/"
+          },
+          "notes": "Commercial sibling of Anthias. Up to 5 screens."
+        },
+        {
+          "id": "screenly-business",
+          "name": "Business",
+          "monthly_per_screen_cents": 2700,
+          "annual_per_screen_month_cents": 2400,
+          "min_screens": 1,
+          "max_screens": null,
+          "quote_only": false,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "unverified",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "unverified",
+            "audit_log": "unverified",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "unverified",
+            "mfa": "unverified"
+          },
+          "sources": {
+            "price": "https://www.screenly.io/pricing/"
+          },
+          "notes": ""
+        },
+        {
+          "id": "screenly-enterprise",
+          "name": "Enterprise",
+          "monthly_per_screen_cents": null,
+          "annual_per_screen_month_cents": null,
+          "min_screens": 25,
+          "max_screens": null,
+          "quote_only": true,
+          "annual_commitment": true,
+          "features": {
+            "sso_saml": "unverified",
+            "sso_oidc": "unverified",
+            "enforce_sso": "unverified",
+            "rbac": "unverified",
+            "audit_log": "unverified",
+            "approvals": "unverified",
+            "version_history": "unverified",
+            "api": "unverified",
+            "mfa": "unverified"
+          },
+          "sources": {
+            "price": "https://www.screenly.io/pricing/"
+          },
+          "notes": "Quoted, from 25 screens."
+        }
+      ],
+      "incentives": []
+    }
+  ]
+}

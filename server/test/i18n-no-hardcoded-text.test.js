@@ -32,6 +32,9 @@ const UNWIRED_PAGES = new Set([
   // The public /pricing page (frontend/pricing.html), English like the homepage it moved from; it does
   // not load i18n.js. Its words were inline in landing.html before, which this scan never read.
   'pricing-page.js',
+  // The cost calculator (/guides/digital-signage-without-per-screen-fees.html and /pricing) and the
+  // marketing pages' attribution script: public English pages like pricing-page.js, no i18n.js.
+  'cost-calculator.js', 'attribution.js',
 ]);
 
 /*

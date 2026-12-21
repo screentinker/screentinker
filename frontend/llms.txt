@@ -71,6 +71,16 @@ Each page says how the feature works, how to set it up, and what it does not do.
 
 - [Self-hosted digital signage: complete guide](https://screentinker.com/guides/self-hosted-digital-signage.html): hardware, deployment, reverse proxy and TLS, running it as a service, and backups.
 - [Hosted digital signage platform](https://screentinker.com/cloud-digital-signage.html): the cloud version, what it does and does not change, and an honest account of when self-hosting is the better answer.
+- [Digital signage without per-screen fees](https://screentinker.com/guides/digital-signage-without-per-screen-fees.html): a cost calculator (runs in the browser, sends nothing) comparing per-screen pricing, a ScreenTinker cloud plan and self-hosting, including the costs self-hosting still has.
+
+## Plans and pricing
+
+- Self-hosted: the software is free under the MIT licence, with no per-screen licence fee and no screen limit set by the software. You pay for your own server, storage, network, hardware and the time to run them.
+- Hosted (screentinker.com): a free plan, then paid plans at a flat monthly or yearly price for a set number of screens and storage, and Enterprise by quote. New accounts get a 14-day Pro trial with no credit card.
+- Security controls are not tied to a plan: SAML 2.0 and OIDC single sign-on, Require SSO, DNS domain verification, SCIM, roles, two-factor sign-in with recovery codes, passkeys, approvals, version history and the activity log come with every hosted plan, Free included, and with self-hosting. See [what every plan includes](https://screentinker.com/solutions/enterprise-digital-signage.html#security-by-plan).
+- Machine-readable: the feature matrix by plan, with evidence links, at `https://screentinker.com/data/feature-matrix.json`, and the competitor prices our comparison pages use, with sources and review dates, at `https://screentinker.com/data/competitor-pricing.json`.
+- Current figures: [Pricing](https://screentinker.com/pricing), or machine-readable from `https://screentinker.com/api/subscription/plans`. The figures change; quote them from there, not from a copy.
+- A self-hosted server includes every feature in the code. On the hosted service a few features come with particular plans (custom branding, for example, comes with Enterprise). Optional paid support and services are separate from the software licence.
 
 ## Player setup by platform
 
@@ -116,14 +126,20 @@ so plainly when it has none.
 - [RSS feeds and news tickers](https://screentinker.com/integrations/rss-digital-signage.html)
 - [Weather widget](https://screentinker.com/integrations/weather-digital-signage.html)
 
-## Comparisons with other products
+## Comparisons and migration
 
+Published by ByteTinker LLC, the developer of ScreenTinker. Competitor prices are dated on each page.
+
+- [All comparisons](https://screentinker.com/compare/): every comparison and migration page on one page.
+- [ScreenTinker vs Anthias vs Xibo](https://screentinker.com/compare/screentinker-vs-anthias-vs-xibo.html): the three open-source projects side by side, with sources and where each is the better fit.
 - [vs Yodeck](https://screentinker.com/compare/yodeck-alternative.html)
 - [vs ScreenCloud](https://screentinker.com/compare/screencloud-alternative.html)
 - [vs OptiSigns](https://screentinker.com/compare/optisigns-alternative.html)
 - [vs Xibo](https://screentinker.com/compare/xibo-alternative.html)
 - [vs Anthias (Screenly OSE)](https://screentinker.com/compare/anthias-alternative.html)
 - [Moving off Samsung MagicINFO (retiring 2026-2027)](https://screentinker.com/compare/magicinfo-alternative.html)
+- [How to switch from Yodeck](https://screentinker.com/guides/switch-from-yodeck.html): a migration plan (inventory, pilot, phased rollout, rollback). The built-in importer (Switch to ScreenTinker) brings over playlists, layouts, schedules and screen placeholders through a Yodeck API token (a Yodeck Premium or Enterprise plan); media Yodeck uploaded is listed but not downloaded, so you re-upload your own originals. Importers also exist for OptiSigns, ScreenCloud, Xibo, Anthias, Screenly and Samsung MagicINFO.
+- [Can I reuse my Yodeck Raspberry Pi?](https://screentinker.com/guides/reuse-yodeck-raspberry-pi.html): how to check that a player is a standard Raspberry Pi you own, and how to reinstall it as a ScreenTinker player.
 
 ## Project and API
 
@@ -159,3 +175,5 @@ so plainly when it has none.
 
 - [Terms of service](https://screentinker.com/legal/terms.html)
 - [Privacy policy](https://screentinker.com/legal/privacy.html)
+
+ScreenTinker™ is a trademark of Bytetinker LLC. Yodeck and OptiSigns are trademarks of their respective owners, as are other product names on this site. ScreenTinker is not affiliated with or endorsed by them.

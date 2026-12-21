@@ -154,6 +154,46 @@
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     .fine a, .faq details p a, .selfhost-card p a { text-decoration: underline; text-underline-offset: 2px; }
     .footer-grid h3 { font-size: 13px; }
+    /* Single sign-on cost and enterprise features (drawn by js/cost-calculator.js from the plans table,
+       data/feature-matrix.json and data/competitor-pricing.json). */
+    .sso-wrap { max-width: 1100px; margin: 0 auto; }
+    .sso-wrap > p, .sso-intro { color: var(--muted); max-width: 820px; margin: 0 auto 16px; text-align: center; }
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0 16px; }
+    .sso-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 760px; }
+    .sso-table caption { text-align: left; color: var(--muted); font-size: 13.5px; padding: 0 0 8px; }
+    .sso-table th, .sso-table td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+    .sso-table thead th { background: var(--card); font-weight: 600; }
+    .sso-table tbody th { font-weight: 600; }
+    .sso-table .sso-us th, .sso-table .sso-us td { background: rgba(52,211,153,0.06); }
+    .sso-table small { color: var(--muted); }
+    .sso-table a, .sso-wrap a:not(.btn), .features-included a { text-decoration: underline; text-underline-offset: 2px; }
+    .sso-offers { margin: 6px 0 0 18px; font-size: 12.5px; color: var(--muted); }
+    .sso-offers ul { margin: 4px 0 6px 18px; }
+    .sso-offers-wrap { max-width: 900px; margin: 0 auto 12px; }
+    /* Narrow screens: each plan becomes a card, each cell a "label: value" line (labels from data-label). */
+    @media (max-width: 640px) {
+      #sso-cost .sso-table { min-width: 0; }
+      #sso-cost .sso-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      #sso-cost .sso-table, #sso-cost .sso-table caption, #sso-cost .sso-table tbody, #sso-cost .sso-table tr, #sso-cost .sso-table th, #sso-cost .sso-table td { display: block; width: 100%; }
+      #sso-cost .sso-table tr { border: 1px solid var(--border); border-radius: 12px; margin: 0 0 12px; padding: 4px 0 8px; }
+      #sso-cost .sso-table tbody th { border-bottom: 0; padding: 10px 14px 4px; font-size: 16px; }
+      #sso-cost .sso-table td { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 10px; border-bottom: 0; padding: 5px 14px; }
+      #sso-cost .sso-table td::before { content: attr(data-label); color: var(--muted); font-size: 12.5px; }
+    }
+    .sso-claim { background: rgba(52,211,153,0.08); border: 1px solid rgba(52,211,153,0.3); border-radius: 12px; padding: 14px 18px; margin: 12px auto; max-width: 820px; }
+    .sso-claim small { display: block; color: var(--muted); margin-top: 6px; }
+    .sso-stale { color: #fcd34d; max-width: 820px; margin: 8px auto; }
+    .sso-wrap h3 { font-size: 20px; margin: 28px 0 8px; }
+    .sso-wrap ul { margin: 0 0 12px 20px; color: #d6d3e6; }
+    .sso-wrap .fine { text-align: left; }
+    .features-included { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px; max-width: 900px; margin: 0 auto; }
+    .features-included summary { cursor: pointer; font-weight: 650; }
+    .features-included p { color: var(--muted); margin-top: 10px; }
+    .features-included .sso-table { min-width: 560px; }
+    a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+    .tm-notice { font-size: 12px; color: #858d9c; margin-top: 40px; text-align: center; }
+    .footer-copy { max-width: 1120px; margin: 28px auto 0; color: #858d9c; font-size: 13px; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
   </style>
 </head>
 <body>
@@ -250,11 +290,28 @@
       <p class="sub">What the same screens cost when every screen is billed every month.</p>
       <div class="math">
         <div class="us"><p class="who">ScreenTinker Pro</p><p class="amt">{{plan:pro.yearly}}</p></div>
-        <div><p class="who">Yodeck</p><p class="amt">{{rival:yodeck.year@pro}}</p></div>
-        <div><p class="who">OptiSigns</p><p class="amt">{{rival:optisigns.year@pro}}</p></div>
+        <div><p class="who">Yodeck™</p><p class="amt">{{rival:yodeck.year@pro}}</p></div>
+        <div><p class="who">OptiSigns™</p><p class="amt">{{rival:optisigns.year@pro}}</p></div>
         <div><p class="who">ScreenCloud</p><p class="amt">{{rival:screencloud.year@pro}}</p></div>
       </div>
       <p class="fine">Competitors' prices are their published per-screen rates, cheapest tier to the tier with live data, on annual billing where offered. Ours is the Pro plan's yearly price. <a href="/compare/yodeck-alternative.html">See the full comparisons</a>.</p>
+    </section>
+
+    <!-- Rendered by js/cost-calculator.js from the plans table, data/feature-matrix.json and
+         data/competitor-pricing.json: on the server through the pricing tokens in lib/plan-copy.js,
+         and again in the browser from GET /api/subscription/plans. Which plan fits, every price and the
+         three-year line are computed there, so a plan edit in the Platform admin updates them. -->
+    <section class="section sso-wrap" aria-labelledby="sso-title" id="sso">
+      <h2 class="title" id="sso-title">What does single sign-on actually cost?</h2>
+      <p class="sub">A fleet of 22 screens, subscription prices in US dollars, on monthly and on annual billing, with each provider's official pricing link and the date we last reviewed it.</p>
+      <div id="sso-cost">{{pricing:sso}}</div>
+    </section>
+
+    <section class="section sso-wrap" aria-labelledby="features-title" id="enterprise-features">
+      <h2 class="title" id="features-title">Enterprise features. Included.</h2>
+      <p class="sub">Single sign-on, enforced sign-in, roles, two-factor sign-in, approvals, version history and the activity log, by plan.</p>
+      <div id="features-included">{{pricing:features}}</div>
+      <p>Moving up a plan changes screens, storage, support and contract terms, not these features. The <a href="/solutions/enterprise-digital-signage.html">enterprise overview</a> describes each one.</p>
     </section>
 
     <section class="section" aria-labelledby="faq-title">
@@ -270,7 +327,7 @@
         </details>
         <details>
           <summary>What do I get with an enterprise agreement?</summary>
-          <p>More screens than the Business plan, on our cloud or on your own servers, with a support agreement, installation and upgrade help on-prem, contract and invoice billing, and Broadcast view. <a href="#enterprise-contact">Tell us about your deployment</a>.</p>
+          <p>More screens than our largest plan, on our cloud or on your own servers, with a support agreement, installation and upgrade help on-prem, contract and invoice billing, and Broadcast view. <a href="#enterprise-contact">Tell us about your deployment</a>.</p>
         </details>
         <details>
           <summary>Can I move between hosted and self-hosted?</summary>
@@ -282,6 +339,8 @@
         </details>
       </div>
     </section>
+
+    <p class="tm-notice">Yodeck™ and OptiSigns™ are trademarks of their respective owners. Other product names are trademarks of their respective owners. ScreenTinker is not affiliated with or endorsed by them.</p>
   </main>
 
   <section class="final">
@@ -319,6 +378,7 @@
         <a href="#enterprise-contact">Enterprise: hosted or on-prem</a>
       </div>
     </div>
+    <p class="footer-copy">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</p>
   </footer>
 
   <!-- Enterprise contact form modal. Opened by the Enterprise / Custom card's
@@ -371,6 +431,8 @@
     </div>
   </div>
 
+  <script src="/js/cost-calculator.js" defer></script>
   <script src="/js/pricing-page.js" defer></script>
+  <script src="/js/attribution.js" defer></script>
 </body>
 </html>
