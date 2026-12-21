@@ -456,6 +456,8 @@ function ownerRefusal(db, owner, content) {
   const ws = content.workspace_id && db.prepare('SELECT * FROM workspaces WHERE id = ?').get(content.workspace_id);
   const ctx = ws && require('./tenancy').accessContext(owner.id, owner.role, ws);
   if (!ctx || (!ctx.actingAs && ctx.workspaceRole !== 'workspace_admin' && ctx.workspaceRole !== 'workspace_editor')) return notWriter;
+  // #1192: a person limited to some folders now writes only content inside them.
+  if (!require('./resource-scope').contentInScope(require('./resource-scope').scopeForUser(db, owner.id, owner.role, ws.id), content)) return notWriter;
   try { require('./corporate/guard').assertMediaWritable(ownerActor(owner), 'content', content.id); } catch (e) {
     if (e && e.name === 'CorporateError') return `Not synced from Canva. ${e.message}`;
     throw e;

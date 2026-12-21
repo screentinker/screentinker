@@ -8,7 +8,8 @@ Code: `server/lib/resource-scope.js` (the rules, the router classification, the 
 `server/lib/tenancy.js` (`reachableContext`), the per-row checks in `server/routes/content.js`,
 `server/routes/folders.js` and `server/routes/playlists.js`, `server/routes/member-groups.js` (the API),
 `frontend/js/components/member-groups.js` (the editor). Tests: `server/test/resource-scope.test.js`,
-`server/test/scoped-roles-e2e.test.js`, `server/test/scoped-roles-classification.test.js`.
+`server/test/scoped-roles-e2e.test.js`, `server/test/scoped-roles-classification.test.js`,
+`server/test/scoped-roles-bypass.test.js` (the review's bypasses, and the source audits below).
 User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.html#scoped).
 
 ## What a scope is
@@ -46,17 +47,24 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 | Any `/api/content/:id...` route (get, usage, copies, audio tracks, locations, bundle preview, update, replace, subtitle, retries, delete) | Out of scope answers **404 exactly like an unknown id**. `usage` names only granted playlists (`elsewhere.other_playlists` counts the rest). |
 | Upload (single, resumable, finalize), remote, YouTube, HLS, hold | Only into an in-scope folder: no folder (the root) or another folder answers 403 `scope_folder_required`. The library defaults its destination to the first granted folder. |
 | Batch delete, move, tags | Every id must be in scope, or the whole batch is refused before any change. A move (and `PUT /:id` `folder_id`) must land in an in-scope folder. |
+| Smart playlists they cannot reach | An edit of an item's details (`PUT /:id` tags, meta, name, type, folder; batch tags; batch move) that would add the item to, or take it out of, a smart playlist that is not granted to them (its draft or released rules, fallbacks included) is refused with 403 `scope_smart_playlist`, without naming the playlist. New uploads carry no tags or meta and are matched by the rules an admin wrote, like anyone's: to keep a smart playlist off a team's uploads, give it a folder rule. |
 | Tag rename | Refused (403 `scope_restricted`): it rewrites every item and the smart rules of the workspace. Tag usage names only granted playlists. |
-| Folder tree | The granted folders (the anchors) are returned as roots (`parent_id: null`, `scope_root: true`) with their subtrees. Create only under an in-scope folder; rename, move or delete folders below the anchors; never the anchors themselves, never to the root. |
+| Folder tree | The granted folders (the anchors) are returned as roots (`parent_id: null`, `scope_root: true`) with their subtrees. Create only under an in-scope folder; rename, move or delete folders below the anchors; never the anchors themselves, never to the root. Delete only an empty subtree: content in it (trashed included) answers 409 `scope_folder_not_empty` (deleting would move it to the root, outside every scope), and a subtree holding a folder any group is limited to answers 403 `scope_restricted`. |
 | Playlists list | Only granted playlists. |
-| Playlist by id (read, items, layout zone map, preview payload, item schedules) | Out of scope answers 404 like an unknown id. |
-| Playlist writes (rename, description, playback order, background, default zone; items add, edit, duplicate, selection incl. `paste`, bulk, reorder; discard; publish) | Allowed on a granted playlist as the role allows. Every content id in the body must be in scope (404 otherwise). Refused with 403 `scope_restricted`: smart rules, the playlist's layout, widget, slide, nested playlist, layout and slot items, layout zone sources. |
+| Playlist by id (read, items, layout zone map, preview payload, item schedules) | Out of scope answers 404 like an unknown id. On a granted playlist: the preview payload is refused (403 `scope_restricted`) when the playlist holds a nested playlist, layout item or slot (the preview plays what they hold, flattened); the layout zone map for another `layout_id` is refused (layouts are not a scoped kind). |
+| Playlist writes (rename, description, playback order, background, default zone; items add, edit, duplicate, selection incl. `paste`, bulk, reorder; discard; publish) | Allowed on a granted playlist as the role allows. Every content id in the body must be in scope (404 otherwise). Refused with 403 `scope_restricted`: smart rules, the playlist's layout, widget, slide, nested playlist, layout and slot items, layout zone sources; a `zone_id` or `default_zone_id` that is not a zone of a granted playlist's layout or a zone an item of a granted playlist sits in (unknown zones answer the same); duplicating a widget, nested, layout or slot item, or an item of content outside their folders. |
+| A content id of workspace A in a body for a playlist of workspace B | 404 like an unknown id when they are scoped in A, in scope or not (`lib/tenancy.js` `foreignWorkspaceReachable`); never "not in this playlist's workspace". The same for nested playlists, zone sources and layouts. |
 | Create, delete, assign to a screen, smart preview | Refused (403 `scope_restricted`). |
 | Publish where the workspace requires review | Refused with 403 `scope_review_unavailable` (reviews are phase 2): an admin publishes. The editor shows the message in the person's language. |
 | Every other API | 403 `scope_restricted`, reads included (see "Routers"). |
 | `GET /api/status/export` (Export my data) | Refused while the person is scoped in any workspace: it would export items they created that are now outside their scope. |
 | `POST /api/status/import` | Refused in a workspace where they are scoped. |
-| Dashboard socket | They do not join the workspace's room; watching, screenshots, commands, remote control, talk and the terminal are refused (stopping a session they started is not). Screen share room control is refused too. |
+| Dashboard socket | They do not join the workspace's room; watching, screenshots, commands, remote control, talk and the terminal are refused (stopping a session they started is not). Screen share room control is refused too. A role change that makes them limited (a workspace admin demoted, an organization admin demoted, SCIM, the platform admin pages) takes their open dashboards out of the room at once, like a group change does. |
+| Head office (corporate) | A person scoped in the organization's HQ workspace is not a corporate author and cannot read head office's playlists, slots, mandates or reports, whichever workspace `X-Workspace-Id` names (`lib/corporate/actor.js`, `routes/corporate.js` `canReadHq`). What head office mandates into another workspace's screens stays as it is for that workspace. |
+| Organization overview (`/api/organizations/overview`) | Leaves out every workspace where they are scoped, with its screens; its "more screens" route answers 404. |
+| `/api/workspaces/:id/members`, `/api/workspaces/:id/talk` | 403 `scope_restricted` in a workspace where they are scoped (leaving it stays theirs). |
+| Agency token they minted earlier | `PUT /api/tokens/:id/targets` and `/upload-folder` refuse 403 `scope_restricted` when they are scoped in the token's bound workspace, before any id is looked at. |
+| Mail and background work | Not a reviewer while scoped (`lib/approvals.js`), no freshness digest for that workspace, no content request mails; a Canva link of theirs syncs only content in their folders, and a cloud folder sync they set up is paused. |
 
 `GET /api/auth/me` returns `scope: null | { content_folders: [{ id, name }], playlists: [{ id, name }] }`
 for the active workspace, and its `hidden_pages` include every core page but Content and Playlists, so
@@ -175,7 +183,34 @@ publishing where review is required 403 `{ code: 'scope_review_unavailable' }`.
   signing in, because screens fetch them that way. A scoped person who already knows such an id can fetch its file. Scoping protects discovery
   (lists, search, names, metadata) and every change, not capability links.
 - **Counts.** "Used in 3 playlists" counts every playlist; names are only shown for granted ones.
+- **Media files by name.** `/uploads/content/<filepath>` serves the stored file to anyone who has its
+  name, without signing in, because every player builds that URL. The names are random; a scoped person
+  learns only the names of content in their scope (and of items of a granted playlist).
 - What a screen shows, and data the person downloaded before being scoped.
+
+## Audited paths
+
+The router gate and `reachableContext` cover requests on a router. What they do not see is code that
+asks "is this person a member of that workspace" by itself. `server/test/scoped-roles-bypass.test.js`
+lists every such call (`accessContext(`, `canAccessWorkspace(`, `accessibleWorkspaceIds(`, a raw
+`FROM` or `JOIN workspace_members`) per file, with why a scoped person gets nothing from it, and fails
+on a new one. The ones that needed a fix (#1192 review):
+
+- `routes/corporate.js` `canReadHq` and `lib/corporate/actor.js` `SETS_SQL`: HQ membership without the
+  scope. Now a person scoped in HQ is neither an HQ reader nor an author.
+- `routes/org-overview.js`: `accessibleWorkspaceIds` and `canAccessWorkspace`. Scoped workspaces left out.
+- `routes/tokens.js`: the token's bound workspace checked with `accessContext`. Scope checked too.
+- `routes/workspaces.js` members list and talk: `canAccessWorkspace`. Refused when scoped.
+- `lib/approvals.js`, `services/freshness-digest.js`, `lib/content-requests.js`, `lib/canva.js`,
+  `lib/cloud-folders.js`: membership roles read without the scope. Each now leaves out or stops for a
+  scoped person.
+- Cross-workspace references on the aware playlists router (`routes/playlists.js`,
+  `lib/playlist-nesting.js`, `lib/campaign.js`, `lib/playlist-layout.js`): `foreignWorkspaceReachable`.
+
+Writers of roles and memberships (`routes/workspaces.js`, `routes/admin.js`, `routes/org-ownership.js`,
+`lib/scim/provision.js`) call `lib/resource-scope.js` `membershipChanged(userId)`, which takes the person's
+sockets out of every workspace room where they are now limited (`ws/dashboardSocket.js`
+`applyUserScopes`). The same test fails on a new writer that does not.
 
 ## Phase 2 and later
 

@@ -3807,6 +3807,8 @@ export default {
   'api.err.scope_restricted': 'This is outside the folders and playlists you can reach.',
   'api.err.scope_folder_required': 'Choose one of the folders you can reach: you cannot add content outside them.',
   'api.err.scope_review_unavailable': 'This workspace requires review before publishing, and reviews are not available to you yet. Ask a workspace admin to publish it.',
+  'api.err.scope_smart_playlist': 'This change would add the item to a smart playlist outside the folders and playlists you can reach, or take it out of one. Ask a workspace admin to make it.',
+  'api.err.scope_folder_not_empty': 'This folder is not empty. Move or delete what is in it (and in its subfolders) first.',
   'api.err.area_read_only_named': "{area} is view-only for you, so this was not saved. Ask a workspace admin if you need to change it.",
   'activity.actor_outside_system': "Outside system",
   'activity.hook_set_up_by': "Hook set up by {name}",

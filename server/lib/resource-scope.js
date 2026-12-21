@@ -44,6 +44,12 @@ function refusedBody() { return { error: REFUSED, code: 'scope_restricted' }; }
 function folderRequiredBody() {
   return { error: 'Choose one of the folders you can reach: you cannot add content outside them.', code: 'scope_folder_required' };
 }
+function smartPlaylistBody() {
+  return {
+    error: 'This change would add the item to a smart playlist outside the folders and playlists you can reach, or take it out of one. Ask a workspace admin to make it.',
+    code: 'scope_smart_playlist',
+  };
+}
 function reviewUnavailableBody() {
   return {
     error: 'This workspace requires review before publishing, and reviews are not available to people limited to some folders and playlists yet. Ask a workspace admin to publish it.',
@@ -156,7 +162,7 @@ const APP_ROUTES = Object.freeze({
   '/api': { mode: 'account', why: 'the API index' },
   '/mcp': { mode: 'via-api', why: 'every tool is an HTTP call with the caller\'s token (routes/mcp.js callTool)' },
   '/api/auth': { mode: 'account', why: 'sign-in and the account; /me carries the scope and the pages it hides' },
-  '/api/organizations': { mode: 'account', why: 'organization settings for its owners and admins, who are never scoped' },
+  '/api/organizations': { mode: 'account', why: 'organization settings for its owners and admins, who are never scoped; the overview (routes/org-overview.js) is open to every member and leaves out each workspace where the caller is scoped' },
   '/api/subscription': { mode: 'account', why: 'billing' },
   '/api/billing': { mode: 'account', why: 'billing' },
   '/api/stripe': { mode: 'device', why: 'Stripe webhooks' },
@@ -267,6 +273,13 @@ function scopeForUser(db, userId, role, workspaceId) {
   return scope;
 }
 
+/** The same for a user id alone (background jobs, mail recipients): reads the account's role. */
+function scopeForUserId(db, userId, workspaceId) {
+  if (!userId || !workspaceId) return null;
+  const u = db.prepare('SELECT role FROM users WHERE id = ?').get(userId);
+  return u ? scopeForUser(db, userId, u.role, workspaceId) : null;
+}
+
 /** The same for a request (req.user is the signed-in person, or the minter of an API token). Memoised per request. */
 function scopeFor(db, req, workspaceId) {
   if (!req || !req.user || !workspaceId) return null;
@@ -277,6 +290,39 @@ function scopeFor(db, req, workspaceId) {
 }
 
 function isScoped(db, req, workspaceId) { return !!scopeFor(db, req, workspaceId); }
+
+/*
+ * A person's workspace or organization role, or a membership, changed. Every writer of those rows
+ * calls this (test/scoped-roles-bypass.test.js holds that), so a person who is now limited somewhere
+ * leaves that workspace's live socket room at once, as a member group change does (applyScopes). HTTP
+ * needs nothing: the scope is read fresh on every request.
+ */
+function membershipChanged(userId) {
+  try { require('../ws/dashboardSocket').applyUserScopes(userId); } catch (_) { /* best-effort: socket actions re-check live */ }
+}
+
+/*
+ * Every workspace where this person is scoped, in ONE statement (the same rule as scopeForUser: a
+ * direct member who is not a workspace admin nor an organization owner or admin, with a limited group
+ * applying to them). For lists over many workspaces (routes/org-overview.js), which must not cost a
+ * statement per workspace.
+ */
+function scopedWorkspaceIds(db, userId, role) {
+  if (!userId || isPlatformStaff(role)) return new Set();
+  try {
+    return new Set(db.prepare(`
+      SELECT wm.workspace_id AS id FROM workspace_members wm JOIN workspaces w ON w.id = wm.workspace_id
+       WHERE wm.user_id = ? AND wm.role != 'workspace_admin'
+         AND NOT EXISTS (SELECT 1 FROM organization_members om WHERE om.organization_id = w.organization_id
+                          AND om.user_id = wm.user_id AND om.role IN ('org_owner', 'org_admin'))
+         AND EXISTS (SELECT 1 FROM member_groups g WHERE g.workspace_id = wm.workspace_id AND g.scope_mode = 'limited'
+                      AND (g.everyone = 1 OR EXISTS (SELECT 1 FROM member_group_members m WHERE m.group_id = g.id AND m.user_id = wm.user_id)))`)
+      .all(userId).map((r) => r.id));
+  } catch (e) {
+    if (missingSchema(e)) return new Set();
+    throw e;
+  }
+}
 
 /** Is any workspace this person belongs to limited for them? (Export my data.) */
 function scopedAnywhere(db, userId, role) {
@@ -434,8 +480,8 @@ function pagesHiddenByScope(corePageIds) { return corePageIds.filter((p) => !SCO
 
 module.exports = {
   SCOPE_MODES, GRANT_KINDS, MAX_GRANTS, SCOPE_PAGES, ROUTERS, APP_ROUTES, AWARE, REFUSED,
-  refusedBody, folderRequiredBody, reviewUnavailableBody,
-  scopeForUser, scopeFor, isScoped, scopedAnywhere,
+  refusedBody, folderRequiredBody, reviewUnavailableBody, smartPlaylistBody,
+  scopeForUser, scopeForUserId, scopeFor, isScoped, scopedAnywhere, scopedWorkspaceIds, membershipChanged,
   contentInScope, folderInScope, playlistInScope, contentAllowed, playlistAllowed, folderAllowed,
   contentSql, playlistSql, folderSql,
   classify, scopeGate, blockedOutsideAware,

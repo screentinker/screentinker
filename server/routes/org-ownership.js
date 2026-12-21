@@ -132,6 +132,7 @@ function handOver(req, org, targetId) {
   })();
   if (moved.devices) planToScreens(req, [targetId, previousId]);
   for (const id of [targetId, previousId]) { try { require('../ws/dashboardSocket').tellAccessChanged(id); } catch (_) { /* best effort */ } }
+  for (const id of [targetId, previousId]) require('../lib/resource-scope').membershipChanged(id);   // #1192
 
   const previous = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(previousId);
   const { personRef } = require('../lib/log-privacy');
@@ -321,6 +322,7 @@ function takeOutOf(req, org, userId) {
   if (released && released.devices_moved) planToScreens(req, [...released.owners, userId]);
   leaveRooms(org.id, userId);
   try { require('../ws/dashboardSocket').tellAccessChanged(userId); } catch (_) { /* best effort */ }
+  require('../lib/resource-scope').membershipChanged(userId);   // #1192
   return { wsIds, released: { ...(released || emptyRelease()), api_tokens: tokens }, invites };
 }
 const emptyRelease = () => ({ canva_links: 0, cloud_folders_paused: 0, subscriptions: 0, devices_moved: 0, content_moved: 0, owners: [], api_tokens: [] });
@@ -540,6 +542,8 @@ router.put('/:orgId/members/:userId/role', requireAuth, loadOrg, (req, res) => {
   // An org admin reaches every workspace; one who is not any more leaves the rooms of those they no longer reach.
   if (role === 'org_member' && !creating) leaveRooms(org.id, target.id);
   try { require('../ws/dashboardSocket').tellAccessChanged(target.id); } catch (_) { /* best effort */ }
+  // #1192: an org admin demoted to member is no longer exempt, so a member group may limit them now.
+  require('../lib/resource-scope').membershipChanged(target.id);
   logActivity(req.user.id, 'org:member_role_changed', `${org.name}: ${require('../lib/log-privacy').personRef(target.id, target.email)} from ${target.org_role || 'no org role'} to ${role}${describeRelease(released)}`, null, getClientIp(req));
   res.json({ user_id: target.id, role, changed: true, released: releaseCounts(released) });
 });

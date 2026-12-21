@@ -905,7 +905,7 @@ function smartAddError(db, playlistId) {
 
 module.exports = {
   smartAddError, SMART_ADD_ERROR,
-  normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems,
+  normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems, folderSetsFor,
   refreshNow, scheduleRefresh, notifyContentChanged, start, FIELDS, TYPES, OPS, MAX_LIMIT, FALLBACKS, isDateRules, changesDaily, datePool,
   nextMidnightDelay, midnightRun, sweep,
 };

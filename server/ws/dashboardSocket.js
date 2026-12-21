@@ -778,6 +778,30 @@ module.exports.applyScopes = function applyScopes(workspaceId) {
     }
   } catch (_) { /* best-effort: every socket action re-checks the scope live */ }
 };
+/*
+ * #1192: one person's roles changed (a workspace role, an organization role, a membership added or
+ * removed, SCIM or the platform admin pages). They may now be limited in a workspace whose room their
+ * open dashboards joined while they were an admin: take those sockets out of it (a device room is the
+ * workspace room, lib/socket-rooms.js) and tell the dashboards to re-read /me. Called through
+ * lib/resource-scope.js membershipChanged() by every writer of workspace_members and
+ * organization_members roles.
+ */
+module.exports.applyUserScopes = function applyUserScopes(userId) {
+  if (!_dashboardNs || !userId) return;
+  try {
+    const rscope = require('../lib/resource-scope');
+    const rooms = require('../lib/socket-rooms');
+    const u = db.prepare('SELECT role FROM users WHERE id = ?').get(userId);
+    if (!u) return;
+    let limited = false;
+    for (const m of db.prepare('SELECT workspace_id FROM workspace_members WHERE user_id = ?').all(userId)) {
+      if (!rscope.scopeForUser(db, userId, u.role, m.workspace_id)) continue;
+      _dashboardNs.in(userRoom(userId)).socketsLeave(rooms.workspaceRoom(m.workspace_id));
+      limited = true;
+    }
+    if (limited) _dashboardNs.to(userRoom(userId)).emit('dashboard:access-changed', {});
+  } catch (_) { /* best-effort: every socket action re-checks the scope live */ }
+};
 module.exports.tellAccessChanged = function tellAccessChanged(userId) {
   if (!_dashboardNs || !userId) return;
   try { _dashboardNs.to(userRoom(userId)).emit('dashboard:access-changed', {}); } catch (_) { /* best-effort */ }

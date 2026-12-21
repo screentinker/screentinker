@@ -1176,6 +1176,9 @@ router.post('/batch/move', (req, res) => {
     const scope = content.workspace_id && rscope.scopeFor(db, req, content.workspace_id);
     if (scope && !(folderId && scope.folders.has(String(folderId)))) return res.status(403).json(rscope.folderRequiredBody());
   }
+  if (scopedSmartChangeRefused(req, rows.map((c) => ({ before: c, after: { ...c, folder_id: folderId } })))) {
+    return res.status(403).json(rscope.smartPlaylistBody());
+  }
 
   db.transaction(() => {
     const stmt = db.prepare('UPDATE content SET folder_id = ? WHERE id = ?');
@@ -1192,7 +1195,58 @@ router.post('/batch/move', (req, res) => {
  * smartPlaylistsUsingTags: the workspace's smart playlists with a tag rule naming one of `tags`, in
  * the rules being edited or the released ones.
  */
+/*
+ * #1192: a smart playlist picks content by its tags, meta, name, type and folder. A scoped person may
+ * not use those to put an item into a smart playlist they cannot reach, or take it out of one: that
+ * would change what an ungranted playlist plays. So an edit of an item's details (PUT /:id, batch
+ * tags, batch move) is refused (403 scope_smart_playlist) when, for any smart playlist of the item's
+ * workspace that is not granted to them (its draft rules or its released ones), the item matches
+ * before and not after, or after and not before. Fail closed: a date rule counts as matching, and a
+ * fallback (the same rules without the date, or a folder) is compared too. New uploads are matched
+ * like anyone's by the rules an admin wrote; they carry no tags or meta (docs/scoped-roles.md).
+ * `pairs` is [{ before: content row, after: the same row with the change applied }].
+ */
+function scopedSmartChangeRefused(req, pairs) {
+  const sp = require('../lib/smart-playlist');
+  const byWs = new Map();
+  for (const p of pairs) {
+    const ws = p.before && p.before.workspace_id;
+    if (!ws) continue;
+    if (!byWs.has(ws)) byWs.set(ws, []);
+    byWs.get(ws).push(p);
+  }
+  for (const [ws, list] of byWs) {
+    const scope = rscope.scopeFor(db, req, ws);
+    if (!scope) continue;
+    const smart = db.prepare(`SELECT id, workspace_id, user_id, smart_rules, published_smart_rules FROM playlists
+                               WHERE workspace_id = ? AND (smart_rules IS NOT NULL OR published_smart_rules IS NOT NULL)`).all(ws);
+    for (const pl of smart) {
+      if (scope.playlists.has(pl.id)) continue;
+      for (const raw of [pl.smart_rules, pl.published_smart_rules]) {
+        const rules = raw ? sp.parseRules(raw) : null;
+        if (!rules) continue;
+        const ctx = { folderSets: sp.folderSetsFor(db, pl, rules), onThisDay: () => true };
+        const tests = [(c) => sp.contentMatches(rules, c, ctx)];
+        if (rules.fallback === 'others') {
+          const rest = { ...rules, rules: rules.rules.filter((r) => r.field !== 'date') };
+          if (rest.rules.length) tests.push((c) => sp.contentMatches(rest, c, ctx));
+        }
+        if (rules.fallback === 'folder' && rules.fallback_folder) {
+          const set = ctx.folderSets.get(rules.fallback_folder) || new Set([rules.fallback_folder]);
+          tests.push((c) => set.has(c.folder_id));
+        }
+        for (const { before, after } of list) {
+          if (tests.some((t) => t(before) !== t(after))) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 // #1192: the playlists of a list a scoped person may see named (their own); everyone else sees all.
+// A scoped person's tag removal never reaches a smart playlist outside their scope (it is refused by
+// scopedSmartChangeRefused first), so this leaves out nothing that their change affected.
 function visiblePlaylists(req, list) {
   const scope = rscope.scopeFor(db, req, req.workspaceId);
   return scope ? list.filter((p) => scope.playlists.has(p.id)) : list;
@@ -1335,6 +1389,9 @@ router.post('/batch/tags', (req, res) => {
     const n = normalizeTags(merged);
     if (n === false || n.length !== merged.length) return res.status(400).json({ error: `Too many tags on ${content.filename}` });
     next.set(content.id, n);
+  }
+  if (scopedSmartChangeRefused(req, rows.map((c) => ({ before: c, after: { ...c, tags: JSON.stringify(next.get(c.id)) } })))) {
+    return res.status(403).json(rscope.smartPlaylistBody());
   }
   const actor = require('../lib/releases').actorOf(req);
   db.transaction(() => {
@@ -1582,6 +1639,10 @@ router.put('/:id', (req, res) => {
   }
 
   if (updates.length > 0) {
+    // #1192: the row as it would be, compared against the smart playlists the person cannot reach.
+    const after = { ...content };
+    updates.forEach((u, i) => { after[u.split(' = ')[0].trim()] = values[i]; });
+    if (scopedSmartChangeRefused(req, [{ before: content, after }])) return res.status(403).json(rscope.smartPlaylistBody());
     values.push(req.params.id);
     db.prepare(`UPDATE content SET ${updates.join(', ')} WHERE id = ?`).run(...values);
   }

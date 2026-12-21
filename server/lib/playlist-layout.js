@@ -139,7 +139,7 @@ function mainZoneIdForNewItem(db, playlistId, screenLayoutId = null) {
 function layoutRefusal(db, layoutId, workspaceId, req) {
   const l = db.prepare('SELECT is_template, workspace_id FROM layouts WHERE id = ?').get(layoutId);
   if (!l) return 'Layout not found';
-  if (!l.is_template && l.workspace_id !== workspaceId && !require('./tenancy').workspaceReachable(req, l.workspace_id)) {
+  if (!l.is_template && l.workspace_id !== workspaceId && !require('./tenancy').foreignWorkspaceReachable(req, l.workspace_id)) {
     return 'Layout not found';
   }
   if (!l.is_template && l.workspace_id !== workspaceId) return 'Layout is not in this playlist\'s workspace';

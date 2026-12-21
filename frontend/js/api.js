@@ -66,6 +66,8 @@ export function requestError(status, body) {
   if (status === 403 && code === 'scope_restricted') msg = uiText('api.err.scope_restricted', 'This is outside the folders and playlists you can reach.');
   if (status === 403 && code === 'scope_folder_required') msg = uiText('api.err.scope_folder_required', 'Choose one of the folders you can reach: you cannot add content outside them.');
   if (status === 403 && code === 'scope_review_unavailable') msg = uiText('api.err.scope_review_unavailable', 'This workspace requires review before publishing, and reviews are not available to you yet. Ask a workspace admin to publish it.');
+  if (status === 403 && code === 'scope_smart_playlist') msg = uiText('api.err.scope_smart_playlist', 'This change would add the item to a smart playlist outside the folders and playlists you can reach, or take it out of one. Ask a workspace admin to make it.');
+  if (status === 409 && code === 'scope_folder_not_empty') msg = uiText('api.err.scope_folder_not_empty', 'This folder is not empty. Move or delete what is in it (and in its subfolders) first.');
   // QA pass 5: the pairing limit says how long to wait (server.js provisionLimiter, retry_after seconds).
   if (status === 429 && code === 'PAIR_RATE_LIMITED' && Number.isFinite(Number(b.retry_after))) {
     msg = uiText('api.err.pair_rate_limited', 'Too many pairing attempts. Wait {seconds} seconds, then try again.', { seconds: Math.max(1, Math.ceil(Number(b.retry_after))) });

@@ -135,6 +135,17 @@ function workspaceReachable(req, workspaceId) {
   return !!reachableContext(req, loadWorkspace(workspaceId));
 }
 
+// The same, for a row of ANOTHER workspace than the one being written (a content, widget, playlist or
+// layout id in a body, found elsewhere), on any router. #1192: a person limited to some folders and
+// playlists in that workspace gets "not found" for every such row, in scope or not, so the specific
+// "not in this workspace" refusal never tells them that an out-of-scope id exists. (The reference is
+// refused either way: rows are never shared across workspaces.)
+function foreignWorkspaceReachable(req, workspaceId) {
+  const ws = loadWorkspace(workspaceId);
+  if (!reachableContext(req, ws)) return false;
+  return !require('./resource-scope').scopeFor(db, req, ws.id);
+}
+
 function resolveTenancy(req, res, next) {
   if (!req.user) {
     // Should not happen when chained after requireAuth; defensive for any future
@@ -285,6 +296,7 @@ module.exports = {
   tokenCreatorReaches,
   resourceAccess,
   workspaceReachable,
+  foreignWorkspaceReachable,
   denyReadOnly,
   membershipOf,
   orgMembershipOf,

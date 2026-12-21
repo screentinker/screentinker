@@ -260,6 +260,9 @@ function reconcileUser(orgId, userId) {
         .run(wsId, userId, orgId, role);
     }
   }
+  // #1192: every SCIM path (create, update, suspend, reactivate, a mapping change) ends here. A role
+  // it lowered, or an organization role suspendAccess removed, may leave them limited by a member group.
+  require('../resource-scope').membershipChanged(userId);
   return removed;
 }
 

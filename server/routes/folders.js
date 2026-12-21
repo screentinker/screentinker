@@ -176,6 +176,27 @@ router.delete('/:id', (req, res) => {
   const access = accessibleFolder(req, req.params.id, true);
   if (!access || access.row.id === null) return res.status(404).json({ error: 'Folder not found' });
   if (access.scope && access.scope.anchors.has(access.row.id)) return res.status(403).json(rscope.refusedBody());
+  /*
+   * #1192: deleting a folder deletes its subfolders (foreign key cascade) and moves their content to
+   * the root, which is outside every scope. For a scoped person that is a move they may not make, and
+   * the subtree may hold the folder another group is limited to. So they delete only an empty subtree
+   * (no content, trashed included) that no group is granted.
+   */
+  if (access.scope) {
+    const subtree = db.prepare(`WITH RECURSIVE sub(id) AS (
+        SELECT id FROM content_folders WHERE id = ?
+        UNION SELECT cf.id FROM content_folders cf JOIN sub ON cf.parent_id = sub.id
+      ) SELECT id FROM sub`).all(access.row.id).map((r) => r.id);
+    const ids = JSON.stringify(subtree);
+    let granted = null;
+    try {
+      granted = db.prepare(`SELECT 1 FROM member_group_scopes WHERE kind = 'content_folder' AND resource_id IN (SELECT value FROM json_each(?)) LIMIT 1`).get(ids);
+    } catch (_) { granted = true; }   // fail closed
+    if (granted) return res.status(403).json(rscope.refusedBody());
+    if (db.prepare('SELECT 1 FROM content WHERE folder_id IN (SELECT value FROM json_each(?)) LIMIT 1').get(ids)) {
+      return res.status(409).json({ error: 'This folder is not empty. Move or delete what is in it (and in its subfolders) first.', code: 'scope_folder_not_empty' });
+    }
+  }
 
   db.prepare('DELETE FROM content_folders WHERE id = ?').run(access.row.id);
   res.json({ success: true });

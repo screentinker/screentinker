@@ -169,11 +169,21 @@ router.delete('/:id', (req, res) => {
 // workspace_viewer AFTER minting could still re-point their agency token's targets / upload folder.
 // Judge the owner's CURRENT role in the token's BOUND workspace (not the active one), with platform
 // powers stripped exactly as apiTokenAuth strips them at use time. Sends the 403 and returns true.
+//
+// #1192 scoped roles: the same goes for a scope. A person limited to some folders and playlists in
+// the token's BOUND workspace may not re-point it, whatever X-Workspace-Id says (the router's scope
+// gate only sees the header's workspace). Refused before any id in the body is looked at, so the
+// answer never tells which playlist or folder ids exist there.
 function denyReadOnlyTokenOwner(req, res, tok) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(tok.workspace_id);
   const ctx = ws ? accessContext(req.user.id, 'user', ws) : null;
   if (!ctx || (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer')) {
     res.status(403).json({ error: 'Read-only members cannot change an agency token' });
+    return true;
+  }
+  const rscope = require('../lib/resource-scope');
+  if (rscope.scopeForUser(db, req.user.id, 'user', ws.id)) {
+    res.status(403).json(rscope.refusedBody());
     return true;
   }
   return false;
