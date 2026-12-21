@@ -1201,7 +1201,7 @@ router.post('/batch/move', (req, res) => {
     const scope = content.workspace_id && rscope.scopeFor(db, req, content.workspace_id);
     if (scope && !(folderId && scope.folders.has(String(folderId)))) return res.status(403).json(rscope.folderRequiredBody());
   }
-  if (scopedSmartChangeRefused(req, rows.map((c) => ({ before: c, after: { ...c, folder_id: folderId } })))) {
+  if (scopedSmartChangeRefused(req, rows.map((c) => ({ row: c, live: { folder_id: folderId } })))) {
     return res.status(403).json(rscope.smartPlaylistBody());
   }
 
@@ -1223,22 +1223,23 @@ router.post('/batch/move', (req, res) => {
 /*
  * #1192: an edit of an item's details (PUT /:id, batch tags, batch move) by a scoped person is refused
  * (403 scope_smart_playlist) when it would put the item into, or take it out of, a smart playlist of
- * the item's workspace that is not granted to them (lib/smart-playlist.js ungrantedSmartChange), now
- * or later (expiry and activation count). New content and deletion have their own checks below
+ * the item's workspace that is not granted to them, now or later (expiry and activation count), in
+ * the live row or in the row as its pending draft would make it (lib/smart-playlist.js
+ * ungrantedContentChange judges both). New content and deletion have their own checks below
  * (scopedCreateRefused, scopedDeleteRefused); docs/scoped-roles.md.
- * `pairs` is [{ before: content row, after: the same row with the change applied }].
+ * `changes` is [{ row, live: fields written now, draft: fields written to the draft }].
  */
-function scopedSmartChangeRefused(req, pairs) {
+function scopedSmartChangeRefused(req, changes) {
   const sp = require('../lib/smart-playlist');
   const byWs = new Map();
-  for (const p of pairs) {
-    const ws = p.before && p.before.workspace_id;
+  for (const ch of changes) {
+    const ws = ch.row && ch.row.workspace_id;
     if (!ws) continue;
     if (!byWs.has(ws)) byWs.set(ws, []);
-    byWs.get(ws).push(p);
+    byWs.get(ws).push(ch);
   }
   for (const [ws, list] of byWs) {
-    if (sp.ungrantedSmartChange(db, rscope.scopeFor(db, req, ws), list)) return true;
+    if (sp.ungrantedContentChange(db, rscope.scopeFor(db, req, ws), list)) return true;
   }
   return false;
 }
@@ -1252,7 +1253,7 @@ function scopedCreateRefused(req, workspaceId, rows) {
   const scope = workspaceId && rscope.scopeFor(db, req, workspaceId);
   if (!scope) return false;
   const base = { workspace_id: workspaceId, tags: '[]', meta: '{}', taken_at: '', is_active: 1, expires_at: null, bundle_entry: null };
-  return require('../lib/smart-playlist').ungrantedSmartChange(db, scope, rows.map((r) => ({ before: null, after: { ...base, ...r } })));
+  return require('../lib/smart-playlist').ungrantedContentChange(db, scope, rows.map((r) => ({ row: null, live: { ...base, ...r } })));
 }
 function uploadRowOf(file, folderId) {
   let mime = null;
@@ -1428,7 +1429,7 @@ router.post('/batch/tags', (req, res) => {
     if (n === false || n.length !== merged.length) return res.status(400).json({ error: `Too many tags on ${content.filename}` });
     next.set(content.id, n);
   }
-  if (scopedSmartChangeRefused(req, rows.map((c) => ({ before: c, after: { ...c, tags: JSON.stringify(next.get(c.id)) } })))) {
+  if (scopedSmartChangeRefused(req, rows.map((c) => ({ row: c, live: { tags: JSON.stringify(next.get(c.id)) } })))) {
     return res.status(403).json(rscope.smartPlaylistBody());
   }
   const actor = require('../lib/releases').actorOf(req);
@@ -1677,25 +1678,22 @@ router.put('/:id', (req, res) => {
   }
 
   /*
-   * #1192: the row as it would be, compared against the smart playlists the person cannot reach. The
-   * draft counts too: under review, a playback field (the type, the URL) lands in draft_json and an
-   * admin's later publish makes it live, so it is judged now, as part of the item once that draft
-   * is published (lib/releases.js releaseContentDraft does not judge it again).
+   * #1192: compared against the smart playlists the person cannot reach, in both views of the item:
+   * the live row with the fields written now, and, where a draft is pending or this edit writes one
+   * (a playback field under review, published later by an admin), the row as that draft would make it
+   * with the same fields (lib/smart-playlist.js ungrantedContentChange). lib/releases.js
+   * releaseContentDraft publishes only drafts that passed this, so it does not judge them again.
    */
   if (updates.length > 0 || Object.keys(draftPatch).length) {
-    let pending = {};
-    try { pending = (content.draft_json && JSON.parse(content.draft_json)) || {}; } catch (_) { pending = {}; }
-    const before = { ...content, ...(pending && typeof pending === 'object' ? pending : {}) };
-    const after = { ...before };
+    const live = {};
     let vi = 0;
     for (const u of updates) {
       const [col, rhs] = u.split(' = ').map((x) => x.trim());
-      if (rhs === '?') after[col] = values[vi++];
-      else if (/^-?\d+$/.test(rhs)) after[col] = Number(rhs);   // a literal, e.g. is_active = 1
-      else after[col] = undefined;
+      if (rhs === '?') live[col] = values[vi++];
+      else if (/^-?\d+$/.test(rhs)) live[col] = Number(rhs);   // a literal, e.g. is_active = 1
+      else live[col] = undefined;
     }
-    Object.assign(after, draftPatch);
-    if (scopedSmartChangeRefused(req, [{ before, after }])) return res.status(403).json(rscope.smartPlaylistBody());
+    if (scopedSmartChangeRefused(req, [{ row: content, live, draft: draftPatch }])) return res.status(403).json(rscope.smartPlaylistBody());
   }
   if (updates.length > 0) {
     values.push(req.params.id);

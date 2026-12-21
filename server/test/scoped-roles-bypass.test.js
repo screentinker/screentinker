@@ -62,7 +62,9 @@ before(async () => {
   const logFd = fs.openSync(LOG, 'w');
   proc = spawn(process.execPath, ['server.js'], {
     cwd: ROOT, stdio: ['ignore', logFd, logFd],
-    env: { ...process.env, DATA_DIR, SELF_HOSTED: 'true', PORT: String(PORT), NODE_ENV: 'test', GO2RTC_URL: '', JWT_SECRET: 'scope-bypass', ST_SKIP_DEP_PREFLIGHT: '1' },
+    env: { ...process.env, DATA_DIR, SELF_HOSTED: 'true', PORT: String(PORT), NODE_ENV: 'test', GO2RTC_URL: '', JWT_SECRET: 'scope-bypass', ST_SKIP_DEP_PREFLIGHT: '1',
+      // Many content writes from one address in a minute: the per-IP content limiter is not what is tested.
+      RATE_LIMIT_CONTENT: '0' },
   });
   let up = false;
   for (let i = 0; i < 150 && !up; i++) {
@@ -589,6 +591,48 @@ test('DRAFT: in a review workspace a scoped person\'s draft cannot carry a chang
     db.prepare('UPDATE workspaces SET require_approval = 0 WHERE id = ?').run(A);
   }
   assert.equal((await api('DELETE', `/api/playlists/${sp}`, undefined, U.owner.jwt, A)).status, 200);
+});
+
+test('DRAFT-MASK: a pending review draft neither hides a live change nor is hidden by one', async () => {
+  const A = U.owner.ws;
+  const item = addContent('mask.png', F.lobby);
+  const item2 = addContent('batchmask.png', F.lobby);
+  const sp = await smartPlaylist('SECRET race images', [{ field: 'tag', op: 'has', value: 'race' }, { field: 'type', op: 'is', value: 'image' }]);
+  const sp2 = await smartPlaylist('SECRET race videos', [{ field: 'tag', op: 'has', value: 'race2' }, { field: 'type', op: 'is', value: 'video' }]);
+  db.prepare('UPDATE workspaces SET require_approval = 1 WHERE id = ?').run(A);
+  try {
+    // A type draft (video) is pending on both items: no ungranted playlist sees that alone.
+    for (const id of [item, item2]) {
+      const d = await api('PUT', `/api/content/${id}`, { mime_type: 'video/mp4' }, U.editor.jwt, A);
+      assert.equal(d.status, 200, JSON.stringify(d.body));
+      assert.ok(d.body.draft);
+    }
+    // The live row is still an image: tagging it "race" puts it in the image playlist now.
+    const t = await api('PUT', `/api/content/${item}`, { tags: ['race'] }, U.editor.jwt, A);
+    assert.equal(t.status, 403, JSON.stringify(t.body));
+    assert.equal(t.body.code, 'scope_smart_playlist');
+    // The draft is a video: tagging "race2" puts it in the video playlist once an admin publishes.
+    const p = await api('PUT', `/api/content/${item2}`, { tags: ['race2'] }, U.editor.jwt, A);
+    assert.equal(p.status, 403);
+    const b = await api('POST', '/api/content/batch/tags', { ids: [item2], add: ['race2'] }, U.editor.jwt, A);
+    assert.equal(b.status, 403, JSON.stringify(b.body));
+    const m = await api('POST', '/api/content/batch/tags', { ids: [item], add: ['race'] }, U.editor.jwt, A);
+    assert.equal(m.status, 403);
+    for (const id of [item, item2]) assert.equal(db.prepare('SELECT tags FROM content WHERE id = ?').get(id).tags, '[]');
+    // Control: a field no rule reads still saves while the draft is pending.
+    assert.equal((await api('PUT', `/api/content/${item}`, { filename: 'mask renamed.png', captions_lang: 'en' }, U.editor.jwt, A)).status, 200);
+    // An unscoped editor is not affected.
+    assert.equal((await api('PUT', `/api/content/${item}`, { tags: ['race'] }, U.hq.jwt, A)).status, 200);
+  } finally {
+    db.prepare('UPDATE workspaces SET require_approval = 0 WHERE id = ?').run(A);
+  }
+  for (const id of [sp, sp2]) assert.equal((await api('DELETE', `/api/playlists/${id}`, undefined, U.owner.jwt, A)).status, 200);
+});
+
+test('audit: only lib/smart-playlist.js judges a single view; every other module goes through ungrantedContentChange', () => {
+  const offenders = serverFiles().filter((f) => f !== 'lib/smart-playlist.js' && codeLines(f).some((l) => /\bungrantedSmartChange\(/.test(l)));
+  assert.deepEqual(offenders, []);
+  assert.equal(require('../lib/smart-playlist').ungrantedSmartChange, undefined, 'not exported');
 });
 
 async function dashboardSocket(jwt) {

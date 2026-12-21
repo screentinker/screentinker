@@ -383,7 +383,7 @@ const CONTENT_TEXT_SOURCES = Object.freeze([
  * Is any of these content rows (of the scope's workspace) used by something outside this scope? As an
  * item of a playlist that is not granted, in such a playlist's published version or composition
  * (which hold what nested and smart playlists put there), by its smart rules (lib/smart-playlist.js
- * ungrantedSmartChange with the rows gone), or by any kind CONTENT_REFERENCES marks 'use' or the
+ * ungrantedContentChange with the rows gone), or by any kind CONTENT_REFERENCES marks 'use' or the
  * text sources name. For deleting content: every one of those would be deleted, cleared or left
  * dangling by the delete (routes/content.js purgeContentRow and the foreign keys).
  *
@@ -429,7 +429,7 @@ function contentUsedOutside(db, scope, rows) {
     try { stmt = db.prepare(src.sql); } catch (e) { if (missingSchema(e)) continue; throw e; }
     for (const r of stmt.iterate(scope.workspaceId)) if (names(r.a) || names(r.b)) return true;
   }
-  return require('./smart-playlist').ungrantedSmartChange(db, scope, rows.map((r) => ({ before: r, after: null })));
+  return require('./smart-playlist').ungrantedContentChange(db, scope, rows.map((r) => ({ row: r, gone: true })));
 }
 
 /*

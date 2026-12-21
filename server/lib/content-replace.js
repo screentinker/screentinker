@@ -135,7 +135,7 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   /*
    * #1192 scoped roles: new bytes can change the item's type and capture date, which smart rules
    * select by. A person limited to some folders and playlists may not put the item into, or take it
-   * out of, a smart playlist they cannot reach that way (lib/smart-playlist.js ungrantedSmartChange).
+   * out of, a smart playlist they cannot reach that way (lib/smart-playlist.js ungrantedContentChange).
    * The person is the request's (writer.user) or, for a background sync, the one it runs for
    * (scopeUser: lib/canva.js). Judged on the row as it is NOW: checked here, and again in the same
    * synchronous stretch as each write below, after the last await, so a concurrent edit (new tags
@@ -149,8 +149,10 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   const scopeRefused = () => {
     if (!scope) return false;
     const now = db.prepare('SELECT * FROM content WHERE id = ?').get(content.id) || content;
-    const after = { ...now, mime_type: mime, taken_at: takenAt || '', bundle_entry: bundleEntry };
-    return require('./smart-playlist').ungrantedSmartChange(db, scope, [{ before: now, after }]);
+    // Under review the new bytes go to the draft, otherwise to the live row; both views are judged
+    // either way (lib/smart-playlist.js ungrantedContentChange).
+    const fields = { mime_type: mime, taken_at: takenAt || '', bundle_entry: bundleEntry };
+    return require('./smart-playlist').ungrantedContentChange(db, scope, [approvalOn ? { row: now, draft: fields } : { row: now, live: fields }]);
   };
   const discardStaged = () => {
     for (const f of [filepath, thumbnailPath]) {

@@ -312,6 +312,44 @@ function ungrantedSmartChange(db, scope, pairs, { reparent = null } = {}) {
   return false;
 }
 
+/*
+ * #1192: THE entry point for judging a scoped person's change to content (the one other modules use;
+ * ungrantedSmartChange stays private to this file). An item can have two views: the LIVE row, which
+ * smart playlists select from now, and, in a workspace that requires review, the row as its pending
+ * draft (draft_json) would make it once an admin publishes it. A change is refused when it changes
+ * what an ungranted smart playlist selects in EITHER view, so neither can hide a change in the other
+ * (a pending type draft must not mask a live tag change, and the reverse).
+ *   changes  [{ row, live, draft, gone }]
+ *            row    the content row as it is now; null for a new item (then `live` is the new row)
+ *            live   fields written to the live row now
+ *            draft  fields written to the draft (a playback change under review)
+ *            gone   the item is being deleted
+ *   opts     { reparent } as ungrantedSmartChange (a folder move)
+ */
+function draftOf(row) {
+  if (!row || !row.draft_json) return null;
+  try {
+    const d = JSON.parse(row.draft_json);
+    return d && typeof d === 'object' && !Array.isArray(d) ? d : null;
+  } catch (_) { return null; }
+}
+function ungrantedContentChange(db, scope, changes, opts = {}) {
+  if (!scope) return false;
+  const pairs = [];
+  for (const ch of changes || []) {
+    const live = ch.live || {};
+    const draft = ch.draft || {};
+    if (!ch.row) { pairs.push({ before: null, after: live }); continue; }
+    pairs.push({ before: ch.row, after: ch.gone ? null : { ...ch.row, ...live } });
+    const pending = draftOf(ch.row);
+    if (pending || Object.keys(draft).length) {
+      const base = { ...ch.row, ...(pending || {}) };
+      pairs.push({ before: base, after: ch.gone ? null : { ...base, ...live, ...draft } });
+    }
+  }
+  return ungrantedSmartChange(db, scope, pairs, opts);
+}
+
 /**
  * The content rows a playlist's rules select right now: playable (active, unexpired), in the
  * playlist's own workspace, sorted and capped. Returns [] for a playlist without rules.
@@ -981,7 +1019,7 @@ function smartAddError(db, playlistId) {
 
 module.exports = {
   smartAddError, SMART_ADD_ERROR,
-  normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems, folderSetsFor, ungrantedSmartChange, SORT_COLUMNS,
+  normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems, folderSetsFor, ungrantedContentChange, SORT_COLUMNS,
   refreshNow, scheduleRefresh, notifyContentChanged, start, FIELDS, TYPES, OPS, MAX_LIMIT, FALLBACKS, isDateRules, changesDaily, datePool,
   nextMidnightDelay, midnightRun, sweep,
 };
