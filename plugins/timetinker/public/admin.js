@@ -72,6 +72,8 @@
   function empty(icon, text, action) { return h('div', { class: 'empty' }, h('div', { class: 'big', 'aria-hidden': 'true' }, icon), h('p', {}, text), action || null); }
   /* Prev / next for a list the server pages with limit + offset. */
   function pager(total, offset, limit, go2) {
+    // Numbers only: these come back from the server and from page state, and only ever show as text.
+    total = Math.max(0, Math.floor(Number(total)) || 0); offset = Math.max(0, Math.floor(Number(offset)) || 0); limit = Math.max(1, Math.floor(Number(limit)) || 1);
     if (total <= limit) return null;
     var from = offset + 1; var to = Math.min(offset + limit, total);
     return h('div', { class: 'row' },
@@ -344,7 +346,7 @@
 
   function moderationTable(campaignId, box) {
     var filt = state.modFilter || { moderation: 'pending', q: '', vis: 'public' };
-    var LIM = 100; var off = filt.offset || 0;
+    var LIM = 100; var off = Math.max(0, Math.floor(Number(filt.offset)) || 0);
     var params = '?visibility=' + encodeURIComponent(filt.vis || '') + '&limit=' + LIM + '&offset=' + off + (filt.moderation ? '&moderation=' + encodeURIComponent(filt.moderation) : '') + (filt.q ? '&q=' + encodeURIComponent(filt.q) : '');
     return api('GET', '/campaigns/' + encodeURIComponent(campaignId) + '/submissions' + params).then(function (r) {
       var modSel = h('select', { 'aria-label': 'moderation filter', onchange: function () { filt.moderation = modSel.value; filt.offset = 0; state.modFilter = filt; go(); } },
@@ -420,7 +422,7 @@
   }
 
   function predictionsTable(campaignId, box) {
-    var LIM = 100; var off = state.predOffset || 0;
+    var LIM = 100; var off = Math.max(0, Math.floor(Number(state.predOffset)) || 0);
     return Promise.all([api('GET', '/campaigns/' + encodeURIComponent(campaignId) + '/predictions?limit=' + LIM + '&offset=' + off), api('GET', '/campaigns/' + encodeURIComponent(campaignId) + '/leaderboard')]).then(function (res) {
       var preds = res[0].predictions; var lb = res[1].leaderboard; var ptotal = res[0].total;
       if (!preds.length) { box.appendChild(empty('🔮', S.none)); return; }
