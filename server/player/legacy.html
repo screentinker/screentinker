@@ -459,6 +459,10 @@ const PLAYER_I18N = {
     mirror_refused_title: "This display is already showing somewhere else",
     mirror_show_again: "Show it here again",
     mirror_try_again: "Try again",
+    // #1194 zero-touch enrollment (other languages fall back to these until translated)
+    enrolling: "Adding this screen to its workspace\u2026",
+    enroll_retry: "Could not add this screen yet. Trying again in {s} seconds.",
+    enroll_refused: "This screen was started with an enrollment key the server did not accept (wrong, expired, revoked or used up). Pair it with the code above, or start it with a current key.",
     // 3.0: screen share (other languages fall back to these until translated)
     share_shared_by: "Shared by {name}",
     share_guest: "guest",
@@ -1727,6 +1731,83 @@ function loadLayoutCache() {
 let socket = null;
 let throttleHoldTimer = null;
 let config = getConfig();
+const ENROLL_PENDING_KEY = "st_enroll_pending" + SCREEN_SUFFIX;
+const ENROLL_REFUSED_FLAG = "st_enroll_refused" + SCREEN_SUFFIX;
+function takeEnrollmentKey() {
+  let key = null;
+  try {
+    const hashParams = new URLSearchParams((location.hash || "").replace(/^#/, ""));
+    const searchParams = new URLSearchParams(location.search);
+    if (hashParams.has("enroll") || searchParams.has("enroll")) {
+      key = hashParams.get("enroll") || searchParams.get("enroll");
+      hashParams.delete("enroll");
+      searchParams.delete("enroll");
+      const q = searchParams.toString();
+      const h = hashParams.toString();
+      history.replaceState(history.state, "", location.pathname + (q ? "?" + q : "") + (h ? "#" + h : ""));
+    }
+    if (!key) key = sessionStorage.getItem(ENROLL_PENDING_KEY);
+  } catch (e) {
+  }
+  return typeof key === "string" && /^ste_[A-Za-z0-9_-]{43}$/.test(key) ? key : null;
+}
+const pendingEnrollKey = takeEnrollmentKey();
+function enrollThisScreen(key) {
+  let attempt = 0;
+  const base = String(config.serverUrl || window.location.origin).replace(/\/+$/, "");
+  try {
+    sessionStorage.setItem(ENROLL_PENDING_KEY, key);
+  } catch (e) {
+  }
+  const forget = () => {
+    try {
+      sessionStorage.removeItem(ENROLL_PENDING_KEY);
+    } catch (e) {
+    }
+  };
+  const retry = (after) => {
+    attempt += 1;
+    const s = Math.min(300, after > 0 ? Math.ceil(after) : 10 * Math.pow(2, Math.min(attempt - 1, 5)));
+    showStatus(_t("enroll_retry").replace("{s}", String(s)));
+    setTimeout(tryOnce, s * 1e3);
+  };
+  function tryOnce() {
+    showStatus(_t("enrolling"));
+    fetch(base + "/api/enroll", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enrollment_key: key }),
+      cache: "no-store",
+      credentials: "omit"
+    }).then((r) => r.json().catch(() => ({})).then((body) => ({ status: r.status, body: body || {} }))).then(({ status, body }) => {
+      if (status === 201 && body.device_id && body.device_token) {
+        config.deviceId = String(body.device_id);
+        config.deviceToken = String(body.device_token);
+        config.paired = true;
+        config.pairingCode = null;
+        if (body.settings_pin) config.settingsPin = String(body.settings_pin);
+        saveConfig(config);
+        forget();
+        console.log("[enroll] this screen was added to its workspace as", config.deviceId);
+        restartPlayer("enrolled with an enrollment key");
+        return;
+      }
+      if (status === 403 && body.code === "ENROLL_REFUSED") {
+        forget();
+        console.warn("[enroll] the server refused this enrollment key; falling back to pairing");
+        try {
+          sessionStorage.setItem(ENROLL_REFUSED_FLAG, "1");
+        } catch (e) {
+        }
+        restartPlayer("enrollment key refused");
+        return;
+      }
+      console.warn("[enroll] not enrolled yet (HTTP " + status + (body.code ? ", " + body.code : "") + "); retrying");
+      retry(status === 429 ? Number(body.retry_after) : 0);
+    }).catch(() => retry(0));
+  }
+  tryOnce();
+}
 function moveToServer(rawUrl, handoffKey) {
   return __async(this, null, function* () {
     const emitLog = (m) => {
@@ -3624,7 +3705,10 @@ if (VIEWER_MODE) {
     config.serverUrl = window.location.origin;
     saveConfig(config);
   }
-  if (config.serverUrl && (config.deviceId || config.enrolKey) && config.paired) {
+  if (pendingEnrollKey && !(config.paired && (config.deviceId || config.enrolKey))) {
+    document.getElementById("setupScreen").style.display = "none";
+    setTimeout(() => enrollThisScreen(pendingEnrollKey), 0);
+  } else if (config.serverUrl && (config.deviceId || config.enrolKey) && config.paired) {
     document.getElementById("setupScreen").style.display = "none";
     const cachedPlaylist = loadPlaylistCache();
     const layoutKnown = localStorage.getItem(LAYOUT_CACHE_KEY) !== null;
@@ -3709,6 +3793,17 @@ if (VIEWER_MODE) {
       }
     }
   } else {
+    try {
+      if (sessionStorage.getItem(ENROLL_REFUSED_FLAG)) {
+        sessionStorage.removeItem(ENROLL_REFUSED_FLAG);
+        const el = document.getElementById("enrolKeyNotice");
+        if (el) {
+          el.textContent = _t("enroll_refused");
+          el.style.display = "block";
+        }
+      }
+    } catch (e) {
+    }
     startAutoContinue(5);
   }
 }
