@@ -19,8 +19,9 @@ const fs = require('fs');
 const path = require('path');
 const feed = require('./feed');
 
+const winterStyle = fs.readFileSync(path.join(__dirname, 'client', 'winter.css'), 'utf8');
 const CLIENT_DIR = path.join(__dirname, 'client');
-const SOURCES = ['core.js', 'draw.js', 'cabin.js', 'scenes.js'];
+const SOURCES = ['core.js', 'draw.js', 'cabin.js', 'winter.js', 'scenes.js'];
 let ENGINE = null;
 let TIMELINE = null;
 function engineSource() {
@@ -45,8 +46,32 @@ const CABIN = [
     { value: 'auto', label: 'Automatic (names, or initials when space is short)' }, { value: 'name', label: 'Names' },
     { value: 'initial', label: 'Initials' }, { value: 'blank', label: 'Blank' }] },
 ];
-const MUSIC = [
-  { name: 'audio_content_id', type: 'text', label: 'Audio library item ID (optional). Use widget mute. Player mute may not silence this sound.' },
+const PINE = { name: 'pine_art', type: 'checkbox', label: 'Lakeside Christmas tree artwork', default: true };
+const POLE = [
+  { name: 'norad_embed', type: 'checkbox', label: 'Try NORAD website in observatory (external, experimental, requires internet)', default: false },
+  { name: 'observatory', type: 'checkbox', label: 'Santa’s observatory (off for classic operations map)', default: true },
+  { name: 'norad', type: 'checkbox', label: 'Observatory QR to noradsanta.org (official tracking on Dec 24)', default: false },
+];
+const RADIO = {
+  merry: 'https://stream.halloweenradio.net/listen/merry_christmas_radio/mp3',
+  happy: 'https://stream.halloweenradio.net/listen/happy_christmas_radio/mp3',
+};
+const TUNER = { name: 'radio', type: 'select', label: 'Live internet radio (external connection, use only where authorized)', default: 'off', options: [
+  { value: 'off', label: 'Off' }, { value: 'merry', label: 'Merry Christmas Radio' }, { value: 'happy', label: 'Happy Christmas Radio' },
+] };
+const plates = new Map();
+function plate(name) {
+  if (!plates.has(name)) {
+    try {
+      const buf = fs.readFileSync(path.join(__dirname, name + '.jpg'));
+      if (buf[0] !== 255 || buf[1] !== 216 || buf[2] !== 255) throw new Error('Invalid JPEG');
+      plates.set(name, 'data:image/jpeg;base64,' + buf.toString('base64'));
+    } catch { plates.set(name, ''); }
+  }
+  return plates.get(name);
+}
+const MUSIC = [TUNER,
+  { name: 'audio_content_id', type: 'text', label: 'Audio library ID (optional, fallback for radio). Use widget mute. Player mute may not silence this sound.' },
   { name: 'volume', type: 'number', label: 'Volume (0 to 100; 0 is silent)', default: 40 },
   { name: 'mute', type: 'checkbox', label: 'Mute (keep the audio item and volume)', default: false },
 ];
@@ -83,11 +108,12 @@ const COMMON = [
 const SCENE_OPTIONS = [{ value: 'auto', label: 'Follow the schedule' }, { value: 'demo', label: 'The Five-Minute Christmas (demo)' },
   ...['countdown', 'dashboard', 'fireplace', 'tree', 'photos', 'messages', 'dinner', 'trivia', 'activities', 'memories', 'northpole', 'morning', 'greeting'].map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))];
 
+const RADIO_ONLY = [TUNER, { ...MUSIC[1], label: 'Optional library item ID for radio failures only' }, ...MUSIC.slice(2)];
 const WIDGETS = Object.freeze([
-  { type: 'holidaytinker-experience', scene: 'auto', label: 'HolidayTinker: whole experience (follows the schedule)', icon: '🎄', fields: [...COMMON, ...CABIN, ...MUSIC,
+  { type: 'holidaytinker-experience', scene: 'auto', label: 'HolidayTinker: whole experience (follows the schedule)', icon: '🎄', fields: [...COMMON, ...CABIN, PINE, ...POLE, ...MUSIC,
     { name: 'scene', type: 'select', label: 'Show', default: 'auto', options: SCENE_OPTIONS },
     { name: 'sections', type: 'text', label: 'Dashboard sections (comma separated, blank: the experience\'s)', placeholder: 'clock, countdown, messages, photos' }] },
-  { type: 'holidaytinker-countdown', scene: 'countdown', label: 'HolidayTinker: Christmas countdown', icon: '⏳', fields: [...COMMON, ...CABIN,
+  { type: 'holidaytinker-countdown', scene: 'countdown', label: 'HolidayTinker: Christmas countdown', icon: '⏳', fields: [...COMMON, ...CABIN, ...RADIO_ONLY,
     { name: 'show_seconds', type: 'checkbox', label: 'Show seconds', default: true }] },
   { type: 'holidaytinker-dashboard', scene: 'dashboard', label: 'HolidayTinker: Christmas dashboard', icon: '🗓️', fields: [...COMMON,
     { name: 'sections', type: 'text', label: 'Sections (comma separated)', placeholder: 'clock, countdown, dinner, messages, photos, qr' },
@@ -98,7 +124,7 @@ const WIDGETS = Object.freeze([
     { name: 'stockings', type: 'checkbox', label: 'Stockings on the mantel', default: true },
     { name: 'caption', type: 'checkbox', label: 'Show the greeting', default: true },
     ...MUSIC] },
-  { type: 'holidaytinker-tree', scene: 'tree', label: 'HolidayTinker: Christmas tree', icon: '🎄', fields: [...COMMON,
+  { type: 'holidaytinker-tree', scene: 'tree', label: 'HolidayTinker: Christmas tree', icon: '🎄', fields: [...COMMON, PINE, ...RADIO_ONLY,
     { name: 'lights', type: 'select', label: 'Lights', default: 'twinkle', options: [{ value: 'twinkle', label: 'Twinkle' }, { value: 'chase', label: 'Chase' }, { value: 'steady', label: 'Steady' }, { value: 'rainbow', label: 'Rainbow' }, { value: 'warm', label: 'Warm white' }] },
     { name: 'ornament_per_message', type: 'checkbox', label: 'An ornament for every approved message', default: false },
     { name: 'ornament_per_guest', type: 'checkbox', label: 'An ornament for every trivia player', default: false }] },
@@ -111,7 +137,7 @@ const WIDGETS = Object.freeze([
   { type: 'holidaytinker-activities', scene: 'activities', label: 'HolidayTinker: games (polls, roulette, bingo, Guess Who)', icon: '🎲', fields: COMMON },
   { type: 'holidaytinker-memories', scene: 'memories', label: 'HolidayTinker: Christmas memories', icon: '📜', fields: [...COMMON,
     { name: 'interval', type: 'number', label: 'Seconds per memory', default: 10 }] },
-  { type: 'holidaytinker-northpole', scene: 'northpole', label: 'HolidayTinker: North Pole Operations', icon: '🛷', fields: COMMON },
+  { type: 'holidaytinker-northpole', scene: 'northpole', label: 'HolidayTinker: North Pole Operations', icon: '🛷', fields: [...COMMON, ...POLE, ...RADIO_ONLY] },
   { type: 'holidaytinker-morning', scene: 'morning', label: 'HolidayTinker: Christmas morning', icon: '🎁', fields: COMMON },
   { type: 'holidaytinker-demo', scene: 'demo', label: 'HolidayTinker: The Five-Minute Christmas (demo)', icon: '🎬', fields: [
     { name: 'display_code', type: 'text', label: 'Display code (optional: blank plays the built-in demo on its own)', placeholder: 'htd_...' },
@@ -339,7 +365,11 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
   let audioUrl = '';
   const volume = clampInt(cfg.volume, 0, 100, 40);
   const muted = cfg.mute === true || cfg.mute === 'true' || volume === 0;
-  if ((type === 'holidaytinker-fireplace' || type === 'holidaytinker-experience') && !muted && typeof cfg.audio_content_id === 'string' && /^[0-9a-zA-Z-]{8,64}$/.test(cfg.audio_content_id.trim())) {
+  const audible = !muted && !opts.snapshot;
+  const radioUrl = audible && def.fields.includes(TUNER) && typeof cfg.radio === 'string' &&
+    Object.prototype.hasOwnProperty.call(RADIO, cfg.radio) ? RADIO[cfg.radio] : '';
+  const localTrack = type === 'holidaytinker-fireplace' || type === 'holidaytinker-experience';
+  if ((localTrack || radioUrl) && def.fields.some((f) => f.name === 'audio_content_id') && !muted && typeof cfg.audio_content_id === 'string' && /^[0-9a-zA-Z-]{8,64}$/.test(cfg.audio_content_id.trim())) {
     try { audioUrl = ctx.resolveImage(cfg.audio_content_id.trim()) || ''; } catch { audioUrl = ''; }
     if (audioUrl && !/^(https?:\/\/|\/uploads\/)/.test(audioUrl)) audioUrl = '';
   }
@@ -349,7 +379,13 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
   const cabin = ['auto', 'demo', 'fireplace', 'countdown'].includes(scene) && cfg.cabin !== false && cfg.cabin !== 'false' && !!artScript();
   const demoTrivia = pack.demo.trivia.map((id) => pack.trivia.find((q) => q.id === id)).filter(Boolean);
   const hasQr = !!(exp && exp.guests.enabled && exp.base_url);
+  const enabled = (v) => v !== false && v !== 'false';
+  const alpine = enabled(cfg.pine_art) && ['auto', 'demo', 'tree'].includes(scene) ? plate('pines') : '';
+  const observatory = enabled(cfg.observatory) && ['auto', 'demo', 'northpole', 'arrival'].includes(scene) ? plate('observatory') : '';
+  const norad = observatory && (cfg.norad === true || cfg.norad === 'true');
   const htCfg = {
+    norad_embed: !!observatory && !opts.snapshot && (cfg.norad_embed === true || cfg.norad_embed === 'true'),
+    norad: !!norad, norad_qr: norad ? require('./qr').dataUri('https://www.noradsanta.org/') : '',
     widget: type,
     scene,
     code: exp ? code : '',
@@ -385,7 +421,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
       lights: ['twinkle', 'chase', 'steady', 'rainbow', 'warm'].includes(cfg.lights) ? cfg.lights : 'twinkle',
       ornament_per_message: cfg.ornament_per_message === true || cfg.ornament_per_message === 'true',
       ornament_per_guest: cfg.ornament_per_guest === true || cfg.ornament_per_guest === 'true',
-      audio_url: audioUrl,
+      audio_url: audioUrl, radio_url: radioUrl,
       volume: volume / 100,
       family_label: typeof cfg.family_label === 'string' ? cfg.family_label.slice(0, 40) : '',
       family_text: familyText,
@@ -409,10 +445,10 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
 .hearth .s-countdown .cd-label{font:italic 7vmin Georgia,serif;letter-spacing:.01em;text-transform:none;color:#ffe2a7}
 .hearth .s-countdown .cd-cell{border:0;background:none;border-radius:0}.hearth .s-countdown .cd-v{font:normal 14vmin Georgia,serif;color:#fff6de}
 .hearth .s-countdown .cd-l{opacity:1;color:#ffdd9c}.hearth .s-countdown .cd-date{opacity:1}
-</style></head>`
+${winterStyle}</style></head>`
     + `<body class="f-${esc(theme.font)} r-${esc(theme.renderer)}"><canvas id="bgs"></canvas><canvas id="bg"></canvas><div id="vig"></div><div id="stage"></div>`
     // security-ok(server-html-interp): scriptJson escapes < > & and line separators; timeline and engine are this plugin's own source files
-    + `<script>var HT_CFG=${scriptJson(htCfg)};</script>${cabin ? artScript() : ''}<script>${timeline}</script><script>${engine}</script></body></html>`;
+    + `<script>var HT_CFG=${scriptJson(htCfg)};</script>${cabin ? artScript() : ''}${alpine || observatory ? `<script>var HT_WINTER=${scriptJson({ tree: alpine, pole: observatory })};</script>` : ''}<script>${timeline}</script><script>${engine}</script></body></html>`;
 }
 
 module.exports = { WIDGETS, renderPage, scriptJson, engineSource, css };

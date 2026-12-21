@@ -1,9 +1,13 @@
 # HolidayTinker and privacy
 
-**Private by default, local only.** HolidayTinker stores everything on your ScreenTinker server, in
-its own folder (`$DATA_DIR/plugin-data/holidaytinker`). It makes no network requests of its own (its
-manifest allows no hosts), loads nothing from the internet on screens or phones, has no analytics,
-telemetry, advertising, accounts or licence checks, and no AI.
+**Local by default.** HolidayTinker stores data in `$DATA_DIR/plugin-data/holidaytinker`.
+The server plugin makes no outbound requests. By default, widgets load no external services.
+Enabling live radio connects the display directly to stream.halloweenradio.net. Enabling the
+NORAD website loads www.noradsanta.org and its resources in a sandboxed frame. Those providers
+can see the display's IP address and browser details. The plugin passes no guest names,
+display codes, workspace IDs or addresses to those services. The optional locally generated
+NORAD QR opens a third-party website only when someone follows it on their own device.
+Leave external features off on restricted networks. Refresh cached widgets after a settings change.
 
 ## Defaults
 

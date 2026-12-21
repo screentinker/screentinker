@@ -15,7 +15,11 @@ places appear in them.
 
 Unticking "Christmas cabin artwork" uses the original drawn art described below.
 
-Everything else a screen shows is drawn at run time by HolidayTinker's own code (`lib/client/*.js`,
+The lakeside tree (`lib/pines.jpg`) and observatory (`lib/observatory.jpg`) are original
+AI-generated illustrations from OpenAI image generation, December 2026. The plugin draws moving
+lights, snowfall, ornaments and the simulated route on top. No NORAD artwork is bundled.
+
+The remaining local graphics are drawn at run time by HolidayTinker's own code (`lib/client/*.js`,
 written for this plugin, MIT like the rest of ScreenTinker):
 
 | Visual | How it is made |
@@ -29,7 +33,7 @@ written for this plugin, MIT like the rest of ScreenTinker):
 | Demo "photos" | Procedural illustrations (snowman, tree, cocoa, gifts, sled, cookies), no photographs |
 
 Typography uses the fonts already on the device (`Georgia`, `system-ui`, `DejaVu Sans Mono` and
-their usual fallbacks). Nothing is fetched from the internet.
+their usual fallbacks). Fonts are local. The optional website and radio connect externally.
 
 Text: the trivia questions, polls, bingo phrases, checklist and log lines were written for this
 pack. Folklore figures (Santa Claus, reindeer named in the 1823 poem "A Visit from St. Nicholas")

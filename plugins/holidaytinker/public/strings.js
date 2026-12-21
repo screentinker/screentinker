@@ -88,7 +88,7 @@ window.HT_STR = {
   settings: 'Settings', address: 'Address phones use (for QR codes)', tz: 'Time zone',
   backup: 'Backup and restore', backup_hint: 'The backup holds settings, experiences, messages and photo details (not the photo files, guest session data or the Secret Santa draw).',
   restore_replace: 'Replace everything instead of adding', delete_all: 'Delete all HolidayTinker data', delete_all_confirm: 'Delete every experience, message, photo and memory of this workspace? Type DELETE to confirm.',
-  audit: 'Recent activity', privacy: 'Privacy', privacy_body: 'HolidayTinker keeps everything on this server, sends nothing anywhere, and shows guests only what you approve. Personal greetings are off until you turn them on.',
+  audit: 'Recent activity', privacy: 'Privacy', privacy_body: 'HolidayTinker stores your data locally. Optional radio and NORAD frames connect the player to external sites. Scanning the NORAD QR opens its website on your phone. Personal greetings are off until you turn them on.',
   viewer_note: 'You can look around; a workspace editor can make changes.',
   err: 'Something went wrong', offline: 'Cannot reach the server.'
 };

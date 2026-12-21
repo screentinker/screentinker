@@ -215,3 +215,32 @@ describe('cabin: missing or damaged artwork', () => {
     assert.equal(html.includes('onload=alert'), false);
   });
 });
+
+describe('winter artwork and optional connections', () => {
+  test('only selected pictures are packaged and the original scenes remain available', () => {
+    const h = harness();
+    const tree = page(h, 'holidaytinker-tree');
+    assert.match(tree, /var HT_WINTER=\{"tree":"data:image\/jpeg;/);
+    assert.equal(cfgOf(tree).norad_qr, '');
+    assert.doesNotMatch(page(h, 'holidaytinker-tree', { pine_art: false }), /var HT_WINTER=/);
+    assert.doesNotMatch(page(h, 'holidaytinker-northpole', { observatory: false }), /var HT_WINTER=/);
+    assert.doesNotMatch(page(h, 'holidaytinker-fireplace'), /var HT_WINTER=/);
+    const pole = cfgOf(page(h, 'holidaytinker-northpole'));
+    assert.equal(pole.norad_embed, false);
+    assert.equal(pole.norad_qr, '');
+    assert.match(cfgOf(page(h, 'holidaytinker-northpole', { norad: true })).norad_qr, /^data:image\/svg\+xml;base64,/);
+    assert.equal(cfgOf(page(h, 'holidaytinker-northpole', { norad: false })).norad_qr, '');
+  });
+  test('only named stations and explicit opt-in, never muted or zero volume', () => {
+    const h = harness();
+    for (const name of ['tree','northpole','fireplace','countdown','experience']) {
+      const widget = 'holidaytinker-' + name;
+      for (const cfg of [{}, { radio: 'constructor' }, { radio: 'https://example.invalid/' },
+        { radio: 'merry', mute: 'true' }, { radio: 'happy', volume: 0 }]) {
+        assert.equal(cfgOf(page(h, widget, cfg)).opts.radio_url, '');
+      }
+      for (const radio of ['merry','happy']) assert.equal(cfgOf(page(h, widget, { radio })).opts.radio_url,
+        'https://stream.halloweenradio.net/listen/' + radio + '_christmas_radio/mp3');
+    }
+  });
+});

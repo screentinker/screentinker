@@ -352,17 +352,16 @@ SCENES.fireplace = function () {
       }
       root.appendChild(cap);
       r.appendChild(root);
-      startAudio();
     },
     update: function () {}, second: function () {},
-    unmount: function (next) { if (next !== 'fireplace') stopAudio(); }
+    unmount: function () {}
   };
 };
 
 SCENES.tree = function () {
   var root, tree;
   return {
-    bg: function () { tree = new Tree({ pattern: CFG.opts.lights || 'twinkle' }); tree.extra = extraOrnaments(); return tree; },
+    bg: function () { tree = new Tree({ pattern: CFG.opts.lights || 'twinkle' }); tree.extra = extraOrnaments(); return winterBackground('tree', tree); },
     mount: function (r) {
       root = el('div', 'scene s-tree');
       var cap = el('div', 'tree-cap');
@@ -770,6 +769,7 @@ function journey() {
 }
 
 SCENES.northpole = function () {
+  if (W.HT_WINTER && W.HT_WINTER.pole && CX) return observatoryScene();
   var root, mapC, mapX, rows = {}, logBox, greetBox, eta, rot, logRot, islands = null, mw = 0, mh = 0;
   var route = (CFG.pack && CFG.pack.northpole && CFG.pack.northpole.route) || [];
   function row(table, key, label) {
@@ -1053,30 +1053,60 @@ SCENES.closing = function () {
  * autoplay). Stopping detaches the source without pointing it anywhere else.
  */
 function startAudio() {
-  if (R.audio) return;
+  if (R.audio || R.reconnect || R.radioExhausted || R.dead) return;
   stopAudio();
-  if (!CFG.opts.audio_url || CFG.preview || !W.Audio) return;
+  var live = !R.useLocal && CFG.opts.radio_url;
+  if ((!live && !CFG.opts.audio_url) || CFG.preview || !W.Audio || R.reconnect) return;
   var vol = clamp(Number(CFG.opts.volume), 0, 1);
   if (!(vol > 0)) return;
   try {
-    var a = new W.Audio(); a.loop = true; a.preload = 'auto'; a.volume = vol;
-    // security-ok(url-sink): audio_url is resolved on the server from the operator's own content library and kept only if it starts with http(s):// or /uploads/ (lib/render.js)
-    a.src = CFG.opts.audio_url;
+    var a = new W.Audio(); a.loop = !live; a.preload = 'auto'; a.volume = vol;
     R.audio = a;
+    var failed;
+    if (live) {
+      failed = function () {
+        if (R.audio !== a || R.dead) return;
+        var tries = R.radioAttempts || 0;
+        stopAudio();
+        if (CFG.opts.audio_url) { R.useLocal = true; startAudio(); return; }
+        if (tries >= 2) { R.radioExhausted = true; return; }
+        R.radioAttempts = tries + 1;
+        R.reconnect = later(function () { R.reconnect = null; startAudio(); }, 5000 * (tries + 1));
+      };
+      a.onerror = a.onended = failed;
+      a.onplaying = function () {
+        if (R.audio !== a) return;
+        R.radioAttempts = 0;
+        if (R.bufferWatch) cancel(R.bufferWatch);
+        R.bufferWatch = null;
+      };
+      a.onwaiting = function () {
+        if (R.audio === a && !R.bufferWatch) R.bufferWatch = later(failed, 20000);
+      };
+      a.onwaiting();
+    }
+    // security-ok(url-sink): fixed HTTPS station chosen by render.js or validated library content.
+    a.src = live || CFG.opts.audio_url;
     var retry = function () {
       if (R.audio !== a) return;
       try { var p2 = a.play(); if (p2 && p2['catch']) p2['catch'](function () { /* still refused */ }); } catch (e) { /* */ }
     };
     var pr = a.play();
-    if (pr && pr['catch']) pr['catch'](function () {
+    if (pr && pr['catch']) pr['catch'](function (err) {
       // Autoplay refused: silent until someone touches the screen or presses a key.
       if (R.audio !== a) return;
+      if (live && err && err.name !== 'NotAllowedError') { failed(); return; }
+      if (R.bufferWatch) cancel(R.bufferWatch);
+      R.bufferWatch = null;
       R.audioRetry = retry;
       on(D, 'pointerdown', retry); on(D, 'touchstart', retry); on(D, 'keydown', retry);
     });
-  } catch (e) { R.audio = null; }
+  } catch (e) { stopAudio(); }
 }
 function stopAudio() {
+  if (R.reconnect) cancel(R.reconnect);
+  if (R.bufferWatch) cancel(R.bufferWatch);
+  R.reconnect = R.bufferWatch = null;
   var a = R.audio, fn = R.audioRetry;
   R.audio = null; R.audioRetry = null;
   if (fn) {
@@ -1088,6 +1118,7 @@ function stopAudio() {
     R.listeners = keep;
   }
   if (!a) return;
+  a.onerror = a.onended = a.onplaying = a.onwaiting = null;
   try { a.pause(); a.removeAttribute('src'); a.load(); } catch (e) { /* */ }
 }
 
@@ -1152,6 +1183,11 @@ function swap(d) {
   applyTheme();
   var sc = build(d);
   CUR.scene = sc;
+  // Keep one live connection through scheduled scene swaps. Library-only playback
+  // on the original whole-experience widget remains confined to the fireplace.
+  if (d.scene === 'unavailable') { stopAudio(); R.radioExhausted = false; R.radioAttempts = 0; R.useLocal = false; }
+  else if (CFG.opts.radio_url || d.scene === 'fireplace') startAudio();
+  else stopAudio();
   safe(function () { setBackground(sc.bg()); }, 'background');
   var holder = el('div', 'holder' + (Q.still ? '' : ' fade'));
   CUR.holder = holder;

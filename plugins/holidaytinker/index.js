@@ -17,8 +17,8 @@
  *   doors        lib/routes.js        dashboard API and the fenced kiosk door (screens, phones)
  *   packs        lib/pack-loader.js   validated, frozen, code-free experience packs
  *
- * Off unless PLUGINS_ENABLED=true AND this plugin is enabled (P1). No network egress: the manifest
- * allows no hosts, and nothing here fetches anything.
+ * Off unless PLUGINS_ENABLED=true AND this plugin is enabled (P1). No server egress. Optional external
+ * radio and the NORAD website connect from the player only when explicitly enabled.
  */
 
 const path = require('path');

@@ -149,6 +149,82 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
   });
   after(async () => { if (browser) await browser.close(); if (srv) srv.close(); });
 
+  test('winter scenes render offline, change orientation and release their animation loop', async () => {
+    world([]);
+    for (const name of ['tree','northpole']) {
+      const page = await open('holidaytinker-' + name, { quality: 'static', norad: true });
+      try {
+        await page.waitForFunction(() => {
+          const c = document.getElementById('bgs');
+          return window.__HT.BG.current.ready() && !window.__HT.BG.failed && c.getContext('2d').getImageData(20,20,1,1).data[3] > 0;
+        }, { timeout: 5000 });
+        await page.setViewport({ width: 540, height: 960 });
+        await sleep(450);
+        assert.equal(await page.evaluate(() => window.__HT.BG.failed), false);
+        assert.equal(await page.evaluate(() => !!window.__HT.R.audio || !!document.querySelector('iframe')), false);
+        if (name === 'northpole') {
+          assert.match(await page.evaluate(() => document.body.innerText), /simulation/i);
+          assert.ok(await page.evaluate(() => document.querySelector('.polar-code').getBoundingClientRect().bottom <= innerHeight));
+        }
+        assert.deepEqual(page.errors, []);
+      } finally { await page.close(); }
+    }
+  });
+
+  test('the optional NORAD website is separate, stopped on disconnect and removed on swap', async () => {
+    world([]);
+    const page = await browser.newPage();
+    try {
+      const urls = [];
+      await page.setRequestInterception(true);
+      page.on('request', (r) => {
+        if (r.url().startsWith('https:')) { urls.push(r.url()); return r.respond({ status: 200, contentType: 'text/html', body: '<p>Fixture</p>' }); }
+        return r.continue();
+      });
+      await page.goto(base + '/blank');
+      await page.setContent(pageHtml('holidaytinker-northpole', { norad_embed: true }), { waitUntil: 'load' });
+      assert.deepEqual(urls, ['https://www.noradsanta.org/?embed=true']);
+      assert.equal(await page.$('.polar-code'), null);
+      assert.equal(await page.evaluate(() => document.querySelector('iframe').getAttribute('sandbox')), 'allow-scripts');
+      await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+      assert.equal(await page.$('iframe'), null);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.waitForSelector('iframe', { timeout: 3000 });
+      await page.evaluate(() => window.__HT.swap('tree'));
+      assert.equal(await page.$('iframe'), null);
+    } finally { await page.close(); }
+  });
+
+  test('radio survives scene swaps, falls back to a local track and stops at teardown', async () => {
+    world([]);
+    const page = await browser.newPage();
+    try {
+      await page.goto(base + '/blank');
+      await page.evaluate(() => {
+        window.instances = [];
+        window.Audio = function () {
+          window.instances.push(this);
+          this.play = () => Promise.resolve();
+          this.pause = () => { this.paused = true; };
+          this.removeAttribute = () => { this.src = ''; };
+          this.load = () => {};
+        };
+      });
+      await page.setContent(pageHtml('holidaytinker-experience', { radio: 'happy', volume: 25, audio_content_id: AUDIO_ID }));
+      const state = await page.evaluate(() => {
+        const first = window.__HT.R.audio;
+        window.__HT.swap('tree');
+        const kept = first === window.__HT.R.audio;
+        first.onerror();
+        const local = window.__HT.R.audio;
+        const src = local.src;
+        window.__HT.teardown();
+        return [kept, first.volume, first.loop, first.paused, src, local.loop, local.paused, window.instances.length];
+      });
+      assert.deepEqual(state, [true, 0.25, false, true, base + '/uploads/content/' + AUDIO_ID + '.wav', true, true, 2]);
+    } finally { await page.close(); }
+  });
+
   test('the artwork decodes from the page and draws; the fire moves inside the hearth; the loop is capped', async () => {
     world(['Holly', 'Pip']);
     const page = await open('holidaytinker-fireplace', { quality: 'high', caption: false });
@@ -332,6 +408,8 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
     world(['Holly']);
     const page = await open('holidaytinker-fireplace', { quality: 'static', caption: false });
     assert.ok(await cabinReady(page));
+    // Do not confuse the first poll (blank cached mantel -> Holly) with the edit below.
+    assert.ok(await namesArrived(page, ['Holly']));
     const before = await surfaceHash(page, ...MANTEL, true);
     svc.updateExperience(WS, expId, { personalization: { enabled: true, names: ['Holly', 'Pip', 'Juniper'] } });
     await store.flush();

@@ -6,9 +6,13 @@ HolidayTinker turns the screens ScreenTinker already drives (a living-room TV, a
 wall, a tablet on the fridge) into seasonal experiences. **Christmas 2026** is the first experience
 pack: a countdown, a decorated tree, an animated fireplace, North Pole Operations on Christmas Eve, a
 Christmas morning "delivery confirmed" reveal, family photos and messages, and games guests join from
-their phones. Everything runs on your own server, offline, with no accounts, ads, telemetry or cloud.
+their phones. The illustrations and simulated journey work offline. Live radio and the experimental NORAD frame are optional external services.
 
 It is free and open source like the rest of ScreenTinker, optional, and **off by default**.
+
+## Lakeside tree, observatory and radio (0.12.0-experimental)
+
+Edit a **Christmas tree**, **North Pole Operations** or **Whole experience** widget. The illustrated scenes are on by default. Clear their artwork switches for the original tree and map. The NORAD website, QR and radio each have separate controls and start off. Re-save existing widgets to refresh cached pages. Read [the setup guide](docs/CHRISTMAS-GUIDE.md) before enabling external services.
 
 ## Christmas mantel (0.11.1-experimental)
 
@@ -59,6 +63,5 @@ family and TimeTinker integration notes, privacy, and known limitations.
 
 ## Licence and provenance
 
-MIT, like ScreenTinker. Two illustrations ship with the plugin for the Christmas cabin
-(`lib/cabin.jpg`, `lib/socks.jpg`); everything else on screen is drawn by the plugin's own code. No
+MIT, like ScreenTinker. Four local illustrations ship with the plugin for the cabin, tree and observatory. No
 fonts, audio or video are bundled. See `packs/christmas/assets/PROVENANCE.md`.
