@@ -2,7 +2,7 @@
 
 /*
  * The embedded-panel UI added with reTerminal E-Series support (#638 review, small items):
- *   - its strings go through t(), with keys in all ten locale files, instead of hard-coded English;
+ *   - its strings go through t(), with keys in all locale files, instead of hard-coded English;
  *   - the dashboard card's ambient-sensor badge is for embedded panels only, so every other
  *     player's card stays as it was (other players report temperature_c too);
  *   - the E-Series test writes to a temp dir, not into the repo.
@@ -15,7 +15,7 @@ const path = require('node:path');
 
 const FE = path.join(__dirname, '..', '..', 'frontend', 'js');
 const read = (f) => fs.readFileSync(path.join(FE, f), 'utf8');
-const LOCALES = ['en', 'de', 'es', 'fr', 'hi', 'it', 'ja', 'nl', 'pt', 'zh', 'da', 'ru', 'pl'];
+const LOCALES = require('../lib/account-prefs').LANGUAGES;
 const keysOf = (src) => new Set([...src.matchAll(/^\s*'([^']+)'\s*:/gm)].map((m) => m[1]));
 
 const KEYS = [
@@ -39,7 +39,7 @@ test('the embedded device-page strings are not hard-coded English', () => {
   assert.ok(!read('views/dashboard.js').includes("'% RH'"), 'dashboard.js still hard-codes % RH');
 });
 
-test('every embedded UI key exists in all ten locale files', () => {
+test('every embedded UI key exists in all locale files', () => {
   for (const loc of LOCALES) {
     const have = keysOf(read(path.join('i18n', `${loc}.js`)));
     const missing = KEYS.filter((k) => !have.has(k));

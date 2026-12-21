@@ -24,7 +24,7 @@ const tFor = (dict, en) => (k) => dict[k] ?? en[k] ?? k;
 const NEW_KEY = /^activity\.(ev_verb|area|ev)\./;
 
 test('every locale has every activity event label English has', async () => {
-  assert.equal(LOCALES.length, 13);
+  assert.equal(LOCALES.length, require('../lib/account-prefs').LANGUAGES.length);
   const en = await load('en');
   const keys = Object.keys(en).filter((k) => NEW_KEY.test(k));
   assert.ok(keys.length > 50, `en defines the event labels (${keys.length})`);

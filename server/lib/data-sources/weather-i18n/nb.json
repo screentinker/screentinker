@@ -1,0 +1,43 @@
+{
+  "labels": {
+    "feels_like": "Føles som",
+    "humidity": "Luftfuktighet",
+    "wind": "Vind",
+    "rain": "Regn",
+    "snow": "Snø",
+    "today": "I dag",
+    "updated": "Oppdatert",
+    "precip_chance": "{n}% sjanse for nedbør"
+  },
+  "conditions": {
+    "0": "Klar himmel",
+    "1": "Stort sett klart",
+    "2": "Delvis skyet",
+    "3": "Overskyet",
+    "45": "Tåke",
+    "48": "Rimtåke",
+    "51": "Lett yr",
+    "53": "Moderat yr",
+    "55": "Tett yr",
+    "56": "Lett underkjølt yr",
+    "57": "Tett underkjølt yr",
+    "61": "Lett regn",
+    "63": "Moderat regn",
+    "65": "Kraftig regn",
+    "66": "Lett underkjølt regn",
+    "67": "Kraftig underkjølt regn",
+    "71": "Lett snøfall",
+    "73": "Moderat snøfall",
+    "75": "Kraftig snøfall",
+    "77": "Snøkorn",
+    "80": "Lette regnbyger",
+    "81": "Moderate regnbyger",
+    "82": "Voldsomme regnbyger",
+    "85": "Lette snøbyger",
+    "86": "Kraftige snøbyger",
+    "95": "Tordenvær",
+    "96": "Tordenvær med lett hagl",
+    "99": "Tordenvær med kraftig hagl",
+    "unknown": "Ukjent"
+  }
+}

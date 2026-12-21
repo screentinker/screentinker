@@ -503,6 +503,7 @@ test('weather i18n: a Danish data source gives Danish conditions, labels and day
 
 test('weather i18n: a regional locale uses its language; a language without a file falls back to English', () => {
   const { weatherText } = require('../lib/data-sources/weather-resolver');
+  assert.equal(weatherText('nb-NO').condition(3, 'Overcast'), 'Overskyet');
   assert.equal(weatherText('pt-BR').condition(3, 'Overcast'), 'Nublado');
   assert.equal(weatherText('ja').label('precip_chance').replace('{n}', '40'), '降水確率 40%', 'the number goes where the language puts it');
   assert.equal(weatherText('sv-SE').condition(3, 'Overcast'), 'Overcast');

@@ -272,12 +272,12 @@ test('verify5-4: one Activity row each for an emergency raise and end, a data so
   assert.deepEqual(rowsSince(since), ['POST /api/data-sources/']);
 });
 
-test('verify5-4: every named event the server writes has an Activity label in all 13 locales', async () => {
+test('verify5-4: every named event the server writes has an Activity label in all locales', async () => {
   const root = path.join(__dirname, '..', '..');
   const FE = path.join(root, 'frontend', 'js');
   const { formatEvent } = await import(pathToFileURL(path.join(FE, 'components', 'activity-format.js')).href);
   const locales = fs.readdirSync(path.join(FE, 'i18n')).filter((f) => /^[a-z]{2}\.js$/.test(f)).map((f) => f.slice(0, 2));
-  assert.equal(locales.length, 13);
+  assert.equal(locales.length, require('../lib/account-prefs').LANGUAGES.length);
   const files = [];
   const walk = (d) => {
     for (const f of fs.readdirSync(d, { withFileTypes: true })) {

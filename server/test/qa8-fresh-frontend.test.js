@@ -86,12 +86,12 @@ test('friction: the home page lists the person\'s own items a reviewer sent back
   assert.match(dash, /mountChangesRequested\(container\.querySelector\('#changesRequestedHome'\)\)/);
 });
 
-test('every new string is in all 13 locales', async () => {
+test('every new string is in all locales', async () => {
   const dir = path.join(FRONT, 'i18n');
   const keys = ['api.err.area_read_only_named', 'activity.actor_outside_system', 'activity.hook_set_up_by',
     'changes_home.title', 'changes_home.by', 'changes_home.untitled', 'changes_home.more'];
   const langs = fs.readdirSync(dir).filter((f) => /^[a-z]{2}\.js$/.test(f));
-  assert.equal(langs.length, 13);
+  assert.equal(langs.length, require('../lib/account-prefs').LANGUAGES.length);
   const en = (await import(pathToFileURL(path.join(dir, 'en.js')).href)).default;
   for (const f of langs) {
     const d = (await import(pathToFileURL(path.join(dir, f)).href)).default;

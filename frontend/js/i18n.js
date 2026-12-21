@@ -12,13 +12,15 @@ import ja from './i18n/ja.js';
 import zh from './i18n/zh.js';
 import nl from './i18n/nl.js';
 import da from './i18n/da.js';
+import nb from './i18n/nb.js';
 import ru from './i18n/ru.js';
 import pl from './i18n/pl.js';
 
 const fallback = en;
-const registry = { en, es, fr, de, pt, hi, it, ja, zh, nl, da, ru, pl };
+const registry = { en, es, fr, de, pt, hi, it, ja, zh, nl, da, nb, ru, pl };
 
 let currentLang = localStorage.getItem('rd_lang') || navigator.language?.split('-')[0] || 'en';
+if (currentLang === 'no') currentLang = 'nb';
 if (!registry[currentLang]) currentLang = 'en';
 
 function lookup(key) {
@@ -136,6 +138,7 @@ export function getAvailableLanguages() {
     { code: 'hi', name: 'हिन्दी' },
     { code: 'nl', name: 'Nederlands' },
     { code: 'da', name: 'Dansk' },
+    { code: 'nb', name: 'Norsk' },
     { code: 'ru', name: 'Русский' },
     { code: 'pl', name: 'Polski' },
   ];
