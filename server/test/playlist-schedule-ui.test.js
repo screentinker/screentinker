@@ -77,6 +77,13 @@ test('calendar: a picked schedule Color fills the block; the default keeps the s
 test('playlist editor: the item name column cannot be squeezed to nothing', () => {
   const src = read('playlists.js');
   const body = extractFunction(src, 'function renderItems(items) {');
-  assert.match(body, /<div style="flex:1 1 160px;min-width:160px">/);
-  assert.match(body, /flex-wrap:wrap;justify-content:flex-end/);
+  const css = read('../../css/main.css');
+  assert.match(body, /<div class="playlist-item-details">/);
+  assert.match(extractFunction(css, '.playlist-item-details {'), /min-width:\s*160px;/);
+  assert.match(body, /<div class="playlist-item-controls">/);
+  const controls = extractFunction(css, '.playlist-item-controls {');
+  assert.match(controls, /flex-wrap:\s*wrap;/);
+  assert.match(controls, /justify-content:\s*flex-end;/);
+  assert.match(body, /<div class="playlist-item-sources[^"]*has-slide-source[^"]*">/);
+  assert.match(extractFunction(css, '.playlist-item-sources.has-slide-source {'), /flex-wrap:\s*wrap;/);
 });

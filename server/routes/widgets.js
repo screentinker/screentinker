@@ -411,7 +411,12 @@ router.post('/:id/duplicate', (req, res) => {
 router.get('/:id', (req, res) => {
   const widget = checkWidgetRead(req, res);
   if (!widget) return;
-  res.json(redactWidgetRow(widget));
+  const result = redactWidgetRow(widget);
+  if (widget.widget_type === 'slide') {
+    const sources = require('../lib/slide-widget-sources').slideWidgetSources(db, widget.workspace_id, [widget.id]);
+    result.slide_source = sources.get(widget.id) || null;
+  }
+  res.json(result);
 });
 
 // Update widget

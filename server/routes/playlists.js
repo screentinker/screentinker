@@ -1716,6 +1716,12 @@ function annotateSlideTiming(items) {
   }
 }
 
+function annotateSlideSources(items, workspaceId) {
+  const slideItems = items.filter((it) => it.widget_type === 'slide');
+  const sources = require('../lib/slide-widget-sources').slideWidgetSources(db, workspaceId, slideItems.map((it) => it.widget_id));
+  for (const it of slideItems) it.slide_source = sources.get(it.widget_id) || null;
+}
+
 function editorPlaylistPayload(playlist) {
   const playlistId = playlist.id;
   // c.video_prerotated: 3.0 TV-safe video — the editor shows the content's "already rotated for
@@ -1737,6 +1743,7 @@ function editorPlaylistPayload(playlist) {
   const displayCount = db.prepare('SELECT COUNT(*) as count FROM device_resolved_playlist WHERE playlist_id = ?').get(playlistId).count;
   for (const it of items) it.schedules = schedulesForItem(it.id); // #156: editor read-path needs the blocks (mirror :351)
   annotateSlideTiming(items);
+  annotateSlideSources(items, playlist.workspace_id);
   // #104's layout derivation, reused so the editor can SHOW where each item lands. A playlist
   // has no intrinsic layout — it is inferred from its own zone-bound items — so without this
   // the page lists a zone NAME with no sense of where that zone sits on the screen. Null (no
@@ -2441,6 +2448,7 @@ router.get('/:id/items', requirePlaylistRead, (req, res) => {
   `).all(req.params.id);
   for (const it of items) it.schedules = schedulesForItem(it.id); // #74/#75: editor needs the blocks
   annotateSlideTiming(items);
+  annotateSlideSources(items, req.playlist.workspace_id);
   res.json(items);
 });
 
@@ -3422,6 +3430,7 @@ router.post('/:id/items/reorder', requirePlaylistWrite, (req, res) => {
     WHERE pi.playlist_id = ?
     ORDER BY pi.sort_order ASC
   `).all(req.params.id);
+  annotateSlideSources(items, req.playlist.workspace_id);
   res.json(items);
 });
 
