@@ -235,7 +235,7 @@
       border: none !important; display: block !important;
     }
     .st-norad-panel { position:absolute; left:2%; top:4%; width:49%; height:92%; overflow:hidden; border-radius:1.2vmin; }
-    @media(max-aspect-ratio:1/1) { .st-norad-panel { width:96%; height:42%; top:1%; } }
+    @media (orientation: portrait) { .st-norad-panel { width:96%; height:42%; top:1%; } }
     .zone { position: absolute; overflow: hidden; }
     .zone video { width: 100%; height: 100%; object-fit: cover; }
     .zone img { width: 100%; height: 100%; object-fit: cover; }
@@ -3024,7 +3024,7 @@ function stopSlideVo() {
   voEl = null;
 }
 function stopSlideBed() {
-  if (festiveBed) {
+  if (typeof festiveBed !== "undefined" && festiveBed) {
     clearTimeout(festiveBed.timer);
     festiveBed = null;
     const prompt = document.getElementById("festiveSound");
@@ -3047,7 +3047,7 @@ function resumeSlideAudio() {
   const item = playlist[currentIndex];
   for (const el of [voEl, bedEl]) {
     if (!el) continue;
-    if (festiveBed && el === bedEl && !el.hasAttribute("src")) continue;
+    if (typeof festiveBed !== "undefined" && festiveBed && el === bedEl && !el.hasAttribute("src")) continue;
     try {
       el.muted = applyMuteWanted(item);
     } catch (e) {
@@ -3143,9 +3143,11 @@ function applySlideAudio(item) {
     });
   }
   offerSlideUnmute(item);
-  if (festiveFrame && festiveFrame.panel) festiveFrame.panel.remove();
-  festiveFrame = null;
-  if (festiveBed && !a.music_id && !a.vo_url && festiveItem(item) && playlist.some((x) => x && x.widget_id === festiveBed.id && x.widget_rev === festiveBed.rev)) {
+  if (typeof festiveFrame !== "undefined") {
+    if (festiveFrame && festiveFrame.panel) festiveFrame.panel.remove();
+    festiveFrame = null;
+  }
+  if (typeof festiveBed !== "undefined" && festiveBed && !a.music_id && !a.vo_url && festiveItem(item) && playlist.some((x) => x && x.widget_id === festiveBed.id && x.widget_rev === festiveBed.rev)) {
     syncFestiveBed(item);
     return;
   }
@@ -3153,7 +3155,7 @@ function applySlideAudio(item) {
     stopSlideBed();
     return;
   }
-  if (festiveBed || a.music_id !== bedTrackId) {
+  if (typeof festiveBed !== "undefined" && festiveBed || a.music_id !== bedTrackId) {
     stopSlideBed();
     bedEl = document.createElement("audio");
     bedEl.src = a.music_url;
@@ -3171,7 +3173,7 @@ function applySlideAudio(item) {
 }
 function applyMute(item) {
   if (item !== void 0) activeMuteItem = item;
-  if (festiveBed) syncFestiveBed(activeMuteItem);
+  if (typeof festiveBed !== "undefined" && festiveBed) syncFestiveBed(activeMuteItem);
   const want = window.MediaMute ? window.MediaMute.resolveMuted(muteState(activeMuteItem)) : true;
   document.querySelectorAll("video, audio").forEach((el) => {
     if (isOverlayMedia(el)) return;
@@ -3220,7 +3222,7 @@ function setBaseAudioSuppressed(on) {
   if (baseAudioSuppressed === !!on) return;
   baseAudioSuppressed = !!on;
   if (on) {
-    if (festiveBed) syncFestiveBed(playlist[currentIndex]);
+    if (typeof festiveBed !== "undefined" && festiveBed) syncFestiveBed(playlist[currentIndex]);
     document.querySelectorAll("video, audio").forEach((el) => {
       if (isOverlayMedia(el)) return;
       try {
@@ -7966,8 +7968,8 @@ function renderWidgetBuffered(item, endAt) {
   iframe.style.visibility = "hidden";
   iframe.allow = "autoplay; fullscreen";
   iframe.setAttribute("sandbox", widgetSandboxAttr(item));
-  festiveFrame = null;
-  if (festiveItem(item) && /^holidaytinker-/.test(item.widget_type)) {
+  if (typeof festiveFrame !== "undefined") festiveFrame = null;
+  if (typeof festiveItem === "function" && festiveItem(item) && /^holidaytinker-/.test(item.widget_type)) {
     iframe.src += (iframe.src.indexOf("#") < 0 ? "#" : "&") + "st-holiday-v1=1";
     festiveFrame = { frame: iframe, id: item.widget_id, rev: item.widget_rev, ready: false };
   }
@@ -7979,7 +7981,7 @@ function renderWidgetBuffered(item, endAt) {
     const ae = document.activeElement;
     const keepFocus = !!(ae && ae !== iframe && ae.tagName === "IFRAME" && container.contains(ae) && String(ae.src || "").includes("/api/widgets/".concat(item.widget_id, "/render")));
     teardownCurrentMedia(iframe);
-    if (festiveFrame && festiveFrame.frame === iframe) {
+    if (typeof festiveFrame !== "undefined" && festiveFrame && festiveFrame.frame === iframe) {
       festiveFrame.ready = true;
       if (festiveFrame.tracker) showHolidayTracker(festiveFrame, true);
       if (festiveFrame.pending) acceptFestiveSound(festiveFrame, festiveFrame.pending);
@@ -8927,7 +8929,7 @@ function renderContent(item) {
     }
     return;
   }
-  if (!festiveItem(item)) endFestiveRun();
+  if (typeof endFestiveRun === "function" && !festiveItem(item)) endFestiveRun();
   if (item && item.widget_id && !isZones && !wallConfig) {
     const rotates = !groupSync && peekNextIndex(currentIndex) !== currentIndex;
     renderWidgetBuffered(item, rotates ? Date.now() + (item.duration_sec || 30) * 1e3 : 0);
@@ -9300,7 +9302,7 @@ function refreshZoneWidget(div, a) {
   div.__stWidgetSwap = swap;
 }
 function renderZones(container, defaultItem, prev) {
-  endFestiveRun();
+  if (typeof endFestiveRun === "function") endFestiveRun();
   if (!prev) clearZoneTimers();
   if (typeof endLiveFullPlay === "function") endLiveFullPlay();
   const validZoneIds = new Set(layout.zones.map((z) => z.id));
@@ -10016,7 +10018,7 @@ function runCampaignStep(from) {
   }
 }
 function startCampaign(c) {
-  endFestiveRun();
+  if (typeof endFestiveRun === "function") endFestiveRun();
   if (typeof accountSuspension !== "undefined" && accountSuspension) return;
   stopCampaign();
   if (advanceTimer) {
@@ -10903,7 +10905,7 @@ function setMediaVolume(v) {
   }
   document.querySelectorAll("video, audio").forEach((el) => {
     try {
-      el.volume = festiveBed && el === bedEl ? festiveLevel(v) : v;
+      el.volume = typeof festiveBed !== "undefined" && festiveBed && el === bedEl ? festiveLevel(v) : v;
     } catch (e) {
     }
   });
@@ -10933,13 +10935,13 @@ document.addEventListener("play", (e) => {
   } catch (err) {
   }
   try {
-    el.volume = festiveBed && el === bedEl ? festiveLevel(mediaVolume) : mediaVolume;
+    el.volume = typeof festiveBed !== "undefined" && festiveBed && el === bedEl ? festiveLevel(mediaVolume) : mediaVolume;
   } catch (err) {
   }
 }, true);
 let screenIsOff = false;
 function suppressMedia(off) {
-  if (off) endFestiveRun();
+  if (off && typeof endFestiveRun === "function") endFestiveRun();
   if (!off) {
     document.querySelectorAll("video, audio").forEach((el) => {
       try {
