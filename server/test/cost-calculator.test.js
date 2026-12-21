@@ -534,7 +534,8 @@ test('CSV cells cannot run as formulas, money has no sign, and the export carrie
 
 test('the script talks only to this site, and holds no plan facts', () => {
   const urls = [...JS.matchAll(/getJson\('([^']+)'\)|fetch\('([^']+)'/g)].map((m) => m[1] || m[2]);
-  assert.deepEqual([...new Set(urls)].sort(), ['/api/subscription/plans', '/data/competitor-pricing.json', '/data/feature-matrix.json']);
+  // The plans, the running sale (the same public endpoint the banner reads) and the two data files: all this site.
+  assert.deepEqual([...new Set(urls)].sort(), ['/api/subscription/plans', '/api/subscription/promotion', '/data/competitor-pricing.json', '/data/feature-matrix.json']);
   assert.doesNotMatch(JS, /fetch\(\s*['"`]https?:/);
   assert.doesNotMatch(JS, /XMLHttpRequest|sendBeacon|new WebSocket|new Image\(/);
   // Comments and HTML entities ('&#39;' in the escaper) are not figures.

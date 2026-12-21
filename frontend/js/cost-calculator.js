@@ -689,11 +689,64 @@
     return col;
   }
 
-  function cloudColumn(s, screens, plans, matrix) {
+  /*
+   * The running sale (GET /api/subscription/promotion, lib/promotions.js), applied exactly as checkout
+   * applies its Stripe coupon: a percentage off, only for the plans it names (none named = every paid
+   * plan) and the billing it covers (monthly, yearly or both), for the first invoice ("once"), the
+   * invoices in the first N months ("repeating") or every invoice ("forever"). Stripe rounds each
+   * discounted invoice to the cent, and so does this. Only a sale that has not ended counts.
+   */
+  function normaliseSale(raw, nowSec) {
+    const p = raw && typeof raw === 'object' ? raw : null;
+    if (!p) return null;
+    const percent = Number(p.percent_off);
+    if (!Number.isInteger(percent) || percent < 1 || percent > 90) return null;
+    const cycles = ['monthly', 'yearly', 'both'].includes(p.cycles) ? p.cycles : null;
+    const duration = ['once', 'repeating', 'forever'].includes(p.duration) ? p.duration : null;
+    if (!cycles || !duration) return null;
+    const months = duration === 'repeating' ? Number(p.duration_in_months) : null;
+    if (duration === 'repeating' && !(Number.isInteger(months) && months >= 1)) return null;
+    const endsAt = p.ends_at == null ? null : Number(p.ends_at);
+    if (endsAt != null && Number.isFinite(nowSec) && endsAt <= nowSec) return null;
+    const planIds = Array.isArray(p.plan_ids) ? p.plan_ids.map(String) : [];
+    return { percent, cycles, duration, months, endsAt, planIds, headline: String(p.headline || '') };
+  }
+  function saleCovers(sale, plan, cadence) {
+    if (!sale || !plan || !(plan.monthlyCents > 0)) return false;
+    const cycle = cadence === 'annual' ? 'yearly' : 'monthly';
+    if (sale.cycles !== 'both' && sale.cycles !== cycle) return false;
+    return !sale.planIds.length || sale.planIds.includes(plan.id);
+  }
+  /* Does the invoice issued `month` months after signing up get the discount? */
+  function saleOnInvoice(sale, month) {
+    return sale.duration === 'forever' || (sale.duration === 'once' && month === 0) || (sale.duration === 'repeating' && month < sale.months);
+  }
+  const saleCut = (cents, sale) => Math.round((cents * (100 - sale.percent)) / 100);
+  /* What a plan bills in year `y` (0 = the first year) on this cadence, with the sale if it covers it. */
+  function cloudYearCents(plan, cadence, annualCents, sale, y) {
+    const on = saleCovers(sale, plan, cadence) ? sale : null;
+    if (cadence === 'annual') return on && saleOnInvoice(on, 12 * y) ? saleCut(annualCents, on) : annualCents;
+    let t = 0;
+    for (let m = 12 * y; m < 12 * y + 12; m++) t += on && saleOnInvoice(on, m) ? saleCut(plan.monthlyCents, on) : plan.monthlyCents;
+    return t;
+  }
+  /* "20% off your first year", "20% off your first 3 months", "20% off for as long as you subscribe". */
+  function saleWords(sale, cadence) {
+    const what = sale.duration === 'forever' ? 'for as long as you subscribe'
+      : sale.duration === 'repeating' ? `for your first ${sale.months} month${sale.months === 1 ? '' : 's'}`
+        : (cadence === 'annual' ? 'on your first year' : 'on your first month');
+    return `${sale.percent}% off ${what}`;
+  }
+
+  function cloudColumn(s, screens, plans, matrix, sale = null, year = 0) {
     const choice = chooseCloudPlan({ plans, matrix, screens, storageMb: s.storageMb, requirements: s.requirements, billing: s.billing });
     const col = { key: 'cloud', name: 'ScreenTinker Cloud', choice, billed: screens, active: screens, oneTimeCents: oneTimeSwitch(s, screens), notes: [], year1CreditCents: 0 };
     if ((choice.status === 'chosen' || choice.status === 'provisional') && !choice.req.unknownCost) {
       col.subscriptionAnnualCents = choice.annualCents; col.basis = 'public'; col.cadence = choice.cadence;
+      if (saleCovers(sale, choice.plan, choice.cadence)) {
+        col.sale = { ...sale, words: saleWords(sale, choice.cadence) };
+        col.yearSubscriptionCents = cloudYearCents(choice.plan, choice.cadence, choice.annualCents, sale, year);
+      }
     } else if (choice.status === 'quote' && isCents(s.cloud.quoteAnnualCents)) {
       col.subscriptionAnnualCents = s.cloud.quoteAnnualCents; col.basis = 'quote_entered';
     } else {
@@ -754,18 +807,21 @@
     const matrix = (data && data.matrix) || normaliseMatrix(null);
     const competitors = (data && data.competitors) || normaliseCompetitors(null);
     const counts = yearCounts(s.screens, s.growth);
-    const build = (n) => [existingColumn(s, n, competitors), cloudColumn(s, n, plans, matrix), selfColumn(s, n, matrix)];
+    const sale = (data && data.sale) || null;
+    const build = (n, i = 0) => [existingColumn(s, n, competitors), cloudColumn(s, n, plans, matrix, sale, i), selfColumn(s, n, matrix)];
     const now = build(s.screens);
 
     // Projections: each year at that year's count, real plan steps, one-time costs in year 1,
     // incentives as their rules say. An unknown year makes every cumulative total from then unknown.
     const years = counts.map((n, i) => {
-      const cols = i === 0 ? now : build(n);
+      const cols = i === 0 ? now : build(n, i);
       return {
         year: i + 1, screens: n,
         cost: cols.map((c) => {
           const credit = i === 0 ? c.year1CreditCents : 0;
-          return addC(c.recurringAnnualCents, i === 0 ? c.oneTimeCents : 0, -credit);
+          // A running sale lowers the years whose invoices it covers; recurring figures stay at list.
+          const recurring = isCents(c.yearSubscriptionCents) ? addC(c.yearSubscriptionCents, c.recurringAnnualCents - c.subscriptionAnnualCents) : c.recurringAnnualCents;
+          return addC(recurring, i === 0 ? c.oneTimeCents : 0, -credit);
         }),
         plan: cols.map((c) => (c.choice && c.choice.plan ? c.choice.plan.label : null)),
         basis: cols.map((c) => c.basis),
@@ -1233,7 +1289,7 @@
   }
 
   /* ScreenTinker Cloud at k screens: the cheapest plan that fits the screens AND the storage, SSO from the matrix. */
-  function cloudAt(st, k, data) {
+  function cloudAt(st, k, data, year = 0) {
     const storageMb = st.storageGb == null ? null : Math.round(st.storageGb * 1024);
     const c = chooseCloudPlan({ plans: data.plans, matrix: data.matrix, screens: k, storageMb, requirements: st.sso ? SSO_REQS.slice() : [], billing: st.billing });
     const base = { key: 'cloud', label: `${ST_TM} Cloud`, choice: c, certain: true };
@@ -1242,7 +1298,12 @@
       return { ...base, status: 'priced', basis: 'list', plan: p, planLabel: p.label, billed: k, active: k,
         monthlyCents: st.billing === 'monthly' ? p.monthlyCents : divC(c.annualCents, 12),
         annualCents: st.billing === 'monthly' ? p.monthlyCents * 12 : c.annualCents,
-        terms: p.monthlyCents === 0 && c.annualCents === 0 ? 'Free plan, nothing billed' : (c.cadence === 'annual' ? 'Billed annually (the published yearly price)' : 'Billed monthly, cancel any time') };
+        terms: p.monthlyCents === 0 && c.annualCents === 0 ? 'Free plan, nothing billed' : (c.cadence === 'annual' ? 'Billed annually (the published yearly price)' : 'Billed monthly, cancel any time'),
+        ...(saleCovers(data.sale, p, c.cadence) ? {
+          sale: { ...data.sale, words: saleWords(data.sale, c.cadence) },
+          yearCents: cloudYearCents(p, c.cadence, c.annualCents, data.sale, year),
+          firstMonthCents: saleOnInvoice(data.sale, 0) ? saleCut(p.monthlyCents, data.sale) : p.monthlyCents,
+        } : {}) };
     }
     return { ...base, status: c.status === 'quote' ? 'quote' : 'unavailable', plan: c.quotePlan, planLabel: c.quotePlan ? c.quotePlan.label : 'Custom',
       terms: c.status === 'quote' ? (c.reason === 'capacity' ? 'More screens or storage than our largest plan: quote needed' : 'Quote needed') : 'Not verified for these requirements' };
@@ -1259,8 +1320,8 @@
   }
 
   /* Every option at k screens, in page order: the two services, Cloud, Self-hosted. */
-  function optionsAt(st, k, data) {
-    return [...FOURWAY_PROVIDERS.map((id) => rivalAt(providerById(data.competitors, id), id, st, k)), cloudAt(st, k, data), selfAt(st, k, data)];
+  function optionsAt(st, k, data, year = 0) {
+    return [...FOURWAY_PROVIDERS.map((id) => rivalAt(providerById(data.competitors, id), id, st, k)), cloudAt(st, k, data, year), selfAt(st, k, data)];
   }
 
   function computeFourWay(state, data, today) {
@@ -1277,6 +1338,14 @@
       o.creditCents = FOURWAY_PROVIDERS.includes(o.key) ? (st.credits[o.key] || 0) : 0;
       // First-year cash: twelve months at the chosen billing, plus one-time costs, less credits.
       o.firstYearCents = priced ? Math.max(0, o.annualCents + o.oneTimeCents - o.creditCents) : null;
+      if (priced && o.sale) {
+        // What the sale makes you pay now: the first year (annual) or the first month (monthly).
+        o.listPeriodCents = o.periodCents;
+        o.periodCents = annual ? o.yearCents : o.firstMonthCents;
+        o.monthlyEqCents = annual ? divC(o.yearCents, 12) : o.firstMonthCents;
+        o.perScreenCents = divC(o.monthlyEqCents, n);
+        o.firstYearCents = Math.max(0, o.yearCents + o.oneTimeCents);
+      }
     }
     const cloud = opts.find((o) => o.key === 'cloud');
     const known = opts.filter((o) => isCents(o.periodCents));
@@ -1352,7 +1421,8 @@
         <h4 class="fw-name"><span class="fw-dot" aria-hidden="true"></span>${o.label}</h4>
         <p class="fw-plan">${o.planLabel}${o.lowest ? h` <span class="fw-low">Lowest cost</span>` : ''}</p>
         ${o.key === 'self' ? h`<p class="fw-fee"><strong>${formatCents(o.softwareFeeCents || 0)} software fee</strong> (MIT licence)</p><p class="fw-est">Your operating estimate</p>` : ''}
-        <p class="fw-price">${priced ? formatCents(o.periodCents) : 'Quote needed'}${priced ? h`<span class="fw-unit">${per}</span>` : ''}</p>
+        <p class="fw-price">${priced && o.sale ? h`<span class="fw-was">${formatCents(o.listPeriodCents)}</span> ` : ''}${priced ? formatCents(o.periodCents) : 'Quote needed'}${priced ? h`<span class="fw-unit">${per}</span>` : ''}</p>
+        ${priced && o.sale ? h`<p class="fw-sale">Sale: ${o.sale.words}, then ${formatCents(o.listPeriodCents)}${per}${o.sale.endsAt ? ` (offer ends ${new Date(o.sale.endsAt * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })})` : ''}</p>` : ''}
         <p class="fw-rate">${priced ? `${formatCents(o.monthlyEqCents)} a month, ${formatCents(o.perScreenCents)} per screen per month` : (o.status === 'unavailable' ? 'Not available' : 'Contact sales')}</p>
         <p class="fw-terms">${o.terms}</p>
         ${priced ? h`<div class="fw-track" aria-hidden="true"><span class="fw-bar" style="width:${o.barPercent}%"></span></div>` : h`<div class="fw-track fw-none" aria-hidden="true"></div>`}
@@ -1384,12 +1454,12 @@
     let totals = [0, 0, 0, 0];
     for (let y = 1; y <= st.years; y++) {
       const k = Math.min(LIMITS.screens.max, st.screens + st.growth * (y - 1));
-      const opts = optionsAt(st, k, data);
+      const opts = optionsAt(st, k, data, y - 1);
       const costs = opts.map((o) => {
         if (o.status !== 'priced') return null;
         const oneTime = y === 1 && (o.key === 'cloud' || o.key === 'self') ? st.switchingCents : 0;
         const credit = y === 1 && FOURWAY_PROVIDERS.includes(o.key) ? (st.credits[o.key] || 0) : 0;
-        return Math.max(0, o.annualCents + oneTime - credit);
+        return Math.max(0, (isCents(o.yearCents) ? o.yearCents : o.annualCents) + oneTime - credit);
       });
       totals = totals.map((t, i) => addC(t, costs[i]));
       rows.push({ year: y, screens: k, plans: opts.map((o) => (o.status === 'priced' ? o.planLabel : (o.status === 'quote' ? 'Quote needed' : 'Not available'))), costs, totals: totals.slice() });
@@ -1449,6 +1519,7 @@
       push(o.label, 'Per screen per month (USD)', csvMoney(o.perScreenCents));
       push(o.label, 'First-year cash (USD)', csvMoney(o.firstYearCents));
       push(o.label, 'Billing terms', o.terms);
+      if (o.sale) push(o.label, 'Sale applied', o.sale.words, `list ${csvMoney(o.listPeriodCents)}`);
       if (o.vsCloud && isCents(o.vsCloud.cents)) {
         push(o.label, 'Cloud difference (USD)', csvMoney(o.vsCloud.cents), o.vsCloud.cents > 0 ? 'Cloud costs less' : o.vsCloud.cents < 0 ? 'Cloud costs more' : 'same',
           o.vsCloud.percent == null ? o.vsCloud.percentNote : `${Math.abs(o.vsCloud.percent).toFixed(1)}%`, o.vsCloud.certain ? '' : 'monthly price may be higher at checkout');
@@ -1580,10 +1651,14 @@
   function loadData(doc) {
     const block = doc.getElementById('st-plan-data');
     const fromPage = normalisePlans(plansFromPageJson(block && block.textContent));
-    return Promise.all([getJson('/api/subscription/plans'), getJson('/data/feature-matrix.json'), getJson('/data/competitor-pricing.json')])
-      .then(([rows, matrixJson, compJson]) => {
+    return Promise.all([getJson('/api/subscription/plans'), getJson('/data/feature-matrix.json'), getJson('/data/competitor-pricing.json'),
+      getJson('/api/subscription/promotion').catch(() => null)])
+      .then(([rows, matrixJson, compJson, promoJson]) => {
         const live = normalisePlans(rows);
+        const promo = promoJson && promoJson.promotion;
+        const skew = promo && promo.server_now ? promo.server_now - Date.now() / 1000 : 0;
         return {
+          sale: normaliseSale(promo, Date.now() / 1000 + skew),
           plans: live.some((p) => !p.quote) ? live : fromPage,
           planSource: live.some((p) => !p.quote) ? 'live' : (fromPage.length ? 'page' : 'none'),
           matrix: normaliseMatrix(matrixJson),
@@ -2052,14 +2127,15 @@
     const keep = h`<h3>When keeping your current provider makes sense</h3><ul>${keepAdvice(r).map((k) => h`<li>${k}</li>`)}</ul>`;
     const assumptions = h`<h3>Assumptions</h3><ul>${assumptionsList(data).map((a) => h`<li>${a}</li>`)}</ul>`;
     void self; void cloud;
-    return h`${main}${incentives}${included}${resp}${proj}${unknowns}${keep}${assumptions}`;
+    const saleNote = cloud.sale ? h`<p class="cc-sale"><strong>Sale on now:</strong> ScreenTinker Cloud is ${cloud.sale.words}${cloud.sale.endsAt ? ` if you sign up before ${new Date(cloud.sale.endsAt * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}. The 1, 3 and 5-year totals and the projection include it; the per-year and per-month rows show the list price you renew at.</p>` : '';
+    return h`${saleNote}${main}${incentives}${included}${resp}${proj}${unknowns}${keep}${assumptions}`;
   }
 
   return {
     HYPOTHETICAL_RATES, DEFAULT_RATE, DEFAULT_SCREENS, ADMIN_HOURLY, SELF_HOST_GUIDE, LIMITS, YEARS, FEATURES, FEATURE_IDS, MODES, SCENARIOS,
     ST_STATUS, RIVAL_STATUS, SSO_SCREENS, RESPONSIBILITIES, TRADEMARKS, TM_NOTICE, tmName,
     toCents, addC, formatCents, formatMoney, savingOf, describeSaving, parseNumber, readField, validateScenario, parseScenarioHash,
-    normalisePlans, normaliseMatrix, normaliseCompetitors, isStale, chooseCloudPlan, chooseRivalPlan, applyIncentives,
+    normalisePlans, normaliseMatrix, normaliseCompetitors, normaliseSale, saleCovers, saleOnInvoice, cloudYearCents, saleWords, isStale, chooseCloudPlan, chooseRivalPlan, applyIncentives,
     suggestSelfHosted, yearCounts, compute, breakEven, payback, keepAdvice,
     csvCell, reportRows, toCsv, toText, assumptionsList,
     esc, h, raw, safeHref, ssoComparison, threeYearClaim, renderSsoSection, ADVANCED_EXAMPLE_REQS, SSO_REQS, MATRIX_ALIASES, rivalSource, featureTable, renderFeatureTable, renderResults, summaryText,

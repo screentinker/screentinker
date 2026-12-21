@@ -371,3 +371,50 @@ test('the pricing page tells self-hosters that support plans are available, with
   assert.match(html, /href="#enterprise-contact">Support plans available</);
   assert.doesNotMatch(card + PAGE.slice(PAGE.indexOf('Can I get support')), /support[^.<]{0,40}\$\d/i, 'no support price is typed');
 });
+
+test('a running sale is charged the way checkout charges it, in both calculators', () => {
+  const NOW = 1_800_000_000;
+  const promo = (o) => calc.normaliseSale({ percent_off: 20, cycles: 'both', duration: 'once', plan_ids: [], ends_at: NOW + 86400, ...o }, NOW);
+  const pro = D.plans.find((p) => p.id === 'pro');
+  // Pro: $989 a year, $99 a month (fixture rows = production).
+  assert.equal(calc.cloudYearCents(pro, 'annual', 98900, promo(), 0), 79120, 'once, annual: the first year 20% off');
+  assert.equal(calc.cloudYearCents(pro, 'annual', 98900, promo(), 1), 98900, 'once, annual: renews at list');
+  assert.equal(calc.cloudYearCents(pro, 'monthly', 118800, promo(), 0), 7920 + 11 * 9900, 'once, monthly: only the first month');
+  assert.equal(calc.cloudYearCents(pro, 'monthly', 118800, promo({ duration: 'repeating', duration_in_months: 3 }), 0), 3 * 7920 + 9 * 9900);
+  assert.equal(calc.cloudYearCents(pro, 'annual', 98900, promo({ duration: 'repeating', duration_in_months: 12 }), 1), 98900, 'repeating 12 months: the month-12 renewal is outside it');
+  assert.equal(calc.cloudYearCents(pro, 'annual', 98900, promo({ duration: 'forever' }), 4), 79120, 'forever: every year');
+  assert.equal(calc.cloudYearCents(pro, 'annual', 98900, promo({ cycles: 'monthly' }), 0), 98900, 'a monthly-only sale does not touch yearly billing');
+  assert.equal(calc.cloudYearCents(pro, 'annual', 98900, promo({ plan_ids: ['starter'] }), 0), 98900, 'a sale on other plans does not touch Pro');
+  assert.equal(calc.normaliseSale({ percent_off: 20, cycles: 'both', duration: 'once', plan_ids: [], ends_at: NOW - 1 }, NOW), null, 'an ended sale is ignored');
+  assert.equal(calc.normaliseSale({ percent_off: 0, cycles: 'both', duration: 'once' }, NOW), null, 'a malformed sale is ignored');
+
+  // Four-way: the Cloud card shows what you pay now and what you renew at; the forecast follows the invoices.
+  const DS = { ...D, sale: promo() };
+  const st = calc.readFourWay({ screens: 22, sso: true, billing: 'annual' }).state;
+  const res = calc.computeFourWay(st, DS, TODAY);
+  const cloud = res.options.find((o) => o.key === 'cloud');
+  assert.equal(cloud.periodCents, 79120);
+  assert.equal(cloud.listPeriodCents, 98900);
+  assert.equal(cloud.firstYearCents, 79120);
+  const html = String(calc.renderFourWayCards(res).s || calc.renderFourWayCards(res));
+  assert.match(html, /Sale: 20% off on your first year, then \$989/);
+  const fc = calc.forecastFourWay({ ...st, years: 3 }, DS);
+  assert.deepEqual(fc.rows.map((r) => r.costs[2]), [79120, 98900, 98900]);
+  const plain = calc.computeFourWay(st, D, TODAY).options.find((o) => o.key === 'cloud');
+  assert.equal(plain.periodCents, 98900, 'no sale: list price, unchanged');
+  assert.equal(plain.sale, undefined);
+  const rows = calc.fourWayRows(res, fc, DS, TODAY).map((r) => r.join(' | '));
+  assert.ok(rows.some((r) => /Sale applied \| 20% off on your first year/.test(r)), 'the CSV states the sale');
+});
+
+test('the guide calculator counts a running sale in year one and renews at list', () => {
+  const sc = calc.validateScenario({ screens: '22', billing: 'annual', mode: 'sso' });
+  const scenario = sc.scenario || sc;
+  const sale = calc.normaliseSale({ percent_off: 20, cycles: 'both', duration: 'once', plan_ids: [], ends_at: 2e9 }, 1.8e9);
+  const r = calc.compute(scenario, { ...D, sale });
+  assert.deepEqual(r.years.map((y) => y.cost[1]).slice(0, 3), [79120, 98900, 98900]);
+  assert.equal(r.columns[1].recurringAnnualCents, 98900, 'the renewal price stays the list price');
+  assert.match(String(calc.renderResults(r, { ...D, sale }).s), /Sale on now:/);
+  const plain = calc.compute(scenario, D);
+  assert.deepEqual(plain.years.map((y) => y.cost[1]).slice(0, 3), [98900, 98900, 98900], 'no sale: unchanged');
+});
