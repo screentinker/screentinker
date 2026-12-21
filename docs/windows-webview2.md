@@ -33,7 +33,8 @@ The rules are `logic/web_engine.py` `wanted()`.
 ## What goes to WebView2, and what stays
 
 Routed (`logic/web_engine.py` `routable()`), only on the **main surface in single mode** (full
-screen, not zones, campaign layouts, wall zones, PiP or the trigger overlay), not on a wall or in a
+screen, not zones, campaign layouts, wall zones or the trigger overlay, and not while a
+picture-in-picture is up), not on a wall or in a
 sync group, and only with the screen **not rotated**:
 
 - YouTube items (the same `youtube_html()` page QtWebEngine gets),
@@ -82,6 +83,15 @@ wipe rules), zones and walls.
    `Slot.qml` produces.
 6. Another item shown on the main surface, a cleared surface, or a switch to zones hides the window
    and navigates to `about:blank`.
+7. When WebView2 becomes ready (at start, or when the switch is turned on by a new playlist), the
+   item already on screen is rendered again if WebView2 may take it
+   (`engine.handover_to_webview2()`). Without this, a lone item from the cached playlist, rendered in
+   QtWebEngine a few seconds before WebView2 was ready, stayed there (black, for a live stream);
+   found in the first Windows VM run.
+8. Each time an item's verdict changes the player log says so: `WebView2: showing <name>`,
+   `WebView2: <name> stays in QtWebEngine (<reason>)` (for example `WebView2 is starting`, `screen
+   rotated 90`, `layout mode zones`, `picture-in-picture is up`), and `WebView2: handed the item on
+   screen over (<name>)`.
 
 ### Fallbacks
 
@@ -91,21 +101,32 @@ no comtypes or not Windows, no `WebView2Loader.dll`, no runtime, a COM error or 
 no answer within 20 s, the runtime's own probe saying no H.264 (a Windows "N" edition without the
 Media Feature Pack), or a browser process that died (`ProcessFailed`). A single page that fails to
 load goes back to QtWebEngine (which retries it with its own back-off) while WebView2 stays usable
-for the next item. A rotation of the screen hands the current page back as well.
+for the next item; that item is not offered to WebView2 again until the next playlist. A rotation of
+the screen or a picture-in-picture appearing hands the current page back as well (and the item goes
+back to WebView2 at its next showing once that has passed).
 
 ### Capability
 
 `playback.web_no_h264` is declared when QtWebEngine has no H.264 **and** WebView2 is not in use with
 H.264 (`declare_no_h264()`). So with the switch on and a working runtime the dashboard's note goes
 away; with the runtime missing it stays, which is also how an operator sees that the switch did not
-take.
+take. The new declaration is sent with a fresh register at once and again 15 s later: a register
+asked for while the socket is not up is dropped (`net/link.py`), and the register on connect then
+carries the current answer anyway.
 
 ## Limits (by design, documented)
 
-- **Drawn above the Qt scene.** The window hides whenever the scene must be seen: the settings menu
-  and PIN pad, the status or suspended card, Identify, screen share and its code card, Talk, a
-  trigger overlay, screen off (blank), PiP, the attract loop and the kiosk layer
-  (`covered()`). The page keeps playing, silent, behind them and comes back after.
+- **Drawn above the Qt scene.** The window hides whenever something full screen must be seen: the
+  settings menu and PIN pad, the status or suspended card, Identify, an active screen share, Talk, a
+  trigger overlay, screen off (blank), the attract loop and the kiosk layer (`covered()`). The page
+  keeps playing, silent, behind them and comes back after. Persistent things are never a cover (the
+  screen would stay black for as long as they stay): a **picture-in-picture** sends the item back to
+  QtWebEngine instead, and the **meeting-room share code badge** is not visible over a WebView2
+  page.
+- **Sound**: the two engines never play the same item at once. The WebView2 page loads muted and
+  is unmuted only when its slot is revealed, which is the moment the Surface unloads the
+  QtWebEngine slot it replaces; a back slot in QtWebEngine is always muted; a hidden or covered
+  WebView2 page is muted, and leaving it navigates to `about:blank`.
 - **Window brightness (dim) is not applied** to a WebView2 page. Use the panel's own brightness.
 - **No transitions** into or out of it (web items already cut on this player). A **freeze** hold
   item right after a WebView2 page cannot pause it: the page keeps running for the hold.
@@ -167,6 +188,11 @@ Tested on Linux (`native/tests/test_webview2.py`, `server/test/webview2-setting.
 - the engine: a YouTube item and a cached bundle go to WebView2; zones, rotation, other surfaces, a
   host that is not usable, or an item refused this payload stay in QtWebEngine; a failed page is
   shown again in QtWebEngine;
+- the startup race found on the Windows VM, with the real engine, the real host (fake backend) and
+  the app's glue: a cached item shown before WebView2 was ready is handed over when it becomes
+  ready, and its next showing stays there; the switch turned on by a payload hands over the item on
+  screen; the switch turned off puts it back in QtWebEngine; an item WebView2 may not take is left
+  alone; only a page that failed is refused until the next playlist;
 - the capability, the stage's overlay and screenshot hooks;
 - the external slot through the real `Surface.qml` and `Slot.qml` (offscreen Qt, a child process):
   nothing is revealed until Python says ready, then `ready` and `shown` come back; the host window
@@ -178,6 +204,11 @@ owned window's z-order and focus, H.264 playback, YouTube's acceptance of the se
 the screenshot path, the installer build (`build.ps1` SDK download, the `--check`, the bundled DLL).
 
 ## Windows VM test script
+
+Running from source instead of the installer: the Windows entry point is
+`native\packaging\windows\player_main.py` (`python -m screentinker_native` runs the Linux
+`__main__`, which imports `fcntl`); with the embeddable Python, add the `native` source folder to
+`python312._pth`; set `ST_WEBVIEW2_LOADER` to the SDK's `build\native\x64\WebView2Loader.dll`.
 
 Prerequisites: Windows 10 22H2 or 11 x64 VM, a build from this branch (`build.ps1`), a test server
 with a screen paired, and a playlist with (a) a YouTube **live** stream item, (b) an HTML bundle
@@ -192,6 +223,10 @@ slide, (e) a web page widget. Mute the VM's audio output.
 3. Turn the dashboard toggle on and save. Within a few seconds `player.log` shows
    "WebView2 ready: H.264 plays", the device log shows "WebView2 in use", and after the next
    register the device page note is gone (`playback.web_no_h264` no longer listed).
+   3a. Restart the player with the toggle on and the live item as the only item: it starts black
+   in QtWebEngine, and within a second of "WebView2 ready" the log shows "WebView2: handed the item
+   on screen over" and the stream plays. If it does not, the log line
+   "WebView2: <name> stays in QtWebEngine (<reason>)" names why.
 4. The live stream item (a) plays with picture and sound. Mute and unmute from the dashboard.
 5. The bundle (b) plays its embedded live stream.
 6. The MP4 (c) and the slide (d) still play as before, and the switch between them and (a) or (b)

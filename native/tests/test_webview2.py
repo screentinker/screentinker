@@ -66,11 +66,23 @@ def test_only_full_screen_single_mode_upright(kw):
 
 def test_overlays_that_hide_the_native_window():
     assert not WE.covered({})
-    assert not WE.covered({"statusVisible": False, "identifyName": "", "pips": [], "dim": 0.5})
+    assert not WE.covered({"statusVisible": False, "identifyName": "", "dim": 0.5})
     for k, v in (("statusVisible", True), ("menuOpen", True), ("shareActive", True), ("rtcActive", True),
                  ("identifyName", "Lobby"), ("kioskShown", True), ("attractVisible", True),
-                 ("triggerVisible", True), ("blank", True), ("pips", [{"id": "p"}]), ("shareCode", "123456")):
+                 ("triggerVisible", True), ("blank", True)):
         assert WE.covered({k: v}), k
+    # PERSISTENT things are never a cover: they would leave the screen black for as long as they stay.
+    # PiP is a reason not to route instead; the share code badge stays under the page.
+    assert "pips" not in WE.COVER_PROPS and "shareCode" not in WE.COVER_PROPS
+    assert not WE.covered({"pips": [{"id": "p"}], "shareCode": "123456"})
+    assert WE.why_not("youtube", youtube=True, pip=True) == "picture-in-picture is up"
+
+
+def test_why_not_names_the_reason():
+    assert WE.why_not("youtube", youtube=True) is None
+    assert WE.why_not("youtube", youtube=True, rotation=90) == "screen rotated 90"
+    assert WE.why_not("youtube", youtube=True, mode="zones") == "layout mode zones"
+    assert WE.why_not("web", widget_type="clock") == "a clock widget"
 
 
 def test_console_bridge_events():
@@ -433,7 +445,7 @@ def _load(t, token="t1", spec=None):
     got = {"ready": [], "events": [], "failed": []}
     spec = spec or {"kind": "youtube", "html": "<html>yt</html>", "baseUrl": "https://screentinker.com", "muted": False}
     ok = t.host.load(token, spec, got["ready"].append, lambda tok, e, d: got["events"].append((tok, e, d)),
-                     lambda tok, why: got["failed"].append((tok, why)))
+                     lambda tok, why, refuse=True: got["failed"].append((tok, why)) or got.setdefault("refuse", []).append(refuse))
     return ok, got
 
 
@@ -534,6 +546,14 @@ def test_drop_hands_back_the_current_item(tmp_path):
     _, got = _load(t)
     t.host.drop("the screen was rotated")
     assert got["failed"] == [("t1", "the screen was rotated")] and t.host.usable
+    assert got["refuse"] == [False], "not this page's fault: no refusal until the next playlist"
+
+
+def test_only_a_failed_page_is_refused(tmp_path):
+    t = ready(make_host(tmp_path))
+    _, got = _load(t)
+    t.be.on_navigation(False, 7)
+    assert got["refuse"] == [True]
 
 
 # ------------------------------------------------------------------------------------- the engine
@@ -836,3 +856,101 @@ def test_an_html_item_without_a_web_base_stays_in_qtwebengine_alone(tmp_path):
     t = ready(make_host(tmp_path))
     ok, got = _load(t, spec={"kind": "html", "html": "<p>", "baseUrl": "about:blank"})
     assert ok is False and got["failed"] == [] and t.host.usable
+
+
+
+# ------------------------------------------------------------------------------------- startup race
+# The real engine, the real host (fake backend, timers and window) and the app's glue, as on a VM:
+# a cached playlist plays before WebView2 is ready, then WebView2 becomes ready.
+def _system(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6.QtCore")
+    from PySide6.QtCore import QCoreApplication
+    QCoreApplication.instance() or QCoreApplication([])
+    from test_wall_zones import FakeApp, _Sig
+    from screentinker_native.player.engine import PlaybackEngine
+    from screentinker_native.app import App
+    monkeypatch.delenv(WE.ENV_VAR, raising=False)
+    t = make_host(tmp_path)
+    app = FakeApp(tmp_path)
+    app.stage.externalReady = _Sig(app.stage.log, "external_ready")
+    app.config.system_value = lambda k, d=None: None
+    app.webview2 = t.host
+    app._web_engine_wanted = False
+    refreshes = []
+    app.link = types.SimpleNamespace(request_refresh=lambda force=False: refreshes.append(force))
+    app.set_web_engine_wanted = lambda p: App.set_web_engine_wanted(app, p)
+    t.host._on_state = lambda *a: App._on_web_engine_state(app, *a)
+    e = PlaybackEngine(app)
+    e.kiosk_config = lambda it: None
+    app.engine = e
+    t.app, t.e, t.refreshes = app, e, refreshes
+    return t
+
+
+def _payload(on):
+    p = {"assignments": [{"content_id": "c-yt", "mime_type": "video/youtube", "filename": "Lofi live now",
+                          "remote_url": "https://www.youtube.com/watch?v=jfKfPfyJRdk", "duration_sec": 10}]}
+    if on:
+        p["web_engine"] = "webview2"
+    return p
+
+
+def _kinds(t):
+    return [(a[2].get("kind"), a[2].get("token")) for a in t.app.stage.take() if a[0] == "show" and a[1] == "main"]
+
+
+def _become_ready(t):
+    t.be.on_done(True, "")
+    t.be.on_navigation(True, 0)
+    t.be.exec_cb(PROBE_YES)
+    assert t.host.state == H.READY
+
+
+def test_an_item_shown_before_webview2_was_ready_is_handed_over_on_ready(tmp_path, monkeypatch):
+    t = _system(tmp_path, monkeypatch)
+    t.e.on_payload(_payload(True), from_cache=True)      # the cached playlist, at start
+    assert [k for k, _ in _kinds(t)] == ["youtube"], "WebView2 is still starting: QtWebEngine"
+    assert t.host.state == H.STARTING
+    _become_ready(t)
+    shows = _kinds(t)
+    assert [k for k, _ in shows] == ["external"], shows
+    assert t.host.is_current(t.e.main_token) and shows[-1][1] == t.e.main_token
+    assert t.be.navigated()[-1].startswith("https://screentinker.com/st-wv2-doc-")
+    assert True in t.refreshes, "the capability is declared again at once"
+    # The lone item's next showing stays in WebView2 (and the same page is not reloaded).
+    n = len(t.be.navigated())
+    t.be.on_navigation(True, 0)
+    t.settle_t.fire()
+    t.e.controller.next()
+    assert [k for k, _ in _kinds(t)] == ["external"] and len(t.be.navigated()) == n
+
+
+def test_the_switch_turned_on_by_a_payload_hands_over_the_item_on_screen(tmp_path, monkeypatch):
+    t = _system(tmp_path, monkeypatch)
+    t.e.on_payload(_payload(False))
+    assert [k for k, _ in _kinds(t)] == ["youtube"] and t.host.state == H.OFF
+    t.e.on_payload(_payload(True))
+    _kinds(t)
+    _become_ready(t)
+    assert [k for k, _ in _kinds(t)] == ["external"] and t.host.is_current(t.e.main_token)
+
+
+def test_the_switch_turned_off_puts_the_item_back_in_qtwebengine(tmp_path, monkeypatch):
+    t = _system(tmp_path, monkeypatch)
+    t.e.on_payload(_payload(True), from_cache=True)
+    _become_ready(t)
+    _kinds(t)
+    t.e.on_payload(_payload(False))
+    assert t.host.state == H.OFF and t.be.closed and t.host.current is None
+    shows = _kinds(t)
+    assert shows and shows[-1][0] == "youtube" and shows[-1][1] == t.e.main_token
+    assert not t.e._wv2_refused
+
+
+def test_handover_leaves_items_webview2_may_not_take(tmp_path, monkeypatch):
+    t = _system(tmp_path, monkeypatch)
+    t.e.on_payload(_payload(True), from_cache=True)
+    t.e.mode = "zones"
+    _kinds(t)
+    _become_ready(t)
+    assert _kinds(t) == [] and t.host.current is None

@@ -322,14 +322,26 @@ class App:
         self.stage.clearSurface.connect(lambda sid: host.hide() if sid == "main" else None)
         self.stage.layoutModeChanged.connect(lambda: host.hide() if self.stage.layoutMode != "single" else None)
         self.stage.rotationChanged.connect(lambda: host.drop("the screen was rotated") if self.stage.rotation else None)
+        # Picture-in-picture would be under the native window: the page goes back to QtWebEngine.
+        self.stage.pipsChanged.connect(lambda: host.drop("picture-in-picture is up") if self.stage.pips else None)
         for sig in (win.xChanged, win.yChanged, win.widthChanged, win.heightChanged):
             sig.connect(lambda *_: host.on_geometry_changed())
         host.set_wanted(self._web_engine_wanted)
 
     def _on_web_engine_state(self, state, h264, why):
-        """UI thread. WebView2 started, failed or was switched off: declare what holds now."""
+        """UI thread. WebView2 started, failed or was switched off: declare what holds now, and when
+        it is ready, hand it the item already on screen (engine.handover_to_webview2)."""
         log.info("web engine: WebView2 %s%s", state, (" (%s)" % why) if why else "")
+        if state == "ready":
+            try:
+                self.engine.handover_to_webview2()
+            except Exception:
+                log.exception("WebView2 handover")
+        # A refresh is dropped while the socket is not up (net/link.refresh_register); the register on
+        # connect carries the new answer then. A second one shortly after covers a register that was
+        # already on its way with the old answer.
         self.link.request_refresh(force=True)
+        QTimer.singleShot(15000, lambda: self.link.request_refresh(force=True))
 
     def device_info(self):
         w = self.stage.window

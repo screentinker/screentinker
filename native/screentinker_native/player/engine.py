@@ -158,19 +158,46 @@ def webview2_spec(engine, it, d, surface):
     (logic/web_engine.routable). The Surface then gets an empty "external" slot and the host draws
     the page above it."""
     host = getattr(getattr(engine, "app", None), "webview2", None)
-    if host is None or not host.usable or it.key in getattr(engine, "_wv2_refused", ()):
+    if host is None:
+        return None
+    if not host.usable:
+        if getattr(host, "wanted", False):
+            _log_route(engine, it, surface, "WebView2 is %s" % getattr(host, "state", "not ready"))
+        return None
+    if it.key in getattr(engine, "_wv2_refused", ()):
+        _log_route(engine, it, surface, "its page failed in WebView2 since the last playlist")
         return None
     controller = getattr(engine, "controller", None)
-    if not WE.routable(d.get("kind"), youtube=it.mime_type == "video/youtube", bundle=it.is_bundle,
-                       widget_type=str((it.raw or {}).get("widget_type") or ""),
-                       slide=bool(it.is_widget and SC.is_slide(it.raw)), surface=surface,
-                       mode=getattr(engine, "mode", "single"), wall=bool(getattr(engine, "wall", None)),
-                       group=bool(getattr(engine, "group_id", None)),
-                       follower=bool(getattr(controller, "wall_follower", False)),
-                       rotation=getattr(engine.stage, "rotation", 0)):
+    why = WE.why_not(d.get("kind"), youtube=it.mime_type == "video/youtube", bundle=it.is_bundle,
+                     widget_type=str((it.raw or {}).get("widget_type") or ""),
+                     slide=bool(it.is_widget and SC.is_slide(it.raw)), surface=surface,
+                     mode=getattr(engine, "mode", "single"), wall=bool(getattr(engine, "wall", None)),
+                     group=bool(getattr(engine, "group_id", None)),
+                     follower=bool(getattr(controller, "wall_follower", False)),
+                     rotation=getattr(engine.stage, "rotation", 0), pip=bool(getattr(engine.stage, "pips", None)))
+    _log_route(engine, it, surface, why)
+    if why is not None:
         return None
     return {"kind": d.get("kind"), "html": d.get("html"), "baseUrl": d.get("baseUrl"),
             "source": d.get("source"), "muted": bool(d.get("muted"))}
+
+
+def _log_route(engine, it, surface, why):
+    """One line each time an item's WebView2 verdict changes (not on every re-show of a lone item),
+    so a test on a real screen can tell "not routed, because ..." from "routed, but not shown"."""
+    if surface != "main":
+        return
+    seen = getattr(engine, "_wv2_route_log", None)
+    if not isinstance(seen, dict):
+        return
+    if seen.get(it.key) == why:
+        return
+    seen[it.key] = why
+    name = it.filename or it.widget_id or it.content_id or "item"
+    if why is None:
+        log.info("WebView2: showing %s", name)
+    else:
+        log.info("WebView2: %s stays in QtWebEngine (%s)", name, why)
 
 
 class ZoneRunner:
@@ -481,6 +508,7 @@ class PlaybackEngine:
         self.campaign_player = CampaignPlayer(self)
         # #1281: keys of items whose page failed in WebView2 this payload: QtWebEngine shows them.
         self._wv2_refused = set()
+        self._wv2_route_log = {}           # item key -> the last WebView2 verdict logged (_log_route)
 
     # ------------------------------------------------------------------ helpers
     def allows(self, item):
@@ -1018,13 +1046,39 @@ class PlaybackEngine:
         sid = self.tokens.get(tok, ("main", None))[0]
         self.on_slot_event(sid, tok, event, detail)
 
-    def _external_failed(self, tok, why):
+    def handover_to_webview2(self):
+        """WebView2 just became usable (ui/webview2_host.py READY: at start, or the switch turned on
+        by a payload): the item on screen, if WebView2 may show it and QtWebEngine has it now, is
+        rendered again so WebView2 takes it. The mirror of _external_failed. Without this a lone item
+        rendered before WebView2 was ready stayed in QtWebEngine (black for a live stream) until
+        something rendered it again. True when it was handed over."""
+        host = getattr(self.app, "webview2", None)
+        it, tok = self.main_item, self.main_token
+        if host is None or not host.usable or it is None or tok is None or self.mode != "single":
+            return False
+        if host.is_current(tok):
+            return False
+        d = self.item_dict(it, loop=False, play_to_end=self.controller.plays_to_end(it),
+                           ends_at=self.controller.current_ends_at)
+        if d is None or webview2_spec(self, it, d, "main") is None:
+            return False
+        new = self.render(it, "main", loop=False, play_to_end=self.controller.plays_to_end(it),
+                          ends_at=self.controller.current_ends_at)
+        if new is None:
+            return False
+        self.main_token = new
+        log.info("WebView2: handed the item on screen over (%s)", it.filename or it.widget_id or "item")
+        return True
+
+    def _external_failed(self, tok, why, refuse=True):
         """The WebView2 page of `tok` cannot be shown (it failed, or WebView2 went away): if it is still
-        the main item, show it again in QtWebEngine, as it would have been without the switch."""
+        the main item, show it again in QtWebEngine, as it would have been without the switch.
+        `refuse`: this page failed in WebView2, so it is not handed back until the next playlist."""
         it = self.main_item
         if tok != self.main_token or it is None or self.mode != "single":
             return
-        self._wv2_refused.add(it.key)
+        if refuse:
+            self._wv2_refused.add(it.key)
         self.app.log_remote("warn", "Player", "WebView2: %s; %s plays in the built-in engine" % (why, it.filename or it.widget_id or "item"))
         new = self.render(it, "main", loop=False, play_to_end=self.controller.plays_to_end(it),
                           ends_at=self.controller.current_ends_at)

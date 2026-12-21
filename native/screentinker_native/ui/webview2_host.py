@@ -14,8 +14,9 @@ change to zones hides the window (hide()).
 
 What the window cannot do, and what is done instead:
   * It is drawn ABOVE the Qt scene. Whenever the scene must be seen (logic/web_engine.covered: the
-    settings menu, status card, Identify, screen share, Talk, a trigger, screen off, PiP...), the
-    window hides and comes back after.
+    settings menu, status card, Identify, screen share, Talk, a trigger, screen off...), the
+    window hides and comes back after. Persistent overlays are not covers (PiP sends the item back
+    to QtWebEngine instead; the share code badge stays under the page).
   * The dim layer (window brightness) is not applied to it; rotation, transitions and zones are
     never routed here at all.
   * grabWindow() cannot see it, so the screenshot and live stream take the screen's own pixels for
@@ -48,6 +49,11 @@ def _default_factory():
         raise RuntimeError("WebView2 exists on Windows only")
     from ..platform.windows import webview2
     return webview2.make_backend()
+
+
+# on_failed(token, why, refuse): `refuse` is True when THIS page failed here, so the engine must not
+# hand the same item back to WebView2 until the next playlist; False when WebView2 went away or the
+# page may not stay (switched off, rotated, PiP), which the engine's own rules already account for.
 
 
 class WebView2Host:
@@ -165,7 +171,7 @@ class WebView2Host:
         self.shown = False
         self._teardown()
         if cur is not None:
-            self._call(cur["on_failed"], cur["token"], why)
+            self._call(cur["on_failed"], cur["token"], why, False)
         self._notify()
 
     def _stop(self, why):
@@ -178,7 +184,7 @@ class WebView2Host:
         self._teardown()
         self.state, self.why, self.h264 = OFF, why, None
         if cur is not None:
-            self._call(cur["on_failed"], cur["token"], why)
+            self._call(cur["on_failed"], cur["token"], why, False)
         self._notify()
 
     def _teardown(self):
@@ -265,7 +271,7 @@ class WebView2Host:
             # its own back-off, so the item goes back there; the engine stays usable for the next.
             self.current = None
             self._ready_timer.stop()
-            self._call(cur["on_failed"], cur["token"], "page did not load (WebView2 status %s)" % status)
+            self._call(cur["on_failed"], cur["token"], "page did not load (WebView2 status %s)" % status, True)
             return
         self._settle_timer.start()
 
@@ -324,7 +330,7 @@ class WebView2Host:
         cur = self.current
         self.hide()
         if cur is not None:
-            self._call(cur["on_failed"], cur["token"], why)
+            self._call(cur["on_failed"], cur["token"], why, False)
 
     def is_current(self, token):
         return self.current is not None and self.current["token"] == token

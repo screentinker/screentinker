@@ -47,32 +47,52 @@ def wanted(payload, system_value=None, env_value=None):
     return parse((payload or {}).get(PAYLOAD_KEY)) == WEBVIEW2
 
 
-def routable(kind, *, youtube=False, bundle=False, widget_type="", slide=False, surface="main",
-             mode="single", wall=False, group=False, follower=False, rotation=0):
-    """May this item, rendered as `kind`, be shown in WebView2?
+def why_not(kind, *, youtube=False, bundle=False, widget_type="", slide=False, surface="main",
+            mode="single", wall=False, group=False, follower=False, rotation=0, pip=False):
+    """Why this item, rendered as `kind`, may NOT be shown in WebView2, or None when it may.
 
-    Only on the main surface in single mode (not zones, campaigns, wall zones, PiP or the trigger
-    overlay), not on a wall or in a sync group (their clock drives a Qt video), and only at rotation 0.
-    Items: a YouTube item, an HTML bundle (cached `html` or its server URL), and a plain web page
-    widget. Never a slide (its offline scheme is QtWebEngine's) or any other widget (chime, room
-    panel and other bridges live in Slot.qml)."""
-    if kind not in _KINDS or surface != "main" or mode != "single" or wall or group or follower:
-        return False
+    Only on the main surface in single mode (not zones, campaigns, wall zones or the trigger
+    overlay), not on a wall or in a sync group (their clock drives a Qt video), only at rotation 0
+    and with no picture-in-picture up (it would be under the native window). Items: a YouTube item,
+    an HTML bundle (cached `html` or its server URL), and a plain web page widget. Never a slide (its
+    offline scheme is QtWebEngine's) or any other widget (chime, room panel and other bridges live in
+    Slot.qml). The reason is logged by the engine, so a test on a real screen can see it."""
+    if surface != "main":
+        return "not the main surface (%s)" % surface
+    if mode != "single":
+        return "layout mode %s" % mode
+    if wall or group or follower:
+        return "video wall or sync group"
     if rotation not in (0, None):
-        return False
+        return "screen rotated %s" % rotation
+    if pip:
+        return "picture-in-picture is up"
     if slide:
-        return False
+        return "a slide"
+    if kind not in _KINDS:
+        return "kind %s" % kind
     if youtube:
-        return kind == "youtube"
+        return None if kind == "youtube" else "a YouTube URL without a video id"
     if bundle:
-        return kind in ("html", "web")
-    return kind == "web" and widget_type == "webpage"
+        return None if kind in ("html", "web") else "kind %s" % kind
+    if kind == "web" and widget_type == "webpage":
+        return None
+    return "a %s widget" % (widget_type or "non-web")
 
 
-# The stage properties that mean "something the Qt scene draws must be seen now". A native window
-# above the scene would hide it, so the WebView2 window hides instead.
+def routable(kind, **kw):
+    """May this item, rendered as `kind`, be shown in WebView2? (why_not() is None.)"""
+    return why_not(kind, **kw) is None
+
+
+# The stage properties that mean "something the Qt scene draws over the whole screen must be seen
+# now". A native window above the scene would hide it, so the WebView2 window hides while it is up.
+# Only passing, full-screen things: a PERSISTENT one would leave the screen black for as long as it
+# stays. So picture-in-picture is not a cover but a reason not to route (why_not, and the app drops a
+# page when PiP appears), and the meeting-room share code badge is not a cover at all: it is under a
+# WebView2 page (docs/windows-webview2.md).
 COVER_PROPS = ("statusVisible", "menuOpen", "shareActive", "rtcActive", "identifyName", "kioskShown",
-               "attractVisible", "triggerVisible", "blank", "pips", "shareCode")
+               "attractVisible", "triggerVisible", "blank")
 
 
 def covered(props):
