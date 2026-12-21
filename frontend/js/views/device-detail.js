@@ -2016,6 +2016,13 @@ async function loadDevice(deviceId, activeTab = null) {
             <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${esc(t('device.h264_copies.hint'))}</div>
             ${reportedMissingCodecs(device).length ? `<div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${esc(t('device.h264_copies.reported', { codecs: reportedMissingCodecs(device).join(', ') }))}</div>` : ''}
           </div>` : ''}
+          ${isWindowsDevice(device) ? `
+          <div style="margin:12px 0">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+              <input type="checkbox" id="webview2Toggle" ${Number(device.webview2) === 1 ? 'checked' : ''}> ${esc(t('device.webview2.toggle'))}
+            </label>
+            <div style="font-size:11px;color:var(--text-muted);margin:4px 0 0 24px">${esc(t('device.webview2.hint'))}</div>
+          </div>` : ''}
           ${preloadSupported(device) ? `
           <div class="form-group" style="max-width:360px">
             <label for="preloadModeSelect">${esc(t('device.preload.label'))}</label>
@@ -3714,6 +3721,9 @@ function setupActions(device) {
         // #1174: H.264 copies of AV1/VP9/HEVC videos. Only sent when its control rendered.
         ...(document.getElementById('h264CopiesToggle')
           ? { h264_copies: document.getElementById('h264CopiesToggle').checked ? 1 : 0 } : {}),
+        // #1281: WebView2 for web content (native Windows player). Only sent when its control rendered.
+        ...(document.getElementById('webview2Toggle')
+          ? { webview2: document.getElementById('webview2Toggle').checked ? 1 : 0 } : {}),
         // Preview mode. Only sent when its control rendered (a player that can take screenshots).
         ...(document.getElementById('previewModeSelect')
           ? { preview_mode: document.getElementById('previewModeSelect').value } : {}),

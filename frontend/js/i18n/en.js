@@ -2669,6 +2669,8 @@ export default {
   'device.native_video.hint':'Uses the display\'s hardware video plane for full-screen video on supported Android devices. Converts local images larger than 1080p to a looping H.264 variant. This lets 4K clips and images render at full resolution on boxes whose UI renders at a lower resolution (Chromecast with Google TV, most TV sticks). If screen info shows a lower "UI" resolution next to the screen resolution (for example 3840x2160 (UI 1920x1080)), this setting can get past it. Items displayed this way cut in and out with no transition and show black in screenshots. Rotated screens, video walls, and layouts with zones keep the normal path.',
   'device.h264_copies.toggle': "Play AV1/VP9/HEVC videos from an H.264 copy",
   'device.h264_copies.hint': "For players that cannot decode these formats, such as some Android TV boxes that show a 1080p YouTube download (AV1) as a black screen. The server makes an H.264 copy of each such video for this screen and sends it once it is ready; until then the original is sent. Copies use server CPU and count towards the monthly allowance for video copies.",
+  'device.webview2.toggle': "Show web content in Microsoft Edge WebView2 (plays YouTube live streams)",
+  'device.webview2.hint': "Windows player only, off by default. Full-screen YouTube, HTML bundle and web page items use the WebView2 Runtime that comes with Windows, which plays H.264. Zones, slides and widgets keep the built-in engine. If WebView2 is missing or fails, the player uses the built-in engine and the note under What this display can do stays.",
   'device.h264_copies.reported': "This player reports it cannot decode {codecs}, so it gets H.264 copies of those videos even with this switch off.",
   'device.ignore_battery.hint': 'For TVs and panels with no battery whose board still reports a fake level (e.g. a permanent "42%, charging"). Forces the battery reading to blank so it reads as mains everywhere, including alerts. Leave off for real battery devices.',
   // Shown instead of the line above on a player that cannot capture its own screen — pointing at
@@ -11971,6 +11973,7 @@ export default {
   'activity.ev.device_move_workspace': "moved a screen to another workspace",
   'activity.ev.device_move_workspace_triggers_left': "moved a screen and left its triggers behind",
   'activity.ev.device_h264_copies': "changed a screen's H.264 copies",
+  'activity.ev.device_webview2': "changed a screen's web engine (WebView2)",
   'activity.ev.email_alerts_unsubscribed': "unsubscribed from email alerts",
   'activity.ev.energy_group_watts_set': "set a group's power use",
   'activity.ev.energy_screen_watts_set': "set a screen's power use",

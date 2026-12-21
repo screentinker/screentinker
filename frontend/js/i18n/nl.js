@@ -12037,6 +12037,7 @@ export default {
   'activity.ev.device_move_workspace': "heeft een scherm naar een andere werkruimte verplaatst",
   'activity.ev.device_move_workspace_triggers_left': "heeft een scherm verplaatst en de triggers achtergelaten",
   'activity.ev.device_h264_copies': "heeft de H.264-kopieën van een scherm gewijzigd",
+  'activity.ev.device_webview2': 'heeft de webengine van een scherm gewijzigd (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "heeft zich afgemeld voor e-mailmeldingen",
   'activity.ev.energy_group_watts_set': "heeft het stroomverbruik van een groep ingesteld",
   'activity.ev.energy_screen_watts_set': "heeft het stroomverbruik van een scherm ingesteld",

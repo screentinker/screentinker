@@ -1032,7 +1032,7 @@ router.put('/:id', (req, res) => {
   const device = checkDeviceOwnership(req, res);
   if (!device) return;
 
-  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video, preview_mode, remote_enabled, terminal_enabled, os_update_policy, os_update_time, h264_copies, preload_mode } = req.body;
+  const { name, notes, timezone, orientation, background_color, default_content_id, layout_id, ota_enabled, ota_beta, reboot_schedule, live_video_enabled, tags, screen_profile, ignore_battery, native_video, preview_mode, remote_enabled, terminal_enabled, os_update_policy, os_update_time, h264_copies, webview2, preload_mode } = req.body;
   // Who may take a picture of this screen (lib/device-preview.js): auto, manual or off.
   let previewMode;
   if (preview_mode !== undefined) {
@@ -1139,6 +1139,12 @@ router.put('/:id', (req, res) => {
   // #1174: play AV1/VP9/HEVC videos from an H.264 copy (lib/video-variants.js stampH264). It changes
   // what the screen is sent, so it is pushed below like native_video, and logged when it changes.
   const h264Copies = h264_copies === undefined ? undefined : (h264_copies && h264_copies !== '0' ? 1 : 0);
+  // #1281: WebView2 for full-screen web items on the native Windows player. Sent in the payload, so
+  // pushed below like h264_copies, and logged when it changes.
+  const webview2On = webview2 === undefined ? undefined : (webview2 && webview2 !== '0' ? 1 : 0);
+  if (webview2On !== undefined) {
+    updates.push('webview2 = ?'); values.push(webview2On);
+  }
   if (h264Copies !== undefined) {
     updates.push('h264_copies = ?'); values.push(h264Copies);
   }
@@ -1346,7 +1352,10 @@ router.put('/:id', (req, res) => {
     if (h264Copies !== undefined && h264Copies !== (Number(device.h264_copies) === 1 ? 1 : 0)) {
       try { logActivity(req.user.id, 'device_h264_copies', h264Copies ? 'H.264 copies for AV1/VP9/HEVC videos on' : 'H.264 copies for AV1/VP9/HEVC videos off', device.id, getClientIp(req), device.workspace_id); } catch (_) { /* never fail the change over its log line */ }
     }
-    const payloadFields = [orientation, timezoneValue, background_color, default_content_id, layout_id, native_video, preload_mode, h264Copies];
+    if (webview2On !== undefined && webview2On !== (Number(device.webview2) === 1 ? 1 : 0)) {
+      try { logActivity(req.user.id, 'device_webview2', webview2On ? 'WebView2 for web content on' : 'WebView2 for web content off', device.id, getClientIp(req), device.workspace_id); } catch (_) { /* never fail the change over its log line */ }
+    }
+    const payloadFields = [orientation, timezoneValue, background_color, default_content_id, layout_id, native_video, preload_mode, h264Copies, webview2On];
     if (!dynOps.length && payloadFields.some((v) => v !== undefined)) {
       groupRules.pushTo(req.app.get('io'), [req.params.id]);
     }

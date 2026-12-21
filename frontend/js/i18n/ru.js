@@ -12064,6 +12064,7 @@ export default {
   'activity.ev.device_move_workspace': "переместил(а) экран в другое рабочее пространство",
   'activity.ev.device_move_workspace_triggers_left': "переместил(а) экран, оставив его триггеры на месте",
   'activity.ev.device_h264_copies': "изменил(а) копии H.264 для экрана",
+  'activity.ev.device_webview2': 'изменил веб-движок экрана (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "отписался (отписалась) от оповещений по электронной почте",
   'activity.ev.energy_group_watts_set': "задал(а) энергопотребление группы",
   'activity.ev.energy_screen_watts_set': "задал(а) энергопотребление экрана",

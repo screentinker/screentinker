@@ -11593,6 +11593,7 @@ export default {
   'activity.ev.device_move_workspace': "flyttet en skjerm til et annet arbeidsområde",
   'activity.ev.device_move_workspace_triggers_left': "flyttet en skjerm og lot triggerne bli igjen",
   'activity.ev.device_h264_copies': "endret en skjerms H.264-kopier",
+  'activity.ev.device_webview2': 'endret nettmotoren til en skjerm (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "meldte seg av e-postvarsler",
   'activity.ev.energy_group_watts_set': "anga en gruppes strømforbruk",
   'activity.ev.energy_screen_watts_set': "anga en skjerms strømforbruk",

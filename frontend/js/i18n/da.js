@@ -11601,6 +11601,7 @@ export default {
   'activity.ev.device_move_workspace': "flyttede en skærm til et andet arbejdsområde",
   'activity.ev.device_move_workspace_triggers_left': "flyttede en skærm og efterlod dens triggere",
   'activity.ev.device_h264_copies': "ændrede en skærms H.264-kopier",
+  'activity.ev.device_webview2': 'ændrede en skærms webmotor (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "afmeldte e-mailadvarsler",
   'activity.ev.energy_group_watts_set': "angav en gruppes strømforbrug",
   'activity.ev.energy_screen_watts_set': "angav en skærms strømforbrug",

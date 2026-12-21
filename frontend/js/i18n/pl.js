@@ -11932,6 +11932,7 @@ export default {
   'activity.ev.device_move_workspace': "przeniesiono ekran do innego obszaru roboczego",
   'activity.ev.device_move_workspace_triggers_left': "przeniesiono ekran bez jego wyzwalaczy",
   'activity.ev.device_h264_copies': "zmieniono kopie H.264 ekranu",
+  'activity.ev.device_webview2': 'zmienił silnik WWW ekranu (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "wypisano się z alertów e-mail",
   'activity.ev.energy_group_watts_set': "ustawiono pobór mocy grupy",
   'activity.ev.energy_screen_watts_set': "ustawiono pobór mocy ekranu",

@@ -11648,6 +11648,7 @@ export default {
   'activity.ev.device_move_workspace': "ने एक स्क्रीन को दूसरे वर्कस्पेस में स्थानांतरित किया",
   'activity.ev.device_move_workspace_triggers_left': "ने एक स्क्रीन स्थानांतरित की और उसके ट्रिगर पीछे छोड़ दिए",
   'activity.ev.device_h264_copies': "ने एक स्क्रीन की H.264 कॉपी बदलीं",
+  'activity.ev.device_webview2': 'स्क्रीन का वेब इंजन बदला (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "ने ईमेल अलर्ट से अनसब्सक्राइब किया",
   'activity.ev.energy_group_watts_set': "ने एक समूह की बिजली खपत सेट की",
   'activity.ev.energy_screen_watts_set': "ने एक स्क्रीन की बिजली खपत सेट की",

@@ -11626,6 +11626,7 @@ export default {
   'activity.ev.device_move_workspace': "画面を別のワークスペースに移動しました",
   'activity.ev.device_move_workspace_triggers_left': "画面を移動し、トリガーは元の場所に残しました",
   'activity.ev.device_h264_copies': "画面のH.264コピーを変更しました",
+  'activity.ev.device_webview2': '画面のWebエンジンを変更しました (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "メールアラートの配信を停止しました",
   'activity.ev.energy_group_watts_set': "グループの消費電力を設定しました",
   'activity.ev.energy_screen_watts_set': "画面の消費電力を設定しました",

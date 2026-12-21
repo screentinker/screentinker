@@ -11626,6 +11626,7 @@ export default {
   'activity.ev.device_move_workspace': "a déplacé un écran vers un autre espace de travail",
   'activity.ev.device_move_workspace_triggers_left': "a déplacé un écran en laissant ses déclencheurs derrière lui",
   'activity.ev.device_h264_copies': "a modifié les copies H.264 d’un écran",
+  'activity.ev.device_webview2': "a modifié le moteur web d’un écran (WebView2)",
   'activity.ev.email_alerts_unsubscribed': "s’est désabonné(e) des alertes par e-mail",
   'activity.ev.energy_group_watts_set': "a défini la consommation électrique d’un groupe",
   'activity.ev.energy_screen_watts_set': "a défini la consommation électrique d’un écran",

@@ -10527,6 +10527,7 @@ export default {
   'activity.ev.device_move_workspace': "将屏幕移动到了另一个工作区",
   'activity.ev.device_move_workspace_triggers_left': "移动了屏幕，并将其触发器留在原处",
   'activity.ev.device_h264_copies': "更改了屏幕的 H.264 副本",
+  'activity.ev.device_webview2': '更改了屏幕的网页引擎 (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "取消订阅了邮件警报",
   'activity.ev.energy_group_watts_set': "设置了组的功耗",
   'activity.ev.energy_screen_watts_set': "设置了屏幕的功耗",
