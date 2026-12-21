@@ -31,8 +31,10 @@ const now = () => Math.floor(Date.now() / 1000);
 
 test('upgradeInProgress: only a live, recent marker counts', (t) => {
   assert.equal(upgradeInProgress(marker(t)), null, 'no marker');
-  assert.deepEqual(upgradeInProgress(marker(t, `${process.pid} ${now()} v3.0.1\n`)),
-    { pid: process.pid, since: now(), tag: 'v3.0.1' });
+  // One timestamp for the marker and the expectation: two now() calls can straddle a second.
+  const since = now();
+  assert.deepEqual(upgradeInProgress(marker(t, `${process.pid} ${since} v3.0.1\n`)),
+    { pid: process.pid, since, tag: 'v3.0.1' });
   // A pid that cannot exist: the upgrade that wrote it was killed, so the marker is stale.
   assert.equal(upgradeInProgress(marker(t, `2147483646 ${now()} v3.0.1\n`)), null, 'dead pid');
   assert.equal(upgradeInProgress(marker(t, `${process.pid} ${now() - 3 * 3600} v3.0.1\n`)), null, 'older than 2 h');

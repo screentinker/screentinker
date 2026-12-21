@@ -1344,7 +1344,19 @@ components:
                 type: integer
           description: >-
             The last 50 device events (offline causes, display sleep, crashes, reboots) (single-device read
-            only).
+            only). Brief reconnects and server maintenance (type `reconnect`) are not listed; see
+            reconnectSummary.
+        reconnectSummary:
+          type: object
+          properties:
+            brief:
+              type: integer
+              description: Short connection drops (under 60 s) in the last 24 hours.
+            maintenance:
+              type: integer
+              description: Reconnects caused by a ScreenTinker server restart or maintenance in the last 24 hours.
+          description: >-
+            Counts of reconnects in the last 24 hours that are not incidents (single-device read only).
         edid:
           type:
             - object

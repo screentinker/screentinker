@@ -259,6 +259,18 @@
   // see SSID/RSSI, so we send only offline_ms + link_lost + cold_start:false.
   var disconnectedAtMono = 0;     // mono() at the first disconnect of the current gap (0 = not in a gap)
   var linkLostDuringGap = false;  // navigator went offline at any point during the gap
+  // How the drop that opened the gap happened (socket.io reason + WebSocket close code/reason), so the
+  // server can say who closed it. Same shape as the web player's.
+  var gapClose = null;
+  function describeClose(reason, details) {
+    var out = { reason: typeof reason === 'string' ? reason.slice(0, 40) : undefined };
+    var ev = details && details.context;
+    if (ev && typeof ev.code === 'number') {
+      out.code = ev.code;
+      if (typeof ev.reason === 'string' && ev.reason) out.text = ev.reason.slice(0, 120);
+    }
+    return out;
+  }
 
   // #group-sync clock discipline. Server is the time authority (heartbeat-ack). Cache a smoothed
   // offset so synced_now = Date.now() + clockOffsetMs keeps schedule sync aligned through an outage.
@@ -357,7 +369,7 @@
         toast('Reconnecting…', true);
       }
     });
-    socket.on('disconnect', function (reason) {
+    socket.on('disconnect', function (reason, details) {
       authenticated = false; // #118
       offlinePlaysLinkChanged();
       /*
@@ -385,6 +397,7 @@
       if (!disconnectedAtMono) {
         disconnectedAtMono = mono();
         linkLostDuringGap = (typeof navigator !== 'undefined' && navigator.onLine === false);
+        gapClose = describeClose(reason, details);
       }
       toast('Reconnecting…', true);
     });
@@ -406,6 +419,9 @@
             device_id: deviceId,
             offline_ms: Math.max(0, Math.round(mono() - disconnectedAtMono)),
             link_lost: linkLostDuringGap,
+            disconnect_reason: gapClose ? gapClose.reason : undefined,
+            close_code: gapClose ? gapClose.code : undefined,
+            close_reason: gapClose ? gapClose.text : undefined,
             cold_start: false
           });
         } catch (e) {}

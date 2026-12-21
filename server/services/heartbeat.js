@@ -216,9 +216,16 @@ async function prunePlayLogs() {
 // many bounded DELETEs, never one blocking statement). Rides idx_device_events_device_time
 // only loosely (timestamp filter); bounded batches keep it off the loop regardless.
 const _delDeviceEvents = db.prepare('DELETE FROM device_events WHERE rowid IN (SELECT rowid FROM device_events WHERE timestamp < ? LIMIT ?)');
+// 'reconnect' rows (lib/reconnect-incidents.js: brief drops, our own maintenance) are diagnostics,
+// not incidents: a flapping screen writes hundreds a day, so they age out after two days.
+const RECONNECT_RETENTION_SEC = 2 * 86400;
+const _delReconnectEvents = db.prepare("DELETE FROM device_events WHERE rowid IN (SELECT rowid FROM device_events WHERE type = 'reconnect' AND timestamp < ? LIMIT ?)");
 async function pruneDeviceEvents() {
-  const cutoff = Math.floor(Date.now() / 1000) - Math.round(config.statusLogRetentionDays * 86400);
-  return (await chunkedDelete((lim) => _delDeviceEvents.run(cutoff, lim).changes, { batch: config.statusLogPruneBatch })).deleted;
+  const now = Math.floor(Date.now() / 1000);
+  const cutoff = now - Math.round(config.statusLogRetentionDays * 86400);
+  const aged = (await chunkedDelete((lim) => _delDeviceEvents.run(cutoff, lim).changes, { batch: config.statusLogPruneBatch })).deleted;
+  const quiet = (await chunkedDelete((lim) => _delReconnectEvents.run(now - RECONNECT_RETENTION_SEC, lim).changes, { batch: config.statusLogPruneBatch })).deleted;
+  return aged + quiet;
 }
 
 // #473 v2: interactive-page sessions follow the proof-of-play retention window. They are small (one
@@ -244,9 +251,20 @@ const _capDeviceEvents = db.prepare(`
   DELETE FROM device_events WHERE device_id = ? AND id NOT IN (
     SELECT id FROM device_events WHERE device_id = ? ORDER BY timestamp DESC, id DESC LIMIT ?
   )`);
+// Reconnect rows get their own, smaller cap FIRST, so a flapping screen's diagnostics can never
+// push its real incidents out of the general cap below.
+const RECONNECT_PER_DEVICE_CAP = 200;
+const _capReconnectEvents = db.prepare(`
+  DELETE FROM device_events WHERE device_id = ? AND type = 'reconnect' AND id NOT IN (
+    SELECT id FROM device_events WHERE device_id = ? AND type = 'reconnect' ORDER BY timestamp DESC, id DESC LIMIT ?
+  )`);
 async function capDeviceEvents() {
-  const over = db.prepare('SELECT device_id FROM device_events GROUP BY device_id HAVING COUNT(*) > ?').all(DEVICE_EVENTS_PER_DEVICE_CAP);
   let trimmed = 0;
+  for (const row of db.prepare("SELECT device_id FROM device_events WHERE type = 'reconnect' GROUP BY device_id HAVING COUNT(*) > ?").all(RECONNECT_PER_DEVICE_CAP)) {
+    trimmed += _capReconnectEvents.run(row.device_id, row.device_id, RECONNECT_PER_DEVICE_CAP).changes;
+    await yieldTick();
+  }
+  const over = db.prepare('SELECT device_id FROM device_events GROUP BY device_id HAVING COUNT(*) > ?').all(DEVICE_EVENTS_PER_DEVICE_CAP);
   for (const row of over) {
     trimmed += _capDeviceEvents.run(row.device_id, row.device_id, DEVICE_EVENTS_PER_DEVICE_CAP).changes;
     await yieldTick();
