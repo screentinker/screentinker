@@ -38,6 +38,15 @@ const HOP_BY_HOP = new Set([
   'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer',
   'transfer-encoding', 'upgrade', 'host', 'content-length',
 ]);
+/*
+ * Response headers not copied from the primary. ⚠️ CONTENT-LENGTH IS NOT ONE OF THEM. It is not a
+ * hop-by-hop header, and the body is piped through unchanged, so the primary's length is the
+ * length. Dropping it sent every proxied response chunked, and the native player's downloader
+ * (player/cache.py) only accepts a file whose declared length it received: behind a replica it
+ * never cached a single image or clip (release review mesh soak M-3). The request side still
+ * drops it: a re-serialised JSON body gets its own length below.
+ */
+const RESPONSE_DROP = new Set([...HOP_BY_HOP].filter((h) => h !== 'content-length'));
 
 /**
  * GETs that write. They are not workspace-scoped and are not reached through resolveTenancy, so
@@ -174,7 +183,7 @@ function proxyToPrimary(req, res, config, { timeoutMs = TIMEOUT_MS, transport } 
       res.status(upRes.statusCode || 502);
       for (const [k, v] of Object.entries(upRes.headers)) {
         const key = k.toLowerCase();
-        if (HOP_BY_HOP.has(key) || key === 'set-cookie') continue;
+        if (RESPONSE_DROP.has(key) || key === 'set-cookie') continue;
         res.set(k, v);
       }
       res.set('x-st-served-by', 'primary');

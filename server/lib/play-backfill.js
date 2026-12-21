@@ -34,6 +34,17 @@ const BACKFILL_MAX_DURATION_SEC = 24 * 60 * 60;
 const INFER_GRACE_SEC = 60;            // slack over a known length: rounding, a stalled decoder
 const INFER_UNKNOWN_MAX_SEC = 60 * 60; // widgets/images with no stored length
 
+/*
+ * A text column's value: a string, or a number as text (a TEXT column stores it so anyway), else
+ * null. ⚠️ Only these reach the INSERT: an object or a boolean there makes the driver throw, and a
+ * play that throws on every replay would be retried for ever at the head of the player's queue.
+ */
+function text(v) {
+  if (typeof v === 'string') return v || null;
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  return null;
+}
+
 /**
  * Validate and normalise one offline play.
  *
@@ -67,11 +78,11 @@ function normalizeBackfillPlay(p, nowSec) {
     ended_at: endedAt === null ? null : Math.floor(endedAt),
     duration_sec: durationSec === null ? null : Math.floor(durationSec),
     completed: p.completed ? 1 : 0,
-    content_id: p.content_id || null,
-    widget_id: p.widget_id || null,
-    zone_id: p.zone_id || null,
-    content_name: p.content_name || 'Unknown',
-    client_event_id: p.client_event_id || null,
+    content_id: text(p.content_id),
+    widget_id: text(p.widget_id),
+    zone_id: text(p.zone_id),
+    content_name: text(p.content_name) || 'Unknown',
+    client_event_id: text(p.client_event_id),
   };
 }
 

@@ -11583,6 +11583,7 @@ export default {
   'activity.ev.ai_settings_update': "AI設定を変更しました",
   'activity.ev.alert_device_offline': "画面がオフラインになりました（アラート送信済み）",
   'activity.ev.approval_reviewers_changed': "レビュー担当者を変更しました",
+  'activity.ev.approval_no_reviewer': "承認者のいない承認設定にしました",
   'activity.ev.approval_submitted': "レビューに提出しました",
   'activity.ev.approval_withdrawn': "レビュー依頼を取り下げました",
   'activity.ev.audience_settings_updated': "オーディエンス設定を変更しました",

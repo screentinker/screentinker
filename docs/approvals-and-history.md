@@ -61,6 +61,7 @@ Workspace admins find **Content approval** at the bottom of Members.
 - Disabling asks for confirmation, states how many submissions are pending, cancels them with a comment, keeps their drafts and history, and never auto-publishes.
 - Every change is written to the activity log (`approval:enabled`, `approval:disabled`, `approval:reviewers_changed`).
 - Removing a reviewer's write access (or removing them from the workspace) revokes their reviewing immediately: eligibility is checked at decision time, not when they were assigned.
+- If that leaves approval on with nobody able to approve (the last reviewer was demoted to viewer, removed from the workspace or the organization, or deleted their account), approval stays on and nothing is published: screens keep playing what was last approved and pending submissions keep waiting. The member change answers with `approval_blocked` (`no_reviewer` or `single_user`) and logs `approval:no_reviewer`; `GET /api/approvals/settings` reports the same in `blocked_reasons`; admins see a banner on every page and a warning on the Content approval card, which also lists assigned reviewers who can no longer review; and a publish waiting on review says who can unblock it. Assign a reviewer, or turn approval off (which cancels the pending submissions without publishing them).
 
 ## Creator and reviewer flow
 
