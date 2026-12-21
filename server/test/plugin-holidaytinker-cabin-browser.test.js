@@ -321,7 +321,8 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
       const mantel = { count: 5, stitch: 'initial', intensity: 1, caption: false };
       svc.updateExperience(WS, expId, { mantel });
       await store.flush();
-      await pages[0].waitForFunction(() => window.__HT.CABIN.names.startsWith('5|'), { timeout: 6500 });
+      // pages[0] is a background tab: animation frames do not run there, so poll on a timer.
+      await pages[0].waitForFunction(() => window.__HT.CABIN.names.startsWith('5|'), { polling: 100, timeout: 6500 });
       assert.ok(await pages[1].evaluate(() => window.__HT.CABIN.names.startsWith('2|')));
       assert.throws(() => svc.updateExperience(WS, expId, { mantel: { ...mantel, count: 17 } }));
     } finally { for (const page of pages) await page.close(); }
