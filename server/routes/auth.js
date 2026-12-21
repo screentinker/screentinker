@@ -1918,6 +1918,7 @@ router.post('/accept-invite/:inviteId', requireAuth, (req, res) => {
     db.prepare("UPDATE users SET onboarded_at = COALESCE(onboarded_at, strftime('%s','now')) WHERE id = ?").run(req.user.id);
   });
   txn();
+  require('../lib/resource-scope').membershipChanged(req.user.id);   // #1192: a new membership may be limited by a group
 
   // Stamp workspaceId so activityLogger captures tenant attribution.
   req.workspaceId = ws.id;
@@ -2823,6 +2824,7 @@ function addSsoMember(orgId, user, tag) {
       console.warn(`[${tag}] org ${orgId} has no workspace; ${personRef(user.id, user.email)} has no place to land`);
     }
   })();
+  require('../lib/resource-scope').membershipChanged(user.id);   // #1192
 }
 
 /** Does this organization take its members from SCIM provisioning? */

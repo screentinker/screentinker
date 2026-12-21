@@ -46,7 +46,7 @@ function folderRequiredBody() {
 }
 function smartPlaylistBody() {
   return {
-    error: 'This change would add the item to a smart playlist outside the folders and playlists you can reach, or take it out of one. Ask a workspace admin to make it.',
+    error: 'A smart playlist a workspace admin set up, outside the folders and playlists you can reach, would pick this up or drop it. Ask a workspace admin to make this change.',
     code: 'scope_smart_playlist',
   };
 }
@@ -324,6 +324,15 @@ function scopedWorkspaceIds(db, userId, role) {
   }
 }
 
+/*
+ * Member groups or memberships of a workspace changed without going through the API (a scale-out
+ * replica applying the primary's rows, lib/mesh/replica.js): re-apply the scopes to the live sockets
+ * there, as routes/member-groups.js does after its own writes.
+ */
+function scopesChangedIn(workspaceId) {
+  try { require('../ws/dashboardSocket').applyScopes(workspaceId); } catch (_) { /* best-effort: socket actions re-check live */ }
+}
+
 /** Is any workspace this person belongs to limited for them? (Export my data.) */
 function scopedAnywhere(db, userId, role) {
   if (!userId || isPlatformStaff(role)) return false;
@@ -481,7 +490,7 @@ function pagesHiddenByScope(corePageIds) { return corePageIds.filter((p) => !SCO
 module.exports = {
   SCOPE_MODES, GRANT_KINDS, MAX_GRANTS, SCOPE_PAGES, ROUTERS, APP_ROUTES, AWARE, REFUSED,
   refusedBody, folderRequiredBody, reviewUnavailableBody, smartPlaylistBody,
-  scopeForUser, scopeForUserId, scopeFor, isScoped, scopedAnywhere, scopedWorkspaceIds, membershipChanged,
+  scopeForUser, scopeForUserId, scopeFor, isScoped, scopedAnywhere, scopedWorkspaceIds, membershipChanged, scopesChangedIn,
   contentInScope, folderInScope, playlistInScope, contentAllowed, playlistAllowed, folderAllowed,
   contentSql, playlistSql, folderSql,
   classify, scopeGate, blockedOutsideAware,

@@ -208,18 +208,22 @@ function sortRows(rows, sort) {
   return cmp ? rows.sort(cmp) : rows;
 }
 
-// Each folder a rule names, mapped to itself plus every folder below it.
-function folderSetsFor(db, playlist, rules) {
+// Each folder a rule names, mapped to itself plus every folder below it. `tree` (rows of
+// { id, parent_id }) overrides the workspace's folders, to ask "as it would be after a move".
+function folderSetsFor(db, playlist, rules, tree = null) {
   const wanted = [...new Set(rules.rules.filter((r) => r.field === 'folder').map((r) => r.value)
     .concat(rules.fallback === 'folder' && rules.fallback_folder ? [rules.fallback_folder] : []))];
   const sets = new Map();
   if (!wanted.length) return sets;
   let rows = [];
-  try {
-    rows = playlist.workspace_id
-      ? db.prepare('SELECT id, parent_id FROM content_folders WHERE workspace_id = ?').all(playlist.workspace_id)
-      : [];
-  } catch (_) { rows = []; }
+  if (tree) rows = tree;
+  else {
+    try {
+      rows = playlist.workspace_id
+        ? db.prepare('SELECT id, parent_id FROM content_folders WHERE workspace_id = ?').all(playlist.workspace_id)
+        : [];
+    } catch (_) { rows = []; }
+  }
   const kids = new Map();
   for (const f of rows) {
     if (!kids.has(f.parent_id)) kids.set(f.parent_id, []);
@@ -234,6 +238,69 @@ function folderSetsFor(db, playlist, rules) {
     sets.set(root, set);
   }
   return sets;
+}
+
+/*
+ * #1192 scoped roles (lib/resource-scope.js, docs/scoped-roles.md): would this change alter what a
+ * smart playlist OUTSIDE the person's scope selects? A scoped person may not use an item's tags, meta,
+ * name, type, capture date, folder, expiry or activation, the folder tree, or adding or deleting the
+ * item, to put an item into such a playlist or take it out of one.
+ *   scope    the person's scope in the workspace (scope.workspaceId, scope.playlists)
+ *   pairs    [{ before, after }]: content rows, and the same rows with the change applied. A null
+ *            before is a new item, a null after a deleted one.
+ *   reparent { id, parent_id }: the folder tree as it would be after moving that folder (folder rules
+ *            and a folder fallback match subtrees)
+ * Both the draft rules and the released ones count. Fail closed: a date rule counts as matching, and a
+ * changed capture date under a date rule counts as a change. An expiry or activation change of an
+ * item that matches the rules before or after counts as a change, now or later (expiry is a time in
+ * the future). Fallbacks (the same rules without the date, or a folder) are compared too.
+ */
+function ungrantedSmartChange(db, scope, pairs, { reparent = null } = {}) {
+  if (!scope || !pairs.length) return false;
+  let smart;
+  try {
+    smart = db.prepare(`SELECT id, workspace_id, user_id, smart_rules, published_smart_rules FROM playlists
+                         WHERE workspace_id = ? AND (smart_rules IS NOT NULL OR published_smart_rules IS NOT NULL)`).all(scope.workspaceId);
+  } catch (_) { return true; }   // fail closed
+  smart = smart.filter((pl) => !scope.playlists.has(pl.id));
+  if (!smart.length) return false;
+  const tree = db.prepare('SELECT id, parent_id FROM content_folders WHERE workspace_id = ?').all(scope.workspaceId);
+  const afterTree = reparent ? tree.map((f) => (f.id === reparent.id ? { ...f, parent_id: reparent.parent_id } : f)) : tree;
+  const taken = (c) => (c && c.taken_at ? String(c.taken_at) : '');
+  const live = (c) => (c ? `${c.expires_at == null || c.expires_at === '' ? '' : Number(c.expires_at)}|${c.is_active == null ? 1 : Number(c.is_active)}` : '');
+  const testsFor = (pl, rules, t) => {
+    const ctx = { folderSets: folderSetsFor(db, pl, rules, t), onThisDay: () => true };
+    // A missing row (an item not created yet, or deleted) matches nothing.
+    const tests = [(c) => !!c && contentMatches(rules, c, ctx)];
+    if (rules.fallback === 'others') {
+      const rest = { ...rules, rules: rules.rules.filter((r) => r.field !== 'date') };
+      if (rest.rules.length) tests.push((c) => !!c && contentMatches(rest, c, ctx));
+    }
+    if (rules.fallback === 'folder' && rules.fallback_folder) {
+      const set = ctx.folderSets.get(rules.fallback_folder) || new Set([rules.fallback_folder]);
+      tests.push((c) => !!c && set.has(c.folder_id));
+    }
+    return tests;
+  };
+  for (const pl of smart) {
+    for (const raw of [pl.smart_rules, pl.published_smart_rules]) {
+      const rules = raw ? parseRules(raw) : null;
+      if (!rules) continue;
+      const before = testsFor(pl, rules, tree);
+      const after = reparent ? testsFor(pl, rules, afterTree) : before;
+      const dated = hasDateRule(rules);
+      for (const p of pairs) {
+        if (!p.before && !p.after) continue;
+        const was = before.map((t) => t(p.before));
+        const now = after.map((t) => t(p.after));
+        if (was.some((m, i) => m !== now[i])) return true;
+        const matches = was.some(Boolean) || now.some(Boolean);
+        if (matches && p.before && p.after && dated && taken(p.before) !== taken(p.after)) return true;
+        if (matches && p.before && p.after && live(p.before) !== live(p.after)) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -905,7 +972,7 @@ function smartAddError(db, playlistId) {
 
 module.exports = {
   smartAddError, SMART_ADD_ERROR,
-  normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems, folderSetsFor,
+  normalizeRules, parseRules, contentMatches, contentType, matchContent, resolveMatches, snapshotItems, folderSetsFor, ungrantedSmartChange,
   refreshNow, scheduleRefresh, notifyContentChanged, start, FIELDS, TYPES, OPS, MAX_LIMIT, FALLBACKS, isDateRules, changesDaily, datePool,
   nextMidnightDelay, midnightRun, sweep,
 };

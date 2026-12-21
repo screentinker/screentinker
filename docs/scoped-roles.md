@@ -9,7 +9,8 @@ Code: `server/lib/resource-scope.js` (the rules, the router classification, the 
 `server/routes/folders.js` and `server/routes/playlists.js`, `server/routes/member-groups.js` (the API),
 `frontend/js/components/member-groups.js` (the editor). Tests: `server/test/resource-scope.test.js`,
 `server/test/scoped-roles-e2e.test.js`, `server/test/scoped-roles-classification.test.js`,
-`server/test/scoped-roles-bypass.test.js` (the review's bypasses, and the source audits below).
+`server/test/scoped-roles-bypass.test.js` (the review's bypasses, and the source audits below),
+`server/test/scoped-roles-replica.test.js` (scale-out replicas).
 User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.html#scoped).
 
 ## What a scope is
@@ -47,7 +48,8 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 | Any `/api/content/:id...` route (get, usage, copies, audio tracks, locations, bundle preview, update, replace, subtitle, retries, delete) | Out of scope answers **404 exactly like an unknown id**. `usage` names only granted playlists (`elsewhere.other_playlists` counts the rest). |
 | Upload (single, resumable, finalize), remote, YouTube, HLS, hold | Only into an in-scope folder: no folder (the root) or another folder answers 403 `scope_folder_required`. The library defaults its destination to the first granted folder. |
 | Batch delete, move, tags | Every id must be in scope, or the whole batch is refused before any change. A move (and `PUT /:id` `folder_id`) must land in an in-scope folder. |
-| Smart playlists they cannot reach | An edit of an item's details (`PUT /:id` tags, meta, name, type, folder; batch tags; batch move) that would add the item to, or take it out of, a smart playlist that is not granted to them (its draft or released rules, fallbacks included) is refused with 403 `scope_smart_playlist`, without naming the playlist. New uploads carry no tags or meta and are matched by the rules an admin wrote, like anyone's: to keep a smart playlist off a team's uploads, give it a folder rule. |
+| Smart playlists they cannot reach | Anything that would put an item into, or take it out of, a smart playlist that is not granted to them (its draft or released rules, fallbacks included, now or later) is refused with 403 `scope_smart_playlist`, naming no playlist: `PUT /api/content/:id` (tags, meta, name, type, folder, expiry and "Show expired" restore), batch tags, batch move, `PUT /api/content/:id/replace` (new bytes can change the type and the capture date), `PUT /api/folders/:id` moving a folder (folder rules match subtrees, so every item below it is checked with the tree as it would be after the move), and adding NEW content: upload, resumable upload (checked at finalize, the session is discarded), remote, YouTube, live stream, hold. Nothing is kept on refusal. A date rule counts as matching (fail closed). The check is `lib/smart-playlist.js` `ungrantedSmartChange`. So a limited editor can upload freely only where no smart playlist outside their reach would pick the upload up: where limited groups exist, give each smart playlist a folder rule. |
+| Delete (single and batch) | Refused with 409 `scope_content_in_use`, naming no playlist, when a playlist they cannot reach uses the item: as an item, in its published version (which holds what nested and smart playlists put there), or by its smart rules. A batch is refused as a whole before anything is deleted. Content only granted playlists use is deleted as before. |
 | Tag rename | Refused (403 `scope_restricted`): it rewrites every item and the smart rules of the workspace. Tag usage names only granted playlists. |
 | Folder tree | The granted folders (the anchors) are returned as roots (`parent_id: null`, `scope_root: true`) with their subtrees. Create only under an in-scope folder; rename, move or delete folders below the anchors; never the anchors themselves, never to the root. Delete only an empty subtree: content in it (trashed included) answers 409 `scope_folder_not_empty` (deleting would move it to the root, outside every scope), and a subtree holding a folder any group is limited to answers 403 `scope_restricted`. |
 | Playlists list | Only granted playlists. |
@@ -60,7 +62,7 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 | `GET /api/status/export` (Export my data) | Refused while the person is scoped in any workspace: it would export items they created that are now outside their scope. |
 | `POST /api/status/import` | Refused in a workspace where they are scoped. |
 | Dashboard socket | They do not join the workspace's room; watching, screenshots, commands, remote control, talk and the terminal are refused (stopping a session they started is not). Screen share room control is refused too. A role change that makes them limited (a workspace admin demoted, an organization admin demoted, SCIM, the platform admin pages) takes their open dashboards out of the room at once, like a group change does. |
-| Head office (corporate) | A person scoped in the organization's HQ workspace is not a corporate author and cannot read head office's playlists, slots, mandates or reports, whichever workspace `X-Workspace-Id` names (`lib/corporate/actor.js`, `routes/corporate.js` `canReadHq`). What head office mandates into another workspace's screens stays as it is for that workspace. |
+| Head office (corporate) | A person scoped in the organization's HQ workspace is not a corporate author and cannot read head office's playlists, slots, mandates or reports, whichever workspace `X-Workspace-Id` names (`lib/corporate/actor.js`, `routes/corporate.js` `canReadHq`). That includes a corporate playlist that is granted to them: they see it in the playlist editor but cannot change it (the corporate guard needs an author). What head office mandates into another workspace's screens stays as it is for that workspace. |
 | Organization overview (`/api/organizations/overview`) | Leaves out every workspace where they are scoped, with its screens; its "more screens" route answers 404. |
 | `/api/workspaces/:id/members`, `/api/workspaces/:id/talk` | 403 `scope_restricted` in a workspace where they are scoped (leaving it stays theirs). |
 | Agency token they minted earlier | `PUT /api/tokens/:id/targets` and `/upload-folder` refuse 403 `scope_restricted` when they are scoped in the token's bound workspace, before any id is looked at. |
@@ -157,6 +159,9 @@ CREATE TABLE member_group_scopes (
 - Migration `#1192 scoped roles` in `server/db/database.js`; additive, default `'all'`.
 - Trust export: category `members` (`lib/trust/export-tables.js`). An organization import skips it like
   the groups themselves (`lib/trust/import-tables.js`); a whole-server restore restores it.
+- A replica applying copied member groups, group members, scopes, memberships or users re-applies the
+  scopes to the dashboards open on it (`lib/mesh/replica.js` `applyBatch`, `scopeWorkspacesOf`), as a
+  change through the API does on the primary.
 - Deleting a group, or its workspace, deletes its scope rows (foreign key cascade). A person removed from
   a workspace leaves its groups (`lib/user-deletion.js`), and so its scope.
 - **Scale-out replicas** answer reads of a copied workspace themselves, so `member_groups`,
@@ -174,7 +179,7 @@ it does not limit), and `scope_options` (the workspace's folders and playlists f
 
 Errors: an out-of-scope id answers 404 with the route's usual not-found body; a refused router or action
 403 `{ error, code: 'scope_restricted' }`; content outside the folders 403 `{ code: 'scope_folder_required' }`;
-publishing where review is required 403 `{ code: 'scope_review_unavailable' }`.
+publishing where review is required 403 `{ code: 'scope_review_unavailable' }`; a change a smart playlist outside the scope would see 403 `{ code: 'scope_smart_playlist' }`; deleting content a playlist outside the scope uses 409 `{ code: 'scope_content_in_use' }`; deleting a non-empty folder 409 `{ code: 'scope_folder_not_empty' }`.
 
 ## What scoping does not protect
 
@@ -192,9 +197,9 @@ publishing where review is required 403 `{ code: 'scope_review_unavailable' }`.
 
 The router gate and `reachableContext` cover requests on a router. What they do not see is code that
 asks "is this person a member of that workspace" by itself. `server/test/scoped-roles-bypass.test.js`
-lists every such call (`accessContext(`, `canAccessWorkspace(`, `accessibleWorkspaceIds(`, a raw
-`FROM` or `JOIN workspace_members`) per file, with why a scoped person gets nothing from it, and fails
-on a new one. The ones that needed a fix (#1192 review):
+lists every such call (`accessContext(`, `canAccessWorkspace(`, `accessibleWorkspaceIds(`,
+`membershipOf(`, `orgMembershipOf(`, `firstAccessibleWorkspace(`, a raw `FROM` or `JOIN
+workspace_members`) per file, with why a scoped person gets nothing from it, and fails on a new one. The ones that needed a fix (#1192 review):
 
 - `routes/corporate.js` `canReadHq` and `lib/corporate/actor.js` `SETS_SQL`: HQ membership without the
   scope. Now a person scoped in HQ is neither an HQ reader nor an author.
@@ -207,10 +212,13 @@ on a new one. The ones that needed a fix (#1192 review):
 - Cross-workspace references on the aware playlists router (`routes/playlists.js`,
   `lib/playlist-nesting.js`, `lib/campaign.js`, `lib/playlist-layout.js`): `foreignWorkspaceReachable`.
 
-Writers of roles and memberships (`routes/workspaces.js`, `routes/admin.js`, `routes/org-ownership.js`,
-`lib/scim/provision.js`) call `lib/resource-scope.js` `membershipChanged(userId)`, which takes the person's
-sockets out of every workspace room where they are now limited (`ws/dashboardSocket.js`
-`applyUserScopes`). The same test fails on a new writer that does not.
+Every route handler or function that inserts, deletes or changes the role of a `workspace_members` or
+`organization_members` row (`routes/workspaces.js`, `routes/admin.js`, `routes/org-ownership.js`,
+`routes/auth.js` invite acceptance and SSO join, `lib/scim/provision.js`) calls `lib/resource-scope.js`
+`membershipChanged(userId)`, which takes the person's sockets out of every workspace room where they are
+now limited (`ws/dashboardSocket.js` `applyUserScopes`). The same test judges each handler on its own
+and fails on a new writer that does not, unless it is listed with a reason (new accounts, new
+organizations and workspaces whose creator is their admin, restores and imports).
 
 ## Phase 2 and later
 

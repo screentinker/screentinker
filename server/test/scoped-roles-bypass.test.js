@@ -329,6 +329,165 @@ test('suspected: zones, layouts, duplicates, talk and members are refused to a s
   assert.equal((await api('GET', `/api/workspaces/${B}/members`, undefined, U.editor.jwt, B)).status, 200, 'unscoped in B');
 });
 
+const smartSnap = (id) => db.prepare('SELECT published_snapshot FROM playlists WHERE id = ?').get(id).published_snapshot || '';
+async function waitSnap(id, pred, tries = 100) {
+  for (let i = 0; i < tries; i++) { if (pred(smartSnap(id))) return true; await sleep(250); }
+  return false;
+}
+async function smartPlaylist(name, rules) {
+  const A = U.owner.ws;
+  const r = await api('POST', '/api/playlists', { name }, U.owner.jwt, A);
+  const put = await api('PUT', `/api/playlists/${r.body.id}`, { smart_rules: { match: 'all', rules } }, U.owner.jwt, A);
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  const pub = await api('POST', `/api/playlists/${r.body.id}/publish`, {}, U.owner.jwt, A);
+  assert.equal(pub.status, 200, JSON.stringify(pub.body));
+  return r.body.id;
+}
+async function uploadFile(jwt, ws, file, type, name, folderId) {
+  const fd = new FormData();
+  fd.append('file', new Blob([fs.readFileSync(path.join(__dirname, file))], { type }), name);
+  if (folderId) fd.append('folder_id', folderId);
+  const r = await fetch(BASE + '/api/content', { method: 'POST', headers: { Authorization: 'Bearer ' + jwt, 'X-Workspace-Id': ws }, body: fd });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+
+test('SMART-B: moving a FOLDER into or out of a folder-rule subtree of a NON-granted smart playlist is refused', async () => {
+  const A = U.owner.ws;
+  const promo = await api('POST', '/api/folders', { name: 'Promo', parent_id: F.lobby }, U.owner.jwt, A);
+  const staging = await api('POST', '/api/folders', { name: 'Staging', parent_id: F.lobby }, U.owner.jwt, A);
+  const inside = await api('POST', '/api/folders', { name: 'Inside', parent_id: promo.body.id }, U.owner.jwt, A);
+  const staged = addContent('staged.png', staging.body.id);
+  const promoted = addContent('promoted.png', inside.body.id);
+  const sp = await smartPlaylist('SECRET smart folder', [{ field: 'folder', op: 'in', value: promo.body.id }]);
+  assert.ok(!smartSnap(sp).includes(staged) && smartSnap(sp).includes(promoted));
+  // Into the subtree.
+  const into = await api('PUT', `/api/folders/${staging.body.id}`, { parent_id: promo.body.id }, U.editor.jwt, A);
+  assert.equal(into.status, 403, JSON.stringify(into.body));
+  assert.equal(into.body.code, 'scope_smart_playlist');
+  assert.equal(db.prepare('SELECT parent_id FROM content_folders WHERE id = ?').get(staging.body.id).parent_id, F.lobby);
+  // Out of it.
+  const out = await api('PUT', `/api/folders/${inside.body.id}`, { parent_id: F.lobby }, U.editor.jwt, A);
+  assert.equal(out.status, 403);
+  assert.equal(db.prepare('SELECT parent_id FROM content_folders WHERE id = ?').get(inside.body.id).parent_id, promo.body.id);
+  // A move that changes no ungranted playlist, and a rename, still work.
+  const empty = await api('POST', '/api/folders', { name: 'Empty', parent_id: F.lobby }, U.editor.jwt, A);
+  assert.equal((await api('PUT', `/api/folders/${empty.body.id}`, { parent_id: promo.body.id }, U.editor.jwt, A)).status, 200);
+  assert.equal((await api('PUT', `/api/folders/${staging.body.id}`, { name: 'Staging 2' }, U.editor.jwt, A)).status, 200);
+  await sleep(1500);
+  assert.ok(!smartSnap(sp).includes(staged) && smartSnap(sp).includes(promoted));
+  // Control: the owner may move it.
+  assert.equal((await api('PUT', `/api/folders/${staging.body.id}`, { parent_id: promo.body.id }, U.owner.jwt, A)).status, 200);  assert.equal((await api('DELETE', `/api/playlists/${sp}`, undefined, U.owner.jwt, A)).status, 200);
+});
+
+test('SMART-C: replacing the file of an item cannot take it out of (or put it into) a NON-granted "type is image" playlist', async () => {
+  const A = U.owner.ws;
+  const up = await uploadFile(U.owner.jwt, A, 'fixtures/screen-verify/sale.jpg', 'image/jpeg', 'sale.jpg', F.lobby);
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  const id = (Array.isArray(up.body) ? up.body[0] : (up.body.content ? up.body.content[0] || up.body.content : up.body)).id || up.body.id;
+  const sp = await smartPlaylist('SECRET smart images', [{ field: 'type', op: 'is', value: 'image' }]);
+  assert.ok(smartSnap(sp).includes(id));
+  const fd = new FormData();
+  fd.append('file', new Blob([fs.readFileSync(path.join(__dirname, 'fixtures/media/clip-3s.webm'))], { type: 'video/webm' }), 'clip.webm');
+  const rep = await fetch(`${BASE}/api/content/${id}/replace`, { method: 'PUT', headers: { Authorization: 'Bearer ' + U.editor.jwt, 'X-Workspace-Id': A }, body: fd });
+  const rb = await rep.json().catch(() => null);
+  assert.equal(rep.status, 403, JSON.stringify(rb));
+  assert.equal(rb.code, 'scope_smart_playlist');
+  assert.equal(db.prepare('SELECT mime_type FROM content WHERE id = ?').get(id).mime_type, 'image/jpeg');
+  await sleep(1500);
+  assert.ok(smartSnap(sp).includes(id));
+  // An image for an image still replaces.
+  const fd2 = new FormData();
+  fd2.append('file', new Blob([fs.readFileSync(path.join(__dirname, 'fixtures/screen-verify/sale.jpg'))], { type: 'image/jpeg' }), 'sale2.jpg');
+  const ok = await fetch(`${BASE}/api/content/${id}/replace`, { method: 'PUT', headers: { Authorization: 'Bearer ' + U.editor.jwt, 'X-Workspace-Id': A }, body: fd2 });
+  assert.equal(ok.status, 200);  assert.equal((await api('DELETE', `/api/playlists/${sp}`, undefined, U.owner.jwt, A)).status, 200);
+});
+
+test('SMART-A: NEW content a NON-granted smart playlist would pick up is refused; other uploads go', async () => {
+  const A = U.owner.ws;
+  const sp = await smartPlaylist('SECRET smart name', [{ field: 'name', op: 'contains', value: 'special' }]);
+  const cafeOnly = await smartPlaylist('SECRET smart cafe folder', [{ field: 'folder', op: 'in', value: F.cafe }]);
+  const count = () => db.prepare('SELECT COUNT(*) AS n FROM content WHERE workspace_id = ?').get(A).n;
+  const n0 = count();
+  // Renaming existing content into it is refused, and so is every way of adding new content.
+  assert.equal((await api('PUT', `/api/content/${C.lobby}`, { filename: 'special lobby.png' }, U.editor.jwt, A)).status, 403);
+  const tries = [
+    await api('POST', '/api/content/remote', { url: 'https://example.com/special.png', name: 'special offer.png', folder_id: F.lobby }, U.editor.jwt, A),
+    await api('POST', '/api/content/youtube', { url: 'https://youtu.be/dQw4w9WgXcQ', name: 'special clip', folder_id: F.lobby }, U.editor.jwt, A),
+    await api('POST', '/api/content/hls', { url: 'https://example.com/live/special.m3u8', name: 'special stream', folder_id: F.lobby }, U.editor.jwt, A),
+    await api('POST', '/api/content/hold', { mode: 'blank', name: 'special hold', folder_id: F.lobby }, U.editor.jwt, A),
+    await uploadFile(U.editor.jwt, A, 'fixtures/screen-verify/sale.jpg', 'image/jpeg', 'special sale.jpg', F.lobby),
+  ];
+  for (const t of tries) {
+    assert.equal(t.status, 403, JSON.stringify(t.body));
+    assert.equal(t.body.code, 'scope_smart_playlist');
+    assert.ok(!JSON.stringify(t.body).includes('SECRET'), 'the refusal names no playlist');
+  }
+  // Resumable: refused at finalize, and the session is gone.
+  const bytes = fs.readFileSync(path.join(__dirname, 'fixtures/screen-verify/sale.jpg'));
+  const sess = await api('POST', '/api/content/uploads', { filename: 'special big.jpg', size: bytes.length, folder_id: F.lobby }, U.editor.jwt, A);
+  assert.ok(sess.status === 201 || sess.status === 200, JSON.stringify(sess.body));
+  const sid = sess.body.id || sess.body.upload_id;
+  const patch = await fetch(`${BASE}/api/content/uploads/${sid}`, { method: 'PATCH', headers: { Authorization: 'Bearer ' + U.editor.jwt, 'X-Workspace-Id': A, 'Content-Type': 'application/offset+octet-stream', 'Upload-Offset': '0' }, body: bytes });
+  assert.ok(patch.status < 300, String(patch.status));
+  const fin = await api('POST', `/api/content/uploads/${sid}/finalize`, {}, U.editor.jwt, A);
+  assert.equal(fin.status, 403, JSON.stringify(fin.body));
+  assert.equal(fin.body.code, 'scope_smart_playlist');
+  assert.equal(count(), n0, 'nothing was added');
+  // An unscoped editor is not affected.
+  const free = await api('POST', '/api/content/remote', { url: 'https://example.com/special2.png', name: 'special too.png', folder_id: F.lobby }, U.hq.jwt, A);
+  assert.equal(free.status, 201, JSON.stringify(free.body));
+  assert.ok(await waitSnap(sp, (x) => x.includes(free.body.id)));
+  // With the name rule gone, a smart playlist ruled to another folder leaves their uploads alone.
+  assert.equal((await api('DELETE', `/api/playlists/${sp}`, undefined, U.owner.jwt, A)).status, 200);
+  const ok = await api('POST', '/api/content/remote', { url: 'https://example.com/special.png', name: 'special offer.png', folder_id: F.lobby }, U.editor.jwt, A);
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  const up = await uploadFile(U.editor.jwt, A, 'fixtures/screen-verify/sale.jpg', 'image/jpeg', 'lobby sale.jpg', F.lobby);
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  assert.equal((await api('DELETE', `/api/playlists/${cafeOnly}`, undefined, U.owner.jwt, A)).status, 200);
+});
+
+test('SMART-D: deleting content another playlist uses is refused; content only granted playlists use goes', async () => {
+  const A = U.owner.ws;
+  // Used by a NON-granted static playlist.
+  const shared = addContent('shared.png', F.lobby);
+  assert.equal((await api('POST', `/api/playlists/${P.cafe}/items`, { content_id: shared }, U.owner.jwt, A)).status, 201);
+  const d1 = await api('DELETE', `/api/content/${shared}`, undefined, U.editor.jwt, A);
+  assert.equal(d1.status, 409, JSON.stringify(d1.body));
+  assert.equal(d1.body.code, 'scope_content_in_use');
+  assert.ok(!JSON.stringify(d1.body).includes('SECRET'));
+  // A batch holding it is refused as a whole.
+  const mine = addContent('mine.png', F.lobby);
+  assert.equal((await api('POST', `/api/playlists/${P.lobby}/items`, { content_id: mine }, U.owner.jwt, A)).status, 201);
+  const d2 = await api('POST', '/api/content/batch/delete', { ids: [mine, shared] }, U.editor.jwt, A);
+  assert.equal(d2.status, 409);
+  assert.ok(db.prepare('SELECT 1 FROM content WHERE id = ?').get(mine), 'nothing was deleted');
+  // Used only by a granted playlist: it goes.
+  assert.equal((await api('DELETE', `/api/content/${mine}`, undefined, U.editor.jwt, A)).status, 200);
+  // An unscoped editor is not affected.
+  assert.equal((await api('DELETE', `/api/content/${shared}`, undefined, U.hq.jwt, A)).status, 200);
+});
+
+test('SMART-D: expiry, activation and deletion cannot drop content from a NON-granted smart playlist', async () => {
+  const A = U.owner.ws;
+  const item = addContent('expiring.png', F.lobby);
+  const sp = await smartPlaylist('SECRET smart all lobby', [{ field: 'folder', op: 'in', value: F.lobby }]);
+  assert.ok(smartSnap(sp).includes(item));
+  const ex = await api('PUT', `/api/content/${item}`, { expires_at: Math.floor(Date.now() / 1000) + 2 }, U.editor.jwt, A);
+  assert.equal(ex.status, 403, JSON.stringify(ex.body));
+  assert.equal(ex.body.code, 'scope_smart_playlist');
+  assert.equal(db.prepare('SELECT expires_at FROM content WHERE id = ?').get(item).expires_at, null);
+  const del = await api('DELETE', `/api/content/${item}`, undefined, U.editor.jwt, A);
+  assert.equal(del.status, 409, JSON.stringify(del.body));
+  // "Show expired" restore: an item an admin expired is not brought back by a scoped person either.
+  db.prepare('UPDATE content SET expires_at = 1, is_active = 0 WHERE id = ?').run(item);
+  assert.equal((await api('PUT', `/api/content/${item}`, { expires_at: null }, U.editor.jwt, A)).status, 403);
+  // Details that no smart rule reads still save.
+  assert.equal((await api('PUT', `/api/content/${C.lobby}`, { captions_enabled: false }, U.editor.jwt, A)).status, 200);
+  // An unscoped editor is not affected.
+  assert.equal((await api('PUT', `/api/content/${item}`, { expires_at: null }, U.hq.jwt, A)).status, 200);
+  assert.equal((await api('DELETE', `/api/playlists/${sp}`, undefined, U.owner.jwt, A)).status, 200);
+});
+
 async function dashboardSocket(jwt) {
   const io = require('socket.io-client');
   const sw = await api('POST', '/api/auth/switch-workspace', { workspace_id: U.owner.ws }, jwt);
@@ -420,7 +579,7 @@ const codeLines = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').split('
  * number of such calls in the file and why a scoped person gets nothing from it. docs/scoped-roles.md
  * "Audited paths" says the same in prose. A new call, or a new file, fails until it is added here.
  */
-const RAW_MEMBERSHIP = /\baccessContext\(|\bcanAccessWorkspace\(|\baccessibleWorkspaceIds\(|\b(?:FROM|JOIN)\s+workspace_members\b/g;
+const RAW_MEMBERSHIP = /\baccessContext\(|\bcanAccessWorkspace\(|\baccessibleWorkspaceIds\(|\bmembershipOf\(|\borgMembershipOf\(|\bfirstAccessibleWorkspace\(|\b(?:FROM|JOIN)\s+workspace_members\b/g;
 const AUDITED = Object.freeze({
   'server.js': [1, 'requesterCanAccessContent: applies the holder\'s scope (contentInScope) right after'],
   'routes/admin.js': [10, 'platform admin only'],
@@ -432,7 +591,7 @@ const AUDITED = Object.freeze({
   'routes/org-overview.js': [2, 'visibility() and the screens route leave out every workspace where the caller is scoped'],
   'routes/org-ownership.js': [8, 'org owners and admins; leaving is the person\'s own'],
   'routes/org-sso.js': [1, 'org admins only'],
-  'routes/status.js': [3, 'export and import refuse a scoped person (scopedAnywhere, scopeForUser)'],
+  'routes/status.js': [5, 'export and import resolve their own session (sessionWorkspaceId, firstAccessibleWorkspace, orgMembershipOf) and refuse a scoped person (scopedAnywhere, scopeForUser)'],
   'routes/tokens.js': [2, 'mint is behind the scope gate; denyReadOnlyTokenOwner refuses a person scoped in the token\'s bound workspace'],
   'routes/unsubscribe.js': [1, 'the person\'s own mail preferences'],
   'routes/workspaces.js': [11, 'admin routes (admins are never scoped); members list and talk refuse a scoped person; leaving is their own'],
@@ -455,7 +614,7 @@ const AUDITED = Object.freeze({
   'lib/resource-scope.js': [3, 'the scope itself (scopeForUser, scopedAnywhere, scopedWorkspaceIds)'],
   'lib/scim/provision.js': [6, 'SCIM provisioning by an organization token; reconcileUser ends in membershipChanged'],
   'lib/screen-share.js': [1, 'userCanEdit refuses a scoped person'],
-  'lib/tenancy.js': [8, 'reachableContext and resolveTenancy (the scope gate runs after it)'],
+  'lib/tenancy.js': [16, 'the helpers themselves (membershipOf, orgMembershipOf, firstAccessibleWorkspace, accessContext), reachableContext and resolveTenancy (the scope gate runs after it)'],
   'lib/trial-screens.js': [1, 'billing'],
   'lib/trust/export.js': [2, 'trust export: the router is refused, and Export my data is refused to a scoped person'],
   'lib/trust/import-restore.js': [1, 'a platform restore'],
@@ -486,25 +645,57 @@ test('audit: every raw membership check of the server is one somebody judged for
 });
 
 /*
- * Every file that changes a workspace role, an organization role or removes an organization membership
- * re-applies the scope to the person's live sockets (lib/resource-scope.js membershipChanged), or says
- * here why it need not.
+ * Every route handler or function that writes a workspace or organization membership (INSERT, UPDATE
+ * of the role, DELETE) re-applies the scope to the person's live sockets: it calls
+ * lib/resource-scope.js membershipChanged(), or a function of the same file that does, or it is listed
+ * here with the reason it need not. Judged per handler, not per file, so one call in a file never
+ * covers a second writer next to it.
  */
-const ROLE_WRITE = /UPDATE\s+workspace_members\s+SET\s+role|UPDATE\s+organization_members\s+SET\s+role|DELETE\s+FROM\s+organization_members|INSERT\s+(?:OR\s+\w+\s+)?INTO\s+workspace_members|DELETE\s+FROM\s+workspace_members/;
+const ROLE_WRITE = /UPDATE\s+(?:workspace_members|organization_members)\s+SET\s+role|(?:DELETE\s+FROM|INSERT\s+(?:OR\s+\w+\s+)?INTO)\s+(?:workspace_members|organization_members)\b/g;
+const BLOCK_START = /^(?:router\.(get|post|put|patch|delete|use)\(\s*'([^']*)'|(?:async\s+)?function\s+(\w+)|app\.(get|post|put|patch|delete|use)\(\s*'([^']*)'|module\.exports\.(\w+)\s*=|const\s+(\w+)\s*=\s*(?:async\s*)?(?:\(|function))/;
+function blocksOf(src) {
+  const out = [];
+  let cur = null;
+  src.split('\n').forEach((l, i) => {
+    const m = l.match(BLOCK_START);
+    if (m) {
+      if (cur) out.push(cur);
+      const name = m[1] ? `${m[1].toUpperCase()} ${m[2]}` : m[3] ? m[3] : m[4] ? `${m[4].toUpperCase()} ${m[5]}` : (m[6] || m[7]);
+      cur = { name, line: i + 1, lines: [] };
+    }
+    if (cur) cur.lines.push(l);
+  });
+  if (cur) out.push(cur);
+  return out.map((b) => ({ ...b, text: b.lines.join('\n') }));
+}
 const ROLE_WRITERS_EXEMPT = Object.freeze({
-  'routes/auth.js': 'sign-up, invite acceptance and SSO add memberships; a socket joins a workspace room only at connect, where it already filters scoped workspaces',
-  'lib/trust/import-restore.js': 'a platform restore; sockets reconnect after it',
-  'lib/trust/import.js': 'an organization import makes its importer the owner',
-  'lib/mesh/local-apply.js': 'replica bootstrap of the workspace admin',
-  'lib/user-deletion.js': 'the account or membership goes; dropUserFromWorkspace and disconnects follow',
+  'routes/admin.js#POST /users': 'a new account: no dashboard is open yet',
+  'routes/admin.js#POST /orgs': 'a new organization and its owner: owners are never scoped',
+  'routes/auth.js#ensureDefaultOrgForUser': 'the person\'s own new organization, as its owner and workspace admin',
+  'routes/workspaces.js#POST /': 'the creator becomes the new workspace\'s admin: admins are never scoped',
+  'lib/mesh/local-apply.js#createLocalApply': 'replica bootstrap of the workspace admin',
+  'lib/trust/import-restore.js#loadMaps': 'a platform restore; every socket reconnects after it',
+  'lib/trust/import.js#startRestore': 'an organization import makes its importer the owner',
 });
-test('audit: every writer of workspace or organization roles re-applies the scope to live sockets', () => {
+test('audit: every writer of workspace or organization memberships re-applies the scope to live sockets', () => {
   const problems = [];
+  const seen = new Set();
   for (const f of serverFiles()) {
+    if (f === 'lib/resource-scope.js') continue;
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
-    if (f === 'lib/resource-scope.js' || !ROLE_WRITE.test(src)) continue;
-    if (ROLE_WRITERS_EXEMPT[f]) continue;
-    if (!/membershipChanged\(/.test(src)) problems.push(f);
+    if (!src.match(ROLE_WRITE)) continue;
+    const blocks = blocksOf(src);
+    // Functions of this file that call it: a writer that calls one of them is covered.
+    const callers = blocks.filter((b) => /membershipChanged\(/.test(b.text) && /^\w+$/.test(b.name)).map((b) => b.name);
+    for (const b of blocks) {
+      if (!b.text.match(ROLE_WRITE)) continue;
+      const key = `${f}#${b.name}`;
+      seen.add(key);
+      if (ROLE_WRITERS_EXEMPT[key]) continue;
+      const ok = /membershipChanged\(/.test(b.text) || callers.some((c) => new RegExp(`\\b${c}\\(`).test(b.text));
+      if (!ok) problems.push(`${key} (line ${b.line})`);
+    }
   }
-  assert.deepEqual(problems, [], 'Call require(\'../lib/resource-scope\').membershipChanged(userId) after the write (or exempt the file with a reason).');
+  for (const k of Object.keys(ROLE_WRITERS_EXEMPT)) if (!seen.has(k)) problems.push(`${k}: exempt but writes no membership now (remove it)`);
+  assert.deepEqual(problems, [], 'Call require(\'../lib/resource-scope\').membershipChanged(userId) after the write (or exempt the handler with a reason).');
 });

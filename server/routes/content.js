@@ -400,6 +400,12 @@ router.post('/', checkStorageLimit, uploadPreflight, uploadContentFilesGuarded, 
       }
     }
 
+    // #1192: nothing a smart playlist outside a scoped person's reach would pick up.
+    if (scopedCreateRefused(req, req.workspaceId, files.map((f) => uploadRowOf(f, folderId)))) {
+      discardUploads(req);
+      return res.status(403).json(rscope.smartPlaylistBody());
+    }
+
     // gaps-6: the batch as a whole must fit the allowance (checkStorageLimit only saw usage before it).
     const over = subscriptionLimits.batchStorageRefusal(req.user.id, req.workspaceId, files);
     if (over) { discardUploads(req); return res.status(403).json(over); }
@@ -643,6 +649,11 @@ router.post('/uploads/:id/finalize', async (req, res) => {
 
   // #1192: the scope may have changed since the session opened; the folder must still be reachable.
   if (scopedFolderRefused(req, res, session.folder_id || null)) { uploadSession.discard(session); return; }
+  // #1192: nor anything a smart playlist outside their reach would pick up (the bytes decide the type).
+  if (scopedCreateRefused(req, session.workspace_id, [uploadRowOf({ path: uploadSession.partPath(session), originalname: session.filename }, session.folder_id)])) {
+    uploadSession.discard(session);
+    return res.status(403).json(rscope.smartPlaylistBody());
+  }
 
   try {
     const content = await ingestUploadedFile({
@@ -731,6 +742,9 @@ router.post('/remote', checkRemoteUrl, (req, res) => {
     const id = uuidv4();
     const filename = name || url.split('/').pop()?.split('?')[0] || 'remote_content';
     const mimeType = mime_type || (url.match(/\.(mp4|webm|mkv|avi|mov)/i) ? 'video/mp4' : 'image/jpeg');
+    if (scopedCreateRefused(req, req.workspaceId, [{ filename: safeFilename(filename), mime_type: mimeType, folder_id: dest.folderId }])) {
+      return res.status(403).json(rscope.smartPlaylistBody());
+    }
 
     db.prepare(`
       INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, remote_url, folder_id)
@@ -778,6 +792,9 @@ router.post('/youtube', async (req, res) => {
       }
     } catch {}
     if (!filename) filename = `YouTube: ${videoId}`;
+    if (scopedCreateRefused(req, req.workspaceId, [{ filename: safeFilename(filename), mime_type: 'video/youtube', folder_id: dest.folderId }])) {
+      return res.status(403).json(rscope.smartPlaylistBody());
+    }
 
     const id = uuidv4();
     const embedUrl = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&loop=1&playlist=${videoId}&enablejsapi=1${isVertical ? '&st_aspect=vertical' : ''}`;
@@ -836,6 +853,9 @@ router.post('/hls', (req, res) => {
 
     const id = uuidv4();
     const filename = name || defaultStreamName(url);
+    if (scopedCreateRefused(req, req.workspaceId, [{ filename: safeFilename(filename), mime_type: kind.mime, folder_id: dest.folderId }])) {
+      return res.status(403).json(rscope.smartPlaylistBody());
+    }
     // filepath '' + file_size 0 like YouTube: no bytes stored, no storage counted.
     // duration_sec on the CONTENT stays null (unknown / infinite) — DWELL is set per
     // playlist item.
@@ -867,6 +887,9 @@ router.post('/hold', (req, res) => {
     if (!HOLD_MODES.includes(mode)) return res.status(400).json({ error: `mode must be one of: ${HOLD_MODES.join(', ')}` });
     if (require('../lib/api-errors').notTextField(req.body, ['name'])) return res.status(400).json({ error: 'name must be text', field: 'name' });
     const name = (req.body && req.body.name && String(req.body.name).trim()) || (mode === 'freeze' ? 'Hold (freeze frame)' : 'Hold (blank)');
+    if (scopedCreateRefused(req, req.workspaceId, [{ filename: safeFilename(name), mime_type: HOLD_MIME, folder_id: dest.folderId }])) {
+      return res.status(403).json(rscope.smartPlaylistBody());
+    }
     const id = uuidv4();
     db.prepare(`
       INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, remote_url, folder_id)
@@ -1135,6 +1158,8 @@ router.post('/batch/delete', (req, res) => {
     if (refusal) return res.status(403).json({ error: refusal, code: 'review_required', id });
     rows.push(content);
   }
+  // #1192: refused as a whole, before anything is deleted.
+  if (scopedDeleteRefused(req, rows)) return res.status(409).json(contentInUseBody());
 
   const affected = new Set();
   db.transaction(() => {
@@ -1196,14 +1221,11 @@ router.post('/batch/move', (req, res) => {
  * the rules being edited or the released ones.
  */
 /*
- * #1192: a smart playlist picks content by its tags, meta, name, type and folder. A scoped person may
- * not use those to put an item into a smart playlist they cannot reach, or take it out of one: that
- * would change what an ungranted playlist plays. So an edit of an item's details (PUT /:id, batch
- * tags, batch move) is refused (403 scope_smart_playlist) when, for any smart playlist of the item's
- * workspace that is not granted to them (its draft rules or its released ones), the item matches
- * before and not after, or after and not before. Fail closed: a date rule counts as matching, and a
- * fallback (the same rules without the date, or a folder) is compared too. New uploads are matched
- * like anyone's by the rules an admin wrote; they carry no tags or meta (docs/scoped-roles.md).
+ * #1192: an edit of an item's details (PUT /:id, batch tags, batch move) by a scoped person is refused
+ * (403 scope_smart_playlist) when it would put the item into, or take it out of, a smart playlist of
+ * the item's workspace that is not granted to them (lib/smart-playlist.js ungrantedSmartChange), now
+ * or later (expiry and activation count). New content and deletion have their own checks below
+ * (scopedCreateRefused, scopedDeleteRefused); docs/scoped-roles.md.
  * `pairs` is [{ before: content row, after: the same row with the change applied }].
  */
 function scopedSmartChangeRefused(req, pairs) {
@@ -1216,32 +1238,49 @@ function scopedSmartChangeRefused(req, pairs) {
     byWs.get(ws).push(p);
   }
   for (const [ws, list] of byWs) {
-    const scope = rscope.scopeFor(db, req, ws);
-    if (!scope) continue;
-    const smart = db.prepare(`SELECT id, workspace_id, user_id, smart_rules, published_smart_rules FROM playlists
-                               WHERE workspace_id = ? AND (smart_rules IS NOT NULL OR published_smart_rules IS NOT NULL)`).all(ws);
-    for (const pl of smart) {
-      if (scope.playlists.has(pl.id)) continue;
-      for (const raw of [pl.smart_rules, pl.published_smart_rules]) {
-        const rules = raw ? sp.parseRules(raw) : null;
-        if (!rules) continue;
-        const ctx = { folderSets: sp.folderSetsFor(db, pl, rules), onThisDay: () => true };
-        const tests = [(c) => sp.contentMatches(rules, c, ctx)];
-        if (rules.fallback === 'others') {
-          const rest = { ...rules, rules: rules.rules.filter((r) => r.field !== 'date') };
-          if (rest.rules.length) tests.push((c) => sp.contentMatches(rest, c, ctx));
-        }
-        if (rules.fallback === 'folder' && rules.fallback_folder) {
-          const set = ctx.folderSets.get(rules.fallback_folder) || new Set([rules.fallback_folder]);
-          tests.push((c) => set.has(c.folder_id));
-        }
-        for (const { before, after } of list) {
-          if (tests.some((t) => t(before) !== t(after))) return true;
-        }
-      }
-    }
+    if (sp.ungrantedSmartChange(db, rscope.scopeFor(db, req, ws), list)) return true;
   }
   return false;
+}
+
+/*
+ * #1192: new content a scoped person adds (upload, resumable finalize, remote, YouTube, live stream,
+ * hold) is refused (403 scope_smart_playlist) when a smart playlist they cannot reach would pick it up.
+ * Checked before anything is kept. `rows` are the new rows' fields (filename, mime_type, folder_id...).
+ */
+function scopedCreateRefused(req, workspaceId, rows) {
+  const scope = workspaceId && rscope.scopeFor(db, req, workspaceId);
+  if (!scope) return false;
+  const base = { workspace_id: workspaceId, tags: '[]', meta: '{}', taken_at: '', is_active: 1, expires_at: null, bundle_entry: null };
+  return require('../lib/smart-playlist').ungrantedSmartChange(db, scope, rows.map((r) => ({ before: null, after: { ...base, ...r } })));
+}
+function uploadRowOf(file, folderId) {
+  let mime = null;
+  try { mime = sniffMime(readUploadHead(file.path)); } catch (_) { mime = null; }
+  const bundle = mime === 'application/zip';
+  return { filename: safeFilename(file.originalname), mime_type: bundle ? htmlBundle.BUNDLE_MIME : mime, bundle_entry: bundle ? 'index.html' : null, folder_id: folderId || null };
+}
+
+/*
+ * #1192: a scoped person may not delete content that a playlist they cannot reach plays: an item of
+ * it, its published version (which holds what nested and smart playlists put there), or its smart
+ * rules. 409 scope_content_in_use, naming no playlist. Content used only by granted playlists goes.
+ */
+function scopedDeleteRefused(req, rows) {
+  for (const c of rows) {
+    const scope = c.workspace_id && rscope.scopeFor(db, req, c.workspace_id);
+    if (!scope) continue;
+    const granted = JSON.stringify([...scope.playlists]);
+    if (db.prepare(`SELECT 1 FROM playlist_items pi WHERE pi.content_id = ?
+                     AND pi.playlist_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(c.id, granted)) return true;
+    if (db.prepare(`SELECT 1 FROM playlists WHERE instr(COALESCE(published_snapshot, ''), ?) > 0
+                     AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(c.id, granted)) return true;
+    if (require('../lib/smart-playlist').ungrantedSmartChange(db, scope, [{ before: c, after: null }])) return true;
+  }
+  return false;
+}
+function contentInUseBody() {
+  return { error: 'A playlist outside the folders and playlists you can reach uses this. Ask a workspace admin to delete it.', code: 'scope_content_in_use' };
 }
 
 // #1192: the playlists of a list a scoped person may see named (their own); everyone else sees all.
@@ -1641,7 +1680,13 @@ router.put('/:id', (req, res) => {
   if (updates.length > 0) {
     // #1192: the row as it would be, compared against the smart playlists the person cannot reach.
     const after = { ...content };
-    updates.forEach((u, i) => { after[u.split(' = ')[0].trim()] = values[i]; });
+    let vi = 0;
+    for (const u of updates) {
+      const [col, rhs] = u.split(' = ').map((x) => x.trim());
+      if (rhs === '?') after[col] = values[vi++];
+      else if (/^-?\d+$/.test(rhs)) after[col] = Number(rhs);   // a literal, e.g. is_active = 1
+      else after[col] = undefined;
+    }
     if (scopedSmartChangeRefused(req, [{ before: content, after }])) return res.status(403).json(rscope.smartPlaylistBody());
     values.push(req.params.id);
     db.prepare(`UPDATE content SET ${updates.join(', ')} WHERE id = ?`).run(...values);
@@ -1831,6 +1876,7 @@ router.delete('/:id', (req, res) => {
   if (!UUID_RE.test(req.params.id)) return res.status(400).json({ error: 'Invalid content ID format' });
   const refusal = liveDeleteRefusal(req, content);
   if (refusal) return res.status(403).json({ error: refusal, code: 'review_required' });
+  if (scopedDeleteRefused(req, [content])) return res.status(409).json(contentInUseBody());
 
   // #213: shared teardown (file removal + snapshot scrub + row delete). Returns the affected
   // device ids so we can push a refresh.

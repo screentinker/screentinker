@@ -132,6 +132,23 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   //   - both left width/height NULL for video, which is what the orientation-aware paths read.
   const { width, height, durationSec, thumbnailPath, takenAt, videoCodec } = await deriveMediaMetadata(abs, filepath, mime);
 
+  /*
+   * #1192 scoped roles: new bytes can change the item's type and capture date, which smart rules
+   * select by. A person limited to some folders and playlists may not put the item into, or take it
+   * out of, a smart playlist they cannot reach that way (lib/smart-playlist.js ungrantedSmartChange).
+   */
+  if (writer && writer.user && content.workspace_id) {
+    const scope = require('./resource-scope').scopeFor(db, writer, content.workspace_id);
+    const after = { ...content, mime_type: mime, taken_at: takenAt || '', bundle_entry: bundleEntry };
+    if (scope && require('./smart-playlist').ungrantedSmartChange(db, scope, [{ before: content, after }])) {
+      for (const f of [filepath, thumbnailPath]) {
+        const staged = f && resolveWithin(config.contentDir, f);
+        if (staged) { try { fs.unlinkSync(staged); } catch (_) { /* best effort */ } }
+      }
+      return reply(403, require('./resource-scope').smartPlaylistBody());
+    }
+  }
+
   // Bump the revision: this is the ONLY operation in the product that changes an asset's bytes
   // without changing its id, so it is the only thing that can make a player's cached copy wrong.
   // Players key their media cache on the revision, so this is what evicts it.

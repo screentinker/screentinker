@@ -161,6 +161,20 @@ router.put('/:id', (req, res) => {
     }
     updates.push('parent_id = ?');
     values.push(newParent);
+    /*
+     * #1192: folder rules of smart playlists match subtrees, so moving a folder can put every item
+     * below it into a smart playlist the person cannot reach, or take it out of one. Checked over
+     * every content row of the moved subtree, with the tree as it would be after the move.
+     */
+    if (access.scope) {
+      const rows = db.prepare(`WITH RECURSIVE sub(id) AS (
+          SELECT id FROM content_folders WHERE id = ?
+          UNION SELECT cf.id FROM content_folders cf JOIN sub ON cf.parent_id = sub.id
+        ) SELECT * FROM content WHERE folder_id IN (SELECT id FROM sub)`).all(folder.id);
+      if (require('../lib/smart-playlist').ungrantedSmartChange(db, access.scope, rows.map((c) => ({ before: c, after: c })), { reparent: { id: folder.id, parent_id: newParent } })) {
+        return res.status(403).json(rscope.smartPlaylistBody());
+      }
+    }
   }
 
   if (updates.length === 0) return res.json(folder);

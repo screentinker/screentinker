@@ -613,6 +613,7 @@ router.delete('/users/:id/workspaces/:workspaceId', requirePlatformAdmin, (req, 
   require('../lib/user-deletion').pushMovedScreens(req.app.get('io'), released, req.params.id);
   // Their open dashboards joined this workspace's socket room at connect; take them out of it.
   try { require('../ws/dashboardSocket').dropUserFromWorkspace(req.params.id, req.params.workspaceId); } catch (_) { /* best-effort: writes are re-checked live anyway */ }
+  require('../lib/resource-scope').membershipChanged(req.params.id);   // #1192
   req.workspaceId = req.params.workspaceId;
   const target = db.prepare('SELECT email FROM users WHERE id = ?').get(req.params.id);
   logActivity(req.user.id, 'admin_remove_user_workspace', `target: ${personRef(req.params.id, target?.email)}, workspace: ${req.params.workspaceId}`, null, getClientIp(req), req.params.workspaceId);

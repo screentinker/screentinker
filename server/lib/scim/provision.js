@@ -351,6 +351,7 @@ function reactivate(orgId, su) {
   db.prepare("UPDATE scim_users SET active = 1, suspended = NULL, updated_at = strftime('%s','now') WHERE id = ?").run(su.id);
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(su.user_id);
   if (user && user.disabled_at && ownsIdentity(orgId, user)) db.prepare('UPDATE users SET disabled_at = NULL WHERE id = ?').run(user.id);
+  require('../resource-scope').membershipChanged(su.user_id);   // #1192
 }
 
 // ---------------------------------------------------------------------------------------------
