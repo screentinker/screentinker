@@ -1356,7 +1356,7 @@
         <p class="fw-rate">${priced ? `${formatCents(o.monthlyEqCents)} a month, ${formatCents(o.perScreenCents)} per screen per month` : (o.status === 'unavailable' ? 'Not available' : 'Contact sales')}</p>
         <p class="fw-terms">${o.terms}</p>
         ${priced ? h`<div class="fw-track" aria-hidden="true"><span class="fw-bar" style="width:${o.barPercent}%"></span></div>` : h`<div class="fw-track fw-none" aria-hidden="true"></div>`}
-        <p class="fw-delta">${delta}</p>${first}
+        <p class="fw-delta">${delta}</p>${first}${o.key === 'self' ? h`<p class="fw-support"><a href="#enterprise-contact">Support plans available</a> if you want help running it.</p>` : ''}
       </article>`;
     };
     return h`<div class="fw-head"><h3 id="fw-title">${res.annual ? 'Annual' : 'Monthly'} recurring cost</h3>

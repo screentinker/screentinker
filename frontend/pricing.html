@@ -308,6 +308,10 @@
     .fw-est { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.85; }
     .fw-est + .fw-price { margin-top: 2px; }
     @media print { .fw-fee strong { color: inherit; } }
+    .selfhost-card .support-note { margin-top: 10px; }
+    .selfhost-card .support-note strong { color: var(--ink); }
+    .fw-support { margin: 8px 0 0; font-size: 12.5px; }
+    .fw-support a { display: inline-block; min-height: 24px; padding: 2px 0; }
 </style>
 
 </head>
@@ -454,9 +458,11 @@
           <h3>Or run it yourself, free</h3>
           <p class="big">$0</p>
           <p>The same MIT-licensed software on your own server or VPS. No device cap, no licence key, and your content never leaves your network. You pay for the server and the time to run it. Moving between hosted and self-hosted later is supported: the workspace export carries your media, playlists and schedules.</p>
+          <p class="support-note"><strong>Want help running it?</strong> Support plans are available for self-hosted servers: a support agreement with response times, and installation and upgrade help. The software stays free either way.</p>
           <div class="acts">
             <a href="/guides/self-hosted-digital-signage.html" class="btn btn-outline">Self-hosting guide &rarr;</a>
             <a href="/download" class="btn btn-outline">Downloads</a>
+            <button type="button" class="btn btn-outline" data-contact="open">Ask about support</button>
           </div>
         </div>
       </div>
@@ -510,6 +516,10 @@
         <details>
           <summary>Is self-hosting really free?</summary>
           <p>Yes. ScreenTinker is open source under the MIT licence. Run it on your own server with no per-screen fee and no device cap, limited only by your hardware. You pay for the server, not for screens.</p>
+        </details>
+        <details>
+          <summary>Can I get support if I host it myself?</summary>
+          <p>Yes. Support plans are available for self-hosted servers: a support agreement with response times, and installation and upgrade help on your own infrastructure. The software itself stays free under the MIT licence; you pay only for the support you choose. <a href="#enterprise-contact">Tell us about your deployment</a> and we will quote it. Community help on GitHub and Discord stays free.</p>
         </details>
         <details>
           <summary>What do I get with an enterprise agreement?</summary>

@@ -360,3 +360,14 @@ test('self-hosted shows a $0 software fee apart from the operating estimate, on 
   assert.ok(rows.some((r) => /Self-hosted \| Software fee \(USD\) \| 0\.00/.test(r)), 'CSV has the software fee row');
   assert.ok(rows.some((r) => /Operating estimate per year \(USD, your own costs\)/.test(r)), 'CSV labels the estimate as the buyer\'s own costs');
 });
+
+test('the pricing page tells self-hosters that support plans are available, without pricing them', () => {
+  const card = PAGE.slice(PAGE.indexOf('class="selfhost-card"'), PAGE.indexOf('</div>\n      </div>', PAGE.indexOf('class="selfhost-card"')));
+  assert.match(card, /Support plans are available for self-hosted servers/);
+  assert.match(card, /data-contact="open">Ask about support</);
+  assert.match(PAGE, /<summary>Can I get support if I host it myself\?<\/summary>/);
+  const res = calc.computeFourWay(calc.readFourWay({ screens: 22, sso: true, billing: 'annual' }).state, D, TODAY);
+  const html = String(calc.renderFourWayCards(res).s || calc.renderFourWayCards(res));
+  assert.match(html, /href="#enterprise-contact">Support plans available</);
+  assert.doesNotMatch(card + PAGE.slice(PAGE.indexOf('Can I get support')), /support[^.<]{0,40}\$\d/i, 'no support price is typed');
+});
