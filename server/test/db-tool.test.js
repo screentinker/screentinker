@@ -130,7 +130,7 @@ test('backup.sh snapshots through db-tool on a host with no sqlite3 tool at all'
     const backups = path.join(d, 'backups');
     const r = spawnSync('bash', [path.join(ROOT, 'scripts', 'backup.sh')], {
       encoding: 'utf8',
-      env: { PATH: `${path.dirname(process.execPath)}:${sys}`, HOME: d, SCREENTINKER_DIR: ROOT, DB: file, UPLOADS: uploads, BACKUP_DIR: backups },
+      env: { PATH: `${path.dirname(process.execPath)}:${sys}`, HOME: d, SCREENTINKER_DIR: ROOT, DB: file, UPLOADS: uploads, BACKUP_DIR: backups, SERVICE_NAME: 'st-test-no-such-unit' },
     });
     const log = fs.readFileSync(path.join(backups, 'backup.log'), 'utf8');
     assert.equal(r.status, 0, r.stdout + r.stderr + log);
@@ -154,7 +154,7 @@ test('gaps-9: backup.sh keeps the encryption key beside each database copy, priv
     const backups = path.join(d, 'backups');
     const run = (extra) => spawnSync('bash', [path.join(ROOT, 'scripts', 'backup.sh')], {
       encoding: 'utf8',
-      env: { PATH: process.env.PATH, HOME: d, SCREENTINKER_DIR: ROOT, DB: file, UPLOADS: uploads, BACKUP_DIR: backups, CERTS: certs, ...extra },
+      env: { PATH: process.env.PATH, HOME: d, SCREENTINKER_DIR: ROOT, DB: file, UPLOADS: uploads, BACKUP_DIR: backups, CERTS: certs, SERVICE_NAME: 'st-test-no-such-unit', ...extra },
     });
     const r = run({});
     const log = fs.readFileSync(path.join(backups, 'backup.log'), 'utf8');

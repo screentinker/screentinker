@@ -89,6 +89,70 @@ export function getAuthHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+// The account and workspace a dashboard token names (its JWT payload), read and never trusted: the
+// server verifies the token. null for no token, an API token or anything unreadable.
+function tokenClaims(token) {
+  try {
+    const seg = String(token || '').split('.')[1];
+    if (!seg) return null;
+    const json = JSON.parse(atob(seg.replace(/-/g, '+').replace(/_/g, '/')));
+    return json && typeof json === 'object' ? json : null;
+  } catch (_) { return null; }
+}
+
+/*
+ * ⚠️ AN UPLOAD THAT TAKES SEVERAL REQUESTS BELONGS TO THE WORKSPACE IT STARTED IN.
+ *
+ * The token lives in localStorage, which every tab shares, and the server takes the workspace from
+ * the token. A 21-file upload (two requests) started in workspace A, with a switch to workspace B
+ * in another tab between them, put 20 files in A and the 21st in B, and the dashboard said "21
+ * uploaded". The Content Library queue did the same per file. Re-reading the token per request
+ * stays (a same-workspace refresh, such as a password change, has to keep working); what changes is
+ * that a token for another workspace, or another account, stops the upload instead of feeding it.
+ *
+ * bind() records the account and workspace now. headers() gives the current token's Authorization
+ * header, or throws an Error with code 'workspace_changed' when the token no longer names both.
+ * Signed out (no token) is not a change: the request goes without one and the server says 401.
+ */
+export const uploadContext = {
+  bind() {
+    const startToken = localStorage.getItem('token');
+    const start = tokenClaims(startToken) || {};
+    const workspaceId = start.current_workspace_id || null;
+    const userId = start.id || null;
+    return {
+      workspaceId,
+      startToken,
+      // One read of the token, so the check and the header are the same token.
+      headers() {
+        const token = localStorage.getItem('token');
+        if (!token) return {};                       // signed out: the server answers 401, as before
+        const now = tokenClaims(token) || {};
+        if (startToken && ((now.current_workspace_id || null) !== workspaceId || (now.id || null) !== userId)) {
+          throw workspaceChangedError(workspaceId);
+        }
+        return { Authorization: `Bearer ${token}` };
+      },
+    };
+  },
+};
+
+// The workspace's name as the cached account lists it, for a message; never required.
+function workspaceLabel(workspaceId) {
+  try {
+    const u = JSON.parse(localStorage.getItem('user') || 'null');
+    const w = u && (u.accessible_workspaces || []).find((x) => x && x.id === workspaceId);
+    if (w && w.name) return w.name;
+  } catch (_) { /* no cached account */ }
+  return uiText('api.err.upload_ws_fallback', 'the workspace you started in');
+}
+
+export function workspaceChangedError(workspaceId, message) {
+  return Object.assign(new Error(message || uiText('api.err.upload_workspace_changed',
+    'The workspace was switched in another tab, so this was not uploaded. Switch back to {workspace} and upload it again.',
+    { workspace: workspaceLabel(workspaceId) })), { code: 'workspace_changed', status: null });
+}
+
 /*
  * ⚠️ WHEN A REMOTE ORG IS SELECTED, READS GO TO THAT SERVER — transparently, so a view does not
  * have to know. That is what "a linked server behaves exactly like a local one" has to mean in
@@ -699,6 +763,8 @@ export const api = {
      */
     const routed = remoteRoute('/content', 'POST');
     if (routed && routed.refuse) throw new Error(routed.refuse);
+    // Every chunk goes to the workspace this started in, or the upload stops (uploadContext above).
+    const bound = uploadContext.bind();
 
     const wasBatch = (file instanceof FileList || Array.isArray(file));
     const files = wasBatch ? Array.from(file) : [file];
@@ -721,7 +787,7 @@ export const api = {
     const totalBytes = files.reduce((n, f) => n + (f && f.size ? f.size : 0), 0) || 1;
     let doneBytes = 0;
 
-    const sendChunk = (batch) => new Promise((resolve, reject) => {
+    const sendChunk = (batch, auth) => new Promise((resolve, reject) => {
       const formData = new FormData();
       for (const f of batch) formData.append('files', f);
       if (folderId) formData.append('folder_id', folderId);
@@ -729,8 +795,9 @@ export const api = {
       const batchBytes = batch.reduce((n, f) => n + (f && f.size ? f.size : 0), 0);
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `${API_BASE}/content`);
-      const token = localStorage.getItem('token');
-      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      // The token as it is now (a same-workspace refresh is fine), already checked by the loop below:
+      // a token for another workspace or account never reaches this line.
+      if (auth.Authorization) xhr.setRequestHeader('Authorization', auth.Authorization);
       if (onProgress) {
         // Progress spans the WHOLE selection, not the current request, or a 160-file upload would
         // run 0->100% eight times over.
@@ -767,9 +834,21 @@ export const api = {
 
     const out = [];
     for (let i = 0; i < chunks.length; i++) {
+      /*
+       * Switched workspace (or account) in another tab since this started: stop, and say exactly
+       * where the files went. Sending the rest would put them in the other workspace while this tab
+       * still shows the first one and reports every file as uploaded.
+       */
+      let auth;
+      try { auth = bound.headers(); } catch (_) {
+        const done = out.length, n = files.length;
+        throw workspaceChangedError(bound.workspaceId, uiText('api.err.upload_workspace_changed_partial',
+          'Upload stopped after {done} of {n} files: the workspace was switched in another tab. Those {done} are in {workspace}; the rest were not uploaded.',
+          { done, n, workspace: workspaceLabel(bound.workspaceId) }));
+      }
       let res;
       try {
-        res = await sendChunk(chunks[i]);
+        res = await sendChunk(chunks[i], auth);
       } catch (err) {
         // Say what already landed. Silently discarding that is how someone re-uploads 140 photos
         // they already have, or assumes none of them arrived.

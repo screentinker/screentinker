@@ -10484,6 +10484,7 @@ export default {
   'activity.ev.ai_settings_update': "更改了 AI 设置",
   'activity.ev.alert_device_offline': "屏幕已离线（已发送警报）",
   'activity.ev.approval_reviewers_changed': "更改了审核人",
+  'activity.ev.approval_no_reviewer': "使审批没有审核人",
   'activity.ev.approval_submitted': "提交了审核",
   'activity.ev.approval_withdrawn': "撤回了审核请求",
   'activity.ev.audience_settings_updated': "更改了受众设置",

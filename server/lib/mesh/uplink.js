@@ -203,9 +203,10 @@ class Uplink extends EventEmitter {
       try {
         Promise.resolve(this.onRead(req || {}))
           .then((r) => ack(r))
-          .catch(() => ack({ ok: false, reason: 'Could not read that.' }));
+          // error: true: the read failed here, which says nothing about the answer (see verifyWithPrimary).
+          .catch(() => ack({ ok: false, error: true, reason: 'Could not read that.' }));
       } catch (e) {
-        ack({ ok: false, reason: 'Could not read that.' });
+        ack({ ok: false, error: true, reason: 'Could not read that.' });
       }
     });
 
