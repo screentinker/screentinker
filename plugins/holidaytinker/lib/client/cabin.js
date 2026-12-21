@@ -328,29 +328,50 @@ function cabin(canvas, bg, socks, make, fs) {
  * that uses the cabin (fireplace, countdown, the demo), so changing scene does not decode two
  * images and allocate three 1672x941 canvases again. Teardown (pagehide) releases them.
  */
-var CABIN = { room: null, wool: null, state: 0, engine: null, surface: null, tier: '', names: null, users: [] };
+var CABIN = { room: null, wool: null, state: 0, gen: 0, engine: null, surface: null, tier: '', names: null, users: [] };
 function cabinTier() { return Q.name === 'low' ? 'low' : 'full'; }
 function cabinLoad(done) {
-  var C = CABIN, art = W.HT_ART;
+  var C = CABIN;
   if (C.state === 2) return done(true);
   if (C.state === 3) return done(false);
   C.users.push(done);
   if (C.state === 1) return;
+  cabinFetch(1);
+}
+/*
+ * Decode the two illustrations. Seen on an Android tablet: the cabin page that follows another cabin
+ * page sometimes never got its artwork (the theme background stayed). A failure, or no answer within
+ * 8 seconds, is logged as an error (the Android player keeps errors, and streams them with remote
+ * debug on) and tried once more with fresh images before the drawn backgrounds take over for good.
+ */
+function cabinFetch(attempt) {
+  var C = CABIN, art = W.HT_ART, left = 2, settled = false, gen = ++C.gen;
   C.state = 1;
-  var left = 2;
-  function fin(ok) {
-    if (C.state !== 1) return;
-    if (!ok) { C.state = 3; C.room = C.wool = null; } else if (--left > 0) return; else C.state = 2;
+  function fin(ok, why) {
+    if (settled || gen !== C.gen) return;
+    if (ok && --left > 0) return;
+    settled = true;
+    if (!ok) {
+      if (W.console) console.error('[holidaytinker] cabin artwork ' + why + ' (attempt ' + attempt + ')');
+      C.room = C.wool = null;
+      if (attempt < 2) { later(function () { if (gen === C.gen) cabinFetch(attempt + 1); }, 3000); return; }
+      C.state = 3;
+    } else {
+      C.state = 2;
+      if (attempt > 1 && W.console) console.error('[holidaytinker] cabin artwork decoded on attempt ' + attempt);
+    }
     var u = C.users; C.users = [];
     for (var i = 0; i < u.length; i++) u[i](C.state === 2);
   }
   try {
     C.room = new W.Image(); C.wool = new W.Image();
     C.room.onload = C.wool.onload = function () { fin(true); };
-    C.room.onerror = C.wool.onerror = function () { fin(false); };
+    C.room.onerror = function () { fin(false, 'failed to decode cabin.jpg'); };
+    C.wool.onerror = function () { fin(false, 'failed to decode socks.jpg'); };
     // security-ok(url-sink): HT_ART holds two data:image/jpeg URLs built on the server from this plugin's own files (lib/render.js)
     C.room.src = art[0]; C.wool.src = art[1];
-  } catch (e) { fin(false); }
+  } catch (e) { fin(false, 'could not load: ' + e.message); return; }
+  later(function () { if (!settled && gen === C.gen) fin(false, 'not decoded after 8 s'); }, 8000);
 }
 function cabinEngine() {
   var C = CABIN, tier = cabinTier();
@@ -369,7 +390,7 @@ function cabinRelease() {
   C.engine = C.surface = null; C.names = null; C.users = [];
   if (C.room) C.room.onload = C.room.onerror = null;
   if (C.wool) C.wool.onload = C.wool.onerror = null;
-  C.room = C.wool = null; C.state = 0;
+  C.room = C.wool = null; C.state = 0; C.gen++;
 }
 // Stockings to draw: 0 when they are off; the configured count; or one per name (3 plain ones when
 // there are no names).

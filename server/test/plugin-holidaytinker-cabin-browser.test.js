@@ -343,15 +343,54 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
     await page.setViewport({ width: 1280, height: 720 });
     const html = pageHtml('holidaytinker-fireplace', {}).replace(/var HT_ART=\[[^\]]*\]/, 'var HT_ART=["data:image/jpeg;base64,AAAA","data:image/jpeg;base64,AAAA"]');
     await page.goto(`${base}/blank`);
+    const logged = [];
+    page.on('console', (m) => { if (m.type() === 'error' && /cabin artwork/.test(m.text())) logged.push(m.text()); });
     await page.setContent(html, { waitUntil: 'load' });
-    await sleep(1200);
+    await sleep(4500);   // the first failure, a 3 s pause, the retry's failure
     const s = await page.evaluate(() => ({ state: window.__HT.CABIN.state, hearth: /\bhearth\b/.test(document.body.className), fallback: !!window.__HT.BG.current }));
-    assert.equal(s.state, 3, 'the artwork failed to decode');
+    assert.equal(s.state, 3, 'the artwork failed to decode, twice');
+    assert.equal(logged.length, 2, `each failure is logged as an error: ${JSON.stringify(logged)}`);
+    assert.match(logged[0], /attempt 1/);
+    assert.match(logged[1], /attempt 2/);
     assert.equal(s.hearth, false);
     assert.ok(s.fallback);
     const lit = await page.evaluate(() => { const c = document.getElementById('bg'); const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < x.length; i += 64) if (x[i] > 0) n++; return n; });
     assert.ok(lit > 50, `the procedural fireplace draws: ${lit}`);
     assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  test('artwork that fails to decode once is tried again, and the cabin appears', async () => {
+    world(['Holly']);
+    const good = pageHtml('holidaytinker-fireplace', {});
+    const art = /var HT_ART=(\[[^\]]*\])/.exec(good)[1];
+    const html = good.replace(/var HT_ART=\[[^\]]*\]/, 'var HT_ART=["data:image/jpeg;base64,AAAA","data:image/jpeg;base64,AAAA"]');
+    const page = await browser.newPage();
+    const errors = [], logged = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') logged.push(m.text()); });
+    await page.setViewport({ width: 1280, height: 720 });
+    await page.goto(`${base}/blank`);
+    await page.setContent(html, { waitUntil: 'load' });
+    await sleep(600);
+    assert.equal(await page.evaluate(() => window.__HT.CABIN.state), 1, 'waiting to retry');
+    await page.evaluate((a) => { window.HT_ART = JSON.parse(a); }, art);   // the second attempt gets good artwork
+    assert.ok(await cabinReady(page, 8000), 'the cabin appears after the retry');
+    assert.ok(logged.some((l) => /cabin artwork failed to decode .*attempt 1/.test(l)), JSON.stringify(logged));
+    assert.ok(logged.some((l) => /decoded on attempt 2/.test(l)), JSON.stringify(logged));
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  test('the cabin overlay keeps its own type in every theme', async () => {
+    world(['Holly']);
+    svc.updateExperience(WS, expId, { theme: 'northpole' });
+    const page = await open('holidaytinker-countdown', { quality: 'static' });
+    assert.ok(await cabinReady(page));
+    const f = await page.evaluate(() => ({ body: document.body.className, label: getComputedStyle(document.querySelector('.s-countdown')).fontFamily, head: getComputedStyle(document.querySelector('.s-countdown .hd-title')).color }));
+    assert.match(f.body, /r-northpole/);
+    assert.match(f.label, /Georgia/);
+    assert.equal(f.head, 'rgb(232, 196, 106)');
     await page.close();
   });
 

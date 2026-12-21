@@ -353,6 +353,7 @@ function teardown() {
   if (typeof cabinRelease === 'function') safe(cabinRelease, 'cabin release');
 }
 on(W, 'pagehide', teardown);
-on(W, 'unload', teardown);
+// No 'unload' listener: the server's Permissions-Policy forbids it (a console error on every page);
+// pagehide covers navigation away on every engine the players use.
 on(W, 'resize', function () { resize(); });
 on(D, 'visibilitychange', function () { if (!D.hidden) { LOOP.lastDraw = 0; requestFrame(); } });

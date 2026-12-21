@@ -401,6 +401,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
     + '<meta name="st-widget" content="holidaytinker"><meta name="referrer" content="no-referrer">'
     // security-ok(server-html-interp): title escaped; palette colors validated #rrggbb by the pack loader
     + `<title>${esc(title)}</title><style>${css(theme.palette)} .hearth .fire-cap{bottom:0;padding:9vmin 4vmin 3vmin;background:linear-gradient(transparent,rgba(15,5,0,.92));color:#ffefd2}
+.hearth .fire-cap,.hearth .s-countdown{font-family:Georgia,'Times New Roman',serif}.hearth .s-countdown .hd-title{color:#e8c46a}
 .hearth .fire-cap:empty{display:none}.hearth .fire-t{font:italic 5vmin Georgia,serif;color:#fff1d9}.hearth .fire-s{opacity:1}
 .hearth .s-countdown{background:radial-gradient(ellipse at center,rgba(3,17,29,.92),rgba(5,15,23,.65) 44%,rgba(10,5,2,.26) 80%);text-shadow:0 .3vmin 1vmin #130900;color:#fff2d8}
 .hearth .s-countdown .cd-label{font:italic 7vmin Georgia,serif;letter-spacing:.01em;text-transform:none;color:#ffe2a7}
