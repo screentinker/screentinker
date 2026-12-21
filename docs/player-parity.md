@@ -355,6 +355,7 @@ baselines must not claim it until a release that has it is fielded.
 |---|---|---|---|---|---|---|
 | `audio.mute` | ✅ `device:mute-changed` → `setVideoMuted`, incl. YouTube via the IFrame bridge | ✅ | ✅ incl. YouTube via `postMessage` | ✅ as web | ✅ incl. YouTube via the IFrame API | ✅ as Pi — shared engine (player media mute, not the OS mixer) |
 | `audio.volume` | ✅ `set_volume` reads `payload.level` | ✅ reads `payload.level` (1.9.31) | ✅ `applyVolume` reads `payload.level` (1.9.31, incl. `tizen.tvaudiocontrol`) | ✅ as web | ✅ `payload.level` → PipeWire `wpctl` / ALSA `amixer`, player output as the fallback (e2e) | ✅ Core Audio endpoint volume (pycaw), the taskbar slider's own control; player output as the fallback |
+| HolidayTinker playlist audio and NORAD panel (`#st-holiday-v1`) | ❌ each widget page keeps its own radio or library audio, restarting per item; the NORAD site only inside the widget's own sandbox | ✅ one radio or library bed across a contiguous fullscreen run of HolidayTinker and TimeTinker items, under player mute, wall-follower and emergency rules; NORAD as a sibling frame (plugins/holidaytinker/docs/PLAYLIST-AUDIO.md) | ❌ as Android | ✅ as web | ❌ as Android | ❌ as Android |
 
 ## Display
 

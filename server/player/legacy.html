@@ -234,6 +234,8 @@
       width: 100% !important; height: 100% !important;
       border: none !important; display: block !important;
     }
+    .st-norad-panel { position:absolute; left:2%; top:4%; width:49%; height:92%; overflow:hidden; border-radius:1.2vmin; }
+    @media(max-aspect-ratio:1/1) { .st-norad-panel { width:96%; height:42%; top:1%; } }
     .zone { position: absolute; overflow: hidden; }
     .zone video { width: 100%; height: 100%; object-fit: cover; }
     .zone img { width: 100%; height: 100%; object-fit: cover; }
@@ -1583,7 +1585,7 @@ function requestOfflineCache(items, extraItems) {
     for (const it of all) {
       if (!it || it.widget_type !== "slide" && !it.widget_offline || !it.widget_id) continue;
       fetch(
-        "".concat(config.serverUrl, "/api/widgets/").concat(it.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(it.widget_rev || 0).concat(it.transparent_bg ? "&transparent=1" : ""),
+        "".concat(config.serverUrl, "/api/widgets/").concat(it.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(it.widget_rev || 0).concat(it.transparent_bg ? "&transparent=1" : "").concat(/^holidaytinker-/.test(it.widget_type) ? "&htAudio=1" : ""),
         { credentials: typeof previewSession === "function" && previewSession() ? "same-origin" : "omit" }
       ).catch(() => {
       });
@@ -2877,6 +2879,141 @@ function applyMuteWanted(item) {
 let voEl = null;
 let bedEl = null;
 let bedTrackId = null;
+let festiveBed = null;
+let festiveFrame = null;
+function festiveItem(item) {
+  return item && item.widget_id && /^(holidaytinker|timetinker)-/.test(item.widget_type) && !item.zone_id && !item.interrupt && !wallConfig && !(layout && layout.zones && layout.zones.length > 1);
+}
+function festiveLevel(level) {
+  return baseAudioSuppressed ? 0 : festiveBed.volume * (typeof level === "number" ? level : 1);
+}
+function endFestiveRun() {
+  if (festiveFrame && festiveFrame.panel) festiveFrame.panel.remove();
+  festiveFrame = null;
+  if (festiveBed) stopSlideBed();
+}
+function syncFestiveBed(item) {
+  if (!festiveBed) return;
+  bedEl.volume = festiveLevel(mediaVolume);
+  bedEl.muted = applyMuteWanted(item);
+  const prompt = document.getElementById("festiveSound");
+  if (baseAudioSuppressed || !window.MediaMute || !window.MediaMute.shouldOfferUnmute(muteState(item))) {
+    if (prompt) prompt.remove();
+  } else if (!prompt) {
+    const button = document.createElement("button");
+    button.id = "festiveSound";
+    button.textContent = "\u266B Enable music";
+    button.style.cssText = "position:fixed;bottom:2rem;right:2rem;z-index:10000;background:#132322;color:white;border:0;border-radius:2rem;padding:1rem;font-size:1rem";
+    button.onclick = () => button.remove();
+    document.body.appendChild(button);
+  }
+}
+function playFestiveSource(state, url) {
+  if (state !== festiveBed) return;
+  const el = bedEl;
+  const live = url === state.radio;
+  const attempt = ++state.attempt;
+  const current = () => festiveBed === state && attempt === state.attempt;
+  function failed() {
+    if (!current()) return;
+    ++state.attempt;
+    clearTimeout(state.timer);
+    el.onerror = el.onended = el.onwaiting = el.onplaying = null;
+    el.pause();
+    el.removeAttribute("src");
+    el.load();
+    if (live && state.local) return playFestiveSource(state, state.local);
+    if (live && state.tries < 2) {
+      state.timer = setTimeout(() => playFestiveSource(state, url), 5e3 * ++state.tries);
+    } else stopSlideBed();
+  }
+  el.loop = !live;
+  el.onerror = failed;
+  el.onended = live ? failed : null;
+  el.onplaying = () => {
+    if (!current()) return;
+    state.tries = 0;
+    clearTimeout(state.timer);
+  };
+  el.onwaiting = () => {
+    if (!current()) return;
+    clearTimeout(state.timer);
+    state.timer = setTimeout(failed, 2e4);
+  };
+  syncFestiveBed(playlist[currentIndex]);
+  el.src = url;
+  el.onwaiting();
+  const p = el.play();
+  if (p && p.catch) p.catch((error) => {
+    if (!current() || error.name === "AbortError") return;
+    if (error.name !== "NotAllowedError") return failed();
+    clearTimeout(state.timer);
+    syncFestiveBed(playlist[currentIndex]);
+  });
+}
+function acceptFestiveSound(reg, d) {
+  const item = playlist[currentIndex];
+  if (reg !== festiveFrame || !reg.frame.parentNode || !festiveItem(item) || item.widget_id !== reg.id || item.widget_rev !== reg.rev || screenIsOff || accountSuspension) return;
+  if (d.mode === "stop") {
+    if (festiveBed) stopSlideBed();
+    return;
+  }
+  if (d.mode === "inherit") {
+    if (festiveBed && festiveBed.id === reg.id) stopSlideBed();
+    return;
+  }
+  if (d.mode !== "play" || !Number.isFinite(d.volume) || d.volume <= 0 || d.volume > 1) return;
+  const radio = typeof d.radio === "string" && /^https:\/\/stream\.halloweenradio\.net\/listen\/(happy|merry)_christmas_radio\/mp3$/.test(d.radio) ? d.radio : "";
+  const local = typeof d.local === "string" && /^\/uploads\/content\/[a-zA-Z0-9_.-]+$/.test(d.local) && !d.local.includes("..") && !d.local.endsWith("/.") ? new URL(d.local, config.serverUrl || location.href).href : "";
+  if (!radio && !local) return;
+  const key = radio || local;
+  if (festiveBed && festiveBed.key === key) {
+    festiveBed.id = reg.id;
+    festiveBed.rev = reg.rev;
+    festiveBed.volume = d.volume;
+    if (local) festiveBed.local = local;
+    syncFestiveBed(item);
+    return;
+  }
+  stopSlideBed();
+  festiveBed = { key, radio, local, id: reg.id, rev: reg.rev, volume: d.volume, attempt: 0, tries: 0 };
+  bedEl = document.createElement("audio");
+  document.body.appendChild(bedEl);
+  playFestiveSource(festiveBed, key);
+}
+function showHolidayTracker(reg, show) {
+  const item = playlist[currentIndex];
+  if (reg !== festiveFrame || !reg.frame.parentNode || !festiveItem(item) || item.widget_id !== reg.id || item.widget_rev !== reg.rev) return;
+  if (!show) {
+    if (reg.panel) reg.panel.remove();
+    reg.panel = null;
+    return;
+  }
+  if (reg.panel || screenIsOff || accountSuspension || PREVIEW_MODE || !/^holidaytinker-(experience|northpole|demo)$/.test(item.widget_type)) return;
+  const panel = document.createElement("div");
+  panel.className = "st-norad-panel";
+  const tracker = document.createElement("iframe");
+  tracker.title = "NORAD Tracks Santa";
+  tracker.setAttribute("sandbox", "allow-scripts allow-same-origin");
+  tracker.setAttribute("allow", "autoplay 'none'; geolocation 'none'; camera 'none'; microphone 'none'");
+  tracker.referrerPolicy = "no-referrer";
+  tracker.src = "https://www.noradsanta.org/?embed=true";
+  panel.appendChild(tracker);
+  reg.frame.parentNode.appendChild(panel);
+  reg.panel = panel;
+}
+window.addEventListener("message", (event) => {
+  const reg = festiveFrame;
+  if (!reg || !event.source || event.source !== reg.frame.contentWindow || !event.data) return;
+  if (event.data.type === "st-holiday-tracker-v1") {
+    reg.tracker = event.data.show === true;
+    if (reg.ready) showHolidayTracker(reg, reg.tracker);
+    return;
+  }
+  if (event.data.type !== "st-holiday-audio-v1") return;
+  if (!reg.ready) reg.pending = event.data;
+  else acceptFestiveSound(reg, event.data);
+});
 function stopSlideVo() {
   if (!voEl) return;
   try {
@@ -2887,6 +3024,16 @@ function stopSlideVo() {
   voEl = null;
 }
 function stopSlideBed() {
+  if (festiveBed) {
+    clearTimeout(festiveBed.timer);
+    festiveBed = null;
+    const prompt = document.getElementById("festiveSound");
+    if (prompt) prompt.remove();
+    bedEl.onerror = bedEl.onended = bedEl.onplaying = bedEl.onwaiting = null;
+    bedEl.pause();
+    bedEl.removeAttribute("src");
+    bedEl.load();
+  }
   if (!bedEl) return;
   try {
     bedEl.pause();
@@ -2900,6 +3047,7 @@ function resumeSlideAudio() {
   const item = playlist[currentIndex];
   for (const el of [voEl, bedEl]) {
     if (!el) continue;
+    if (festiveBed && el === bedEl && !el.hasAttribute("src")) continue;
     try {
       el.muted = applyMuteWanted(item);
     } catch (e) {
@@ -2995,11 +3143,17 @@ function applySlideAudio(item) {
     });
   }
   offerSlideUnmute(item);
+  if (festiveFrame && festiveFrame.panel) festiveFrame.panel.remove();
+  festiveFrame = null;
+  if (festiveBed && !a.music_id && !a.vo_url && festiveItem(item) && playlist.some((x) => x && x.widget_id === festiveBed.id && x.widget_rev === festiveBed.rev)) {
+    syncFestiveBed(item);
+    return;
+  }
   if (!a.music_id) {
     stopSlideBed();
     return;
   }
-  if (a.music_id !== bedTrackId) {
+  if (festiveBed || a.music_id !== bedTrackId) {
     stopSlideBed();
     bedEl = document.createElement("audio");
     bedEl.src = a.music_url;
@@ -3017,6 +3171,7 @@ function applySlideAudio(item) {
 }
 function applyMute(item) {
   if (item !== void 0) activeMuteItem = item;
+  if (festiveBed) syncFestiveBed(activeMuteItem);
   const want = window.MediaMute ? window.MediaMute.resolveMuted(muteState(activeMuteItem)) : true;
   document.querySelectorAll("video, audio").forEach((el) => {
     if (isOverlayMedia(el)) return;
@@ -3065,6 +3220,7 @@ function setBaseAudioSuppressed(on) {
   if (baseAudioSuppressed === !!on) return;
   baseAudioSuppressed = !!on;
   if (on) {
+    if (festiveBed) syncFestiveBed(playlist[currentIndex]);
     document.querySelectorAll("video, audio").forEach((el) => {
       if (isOverlayMedia(el)) return;
       try {
@@ -7806,10 +7962,15 @@ function renderWidgetBuffered(item, endAt) {
   container.style.display = "block";
   discardPendingSwap();
   const iframe = document.createElement("iframe");
-  iframe.src = "".concat(config.serverUrl, "/api/widgets/").concat(item.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(item.widget_rev || 0).concat(item.transparent_bg ? "&transparent=1" : "").concat((item.widget_panel ? "#panel=" + encodeURIComponent(item.widget_panel) : "") + (endAt ? (item.widget_panel ? "&" : "#") + "st-end=" + endAt : ""));
+  iframe.src = "".concat(config.serverUrl, "/api/widgets/").concat(item.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(item.widget_rev || 0).concat(item.transparent_bg ? "&transparent=1" : "").concat(/^holidaytinker-/.test(item.widget_type) ? "&htAudio=1" : "").concat((item.widget_panel ? "#panel=" + encodeURIComponent(item.widget_panel) : "") + (endAt ? (item.widget_panel ? "&" : "#") + "st-end=" + endAt : ""));
   iframe.style.visibility = "hidden";
   iframe.allow = "autoplay; fullscreen";
   iframe.setAttribute("sandbox", widgetSandboxAttr(item));
+  festiveFrame = null;
+  if (festiveItem(item) && /^holidaytinker-/.test(item.widget_type)) {
+    iframe.src += (iframe.src.indexOf("#") < 0 ? "#" : "&") + "st-holiday-v1=1";
+    festiveFrame = { frame: iframe, id: item.widget_id, rev: item.widget_rev, ready: false };
+  }
   const reveal = () => {
     if (!pendingWidgetSwap || pendingWidgetSwap.iframe !== iframe) return;
     clearTimeout(pendingWidgetSwap.timer);
@@ -7818,6 +7979,12 @@ function renderWidgetBuffered(item, endAt) {
     const ae = document.activeElement;
     const keepFocus = !!(ae && ae !== iframe && ae.tagName === "IFRAME" && container.contains(ae) && String(ae.src || "").includes("/api/widgets/".concat(item.widget_id, "/render")));
     teardownCurrentMedia(iframe);
+    if (festiveFrame && festiveFrame.frame === iframe) {
+      festiveFrame.ready = true;
+      if (festiveFrame.tracker) showHolidayTracker(festiveFrame, true);
+      if (festiveFrame.pending) acceptFestiveSound(festiveFrame, festiveFrame.pending);
+      festiveFrame.pending = null;
+    }
     if (keepFocus) {
       try {
         iframe.focus();
@@ -8760,6 +8927,7 @@ function renderContent(item) {
     }
     return;
   }
+  if (!festiveItem(item)) endFestiveRun();
   if (item && item.widget_id && !isZones && !wallConfig) {
     const rotates = !groupSync && peekNextIndex(currentIndex) !== currentIndex;
     renderWidgetBuffered(item, rotates ? Date.now() + (item.duration_sec || 30) * 1e3 : 0);
@@ -9132,6 +9300,7 @@ function refreshZoneWidget(div, a) {
   div.__stWidgetSwap = swap;
 }
 function renderZones(container, defaultItem, prev) {
+  endFestiveRun();
   if (!prev) clearZoneTimers();
   if (typeof endLiveFullPlay === "function") endLiveFullPlay();
   const validZoneIds = new Set(layout.zones.map((z) => z.id));
@@ -9847,6 +10016,7 @@ function runCampaignStep(from) {
   }
 }
 function startCampaign(c) {
+  endFestiveRun();
   if (typeof accountSuspension !== "undefined" && accountSuspension) return;
   stopCampaign();
   if (advanceTimer) {
@@ -10733,7 +10903,7 @@ function setMediaVolume(v) {
   }
   document.querySelectorAll("video, audio").forEach((el) => {
     try {
-      el.volume = v;
+      el.volume = festiveBed && el === bedEl ? festiveLevel(v) : v;
     } catch (e) {
     }
   });
@@ -10763,12 +10933,13 @@ document.addEventListener("play", (e) => {
   } catch (err) {
   }
   try {
-    el.volume = mediaVolume;
+    el.volume = festiveBed && el === bedEl ? festiveLevel(mediaVolume) : mediaVolume;
   } catch (err) {
   }
 }, true);
 let screenIsOff = false;
 function suppressMedia(off) {
+  if (off) endFestiveRun();
   if (!off) {
     document.querySelectorAll("video, audio").forEach((el) => {
       try {
