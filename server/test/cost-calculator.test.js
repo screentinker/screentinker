@@ -213,11 +213,17 @@ test('an unverified requirement is unresolved, never a definitive recommendation
   // Missing from the matrix entirely is the same as unverified.
   const none = calc.normaliseMatrix({ features: [] });
   assert.equal(calc.chooseCloudPlan({ plans: D.plans, matrix: none, screens: 5, requirements: ['sso_saml'], billing: 'annual' }).status, 'unresolved');
-  // A competitor: Yodeck Free fits one screen but its SSO is unverified, so Enterprise is only provisional.
-  const yodeck = D.competitors.providers.find((p) => p.id === 'yodeck');
-  const y = calc.chooseRivalPlan({ provider: yodeck, screens: 1, requirements: ['sso_saml'], billing: 'annual' });
+  // A competitor whose cheaper plan leaves SSO unverified: the verified plan is only provisional in the
+  // calculator, and in the pricing page's strict mode the unverified plan is simply unavailable.
+  const v = calc.normaliseCompetitors({ providers: [{ id: 'v', name: 'V', plans: [
+    { id: 'v-cheap', monthly_per_screen_cents: 100, annual_per_screen_month_cents: 100, features: { sso_saml: 'unverified' } },
+    { id: 'v-sso', monthly_per_screen_cents: 900, annual_per_screen_month_cents: 900, features: { sso_saml: 'included' } }] }] }).providers[0];
+  const y = calc.chooseRivalPlan({ provider: v, screens: 1, requirements: ['sso_saml'], billing: 'annual' });
   assert.equal(y.status, 'provisional');
-  assert.ok(y.unresolved.some((p) => p.id === 'yodeck-free'));
+  assert.ok(y.unresolved.some((p) => p.id === 'v-cheap'));
+  const strict = calc.chooseRivalPlan({ provider: v, screens: 1, requirements: ['sso_saml'], billing: 'annual', unverified: 'exclude' });
+  assert.equal(strict.status, 'chosen');
+  assert.equal(strict.plan.id, 'v-sso');
 });
 
 /* ─────────────────────────── competitors ─────────────────────────── */
@@ -365,9 +371,11 @@ test('the server-rendered pricing page states the claim exactly when the plan ro
   assert.match(prod, /href="\/guides\/digital-signage-without-per-screen-fees\.html#scenario=sso-22"/);
   assert.ok(calc.parseScenarioHash('#scenario=sso-22'));
   assert.match(PRICING, /<script src="\/js\/cost-calculator\.js" defer><\/script>/);
-  assert.match(PRICING, /<h2 class="title" id="features-title">Enterprise features\. Included\.<\/h2>/);
-  assert.match(PRICING, /<div id="sso-cost">\{\{pricing:sso\}\}<\/div>/);
-  assert.match(PRICING, /<div id="features-included">\{\{pricing:features\}\}<\/div>/);
+  // The four-way page (2026-12-21) keeps the SSO section and replaces "Enterprise features. Included."
+  // with "What's included" (Cloud vs self-hosted, from the same feature table).
+  assert.match(PRICING, /<h2 class="title" id="included-title">What's included<\/h2>/);
+  assert.match(PRICING, /<div class="box" id="sso-cost">\{\{pricing:sso\}\}<\/div>/);
+  assert.match(PRICING, /<div class="box" id="fw-included">\{\{pricing:included\}\}<\/div>/);
 });
 
 test('enterprise features table: lowest plan from the matrix and the rows, Free included when verified', () => {

@@ -34,7 +34,7 @@
   if (typeof module === 'object' && module.exports) module.exports = calcModule;
   if (root && typeof root === 'object') root.STCostCalc = calcModule;
   if (typeof document !== 'undefined' && calcModule) {
-    const go = () => { calcModule.mountCalculator(document); calcModule.mountPricing(document); };
+    const go = () => { calcModule.mountCalculator(document); calcModule.mountPricing(document); calcModule.mountFourWay(document); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
     else go();
   }
@@ -357,6 +357,7 @@
         label: String(f.label || f.name || (FEATURES.find((x) => x.id === f.id) || {}).label || f.id),
         status: Object.fromEntries(Object.entries(status).map(([k, v]) => [k, typeof v === 'object' && v ? String(v.status || 'unverified') : String(v)])),
         planFlag: f.plan_flag ? String(f.plan_flag) : null,
+        note: String(f.note || ''),
         evidence: (Array.isArray(f.evidence) ? f.evidence : (f.evidence ? [f.evidence] : [])).map((e) => (typeof e === 'string' && !/^https?:/.test(e) ? evidenceLink(e) : asLinks(e)[0])).filter(Boolean),
         docs: asLinks(f.docs),
       });
@@ -402,12 +403,34 @@
       providers.push({
         id: String(p.id), name: String(p.name || p.id), sources,
         reviewed,
+        ssoStartsAt: p.sso_saml_starts_at ? String(p.sso_saml_starts_at) : null,
+        ssoNote: String(p.sso_note || ''),
+        volumeNote: String(p.volume_discounts_note || ''),
         incentives: normIncentives(p.incentives),
         plans: (Array.isArray(p.plans) ? p.plans : []).filter((x) => x && x.id).map((x) => ({
           id: String(x.id), label: String(x.name || x.label || x.id),
-          monthlyCents: centsField(x.monthly_per_screen_cents),
-          annualMonthCents: centsField(x.annual_per_screen_month_cents),
+          monthlyCents: x.monthly_price_status === 'not_published' || (x.billing && x.billing.monthly_option === false) ? null : centsField(x.monthly_per_screen_cents),
+          annualMonthCents: x.billing && x.billing.annual_option === false ? null : centsField(x.annual_per_screen_month_cents),
           minScreens: Number.isInteger(x.min_screens) && x.min_screens > 0 ? x.min_screens : 1,
+          // Optional volume pricing: [{ min_screens, monthly_per_screen_cents, annual_per_screen_month_cents }].
+          // The break with the highest min_screens at or below the billed count sets the rate for every screen.
+          volumeBreaks: (Array.isArray(x.volume_breaks) ? x.volume_breaks : []).filter((v) => v && Number.isInteger(v.min_screens) && v.min_screens > 0)
+            .map((v) => ({ minScreens: v.min_screens, monthlyCents: centsField(v.monthly_per_screen_cents), annualMonthCents: centsField(v.annual_per_screen_month_cents) }))
+            .sort((a, b) => a.minScreens - b.minScreens),
+          annualCommitment: x.annual_commitment === true,
+          terms: String(x.terms || ''),
+          // published | conflicting | not_published. 'conflicting': the vendor's own pages disagree, so a
+          // figure built on it is shown with that caveat and never as a certain saving.
+          monthlyPriceStatus: ['published', 'conflicting', 'not_published'].includes(x.monthly_price_status) ? x.monthly_price_status : 'published',
+          billing: x.billing && typeof x.billing === 'object' ? {
+            monthlyOption: x.billing.monthly_option === false ? false : (x.billing.monthly_option === true ? true : null),
+            annualOption: x.billing.annual_option === false ? false : (x.billing.annual_option === true ? true : null),
+            upfront: x.billing.annual_billed_upfront === true,
+            term: x.billing.term ? String(x.billing.term) : null,
+            minimumCommitment: x.billing.minimum_commitment ? String(x.billing.minimum_commitment) : null,
+            notes: String(x.billing.notes || ''),
+          } : null,
+          storageNote: x.storage && typeof x.storage === 'object' ? String(x.storage.notes || '') : '',
           maxScreens: Number.isInteger(x.max_screens) && x.max_screens > 0 ? x.max_screens : Infinity,
           quoteOnly: !!x.quote_only,
           verified: x.verified !== false,
@@ -522,13 +545,31 @@
    * without that cadence is used only if none has it, and says so), billed for at least min_screens,
    * within max_screens, meeting every requirement. Quote-only plans are the fallback.
    */
-  function chooseRivalPlan({ provider, screens, requirements, billing }) {
+  /* A plan's per-screen monthly rate for a cadence at a billed count, after any volume break. */
+  function rivalRate(p, billed, cadence) {
+    let monthly = p.monthlyCents;
+    let annual = p.annualMonthCents;
+    for (const v of p.volumeBreaks || []) {
+      if (v.minScreens > billed) break;
+      if (isCents(v.monthlyCents)) monthly = v.monthlyCents;
+      if (isCents(v.annualMonthCents)) annual = v.annualMonthCents;
+    }
+    return cadence === 'annual' ? annual : monthly;
+  }
+
+  /*
+   * unverified: 'flag' (the calculator: an unverified cheaper plan makes the answer provisional) or
+   * 'exclude' (the pricing page's four-way cards: an unverified capability counts as unavailable, so it
+   * can never become a favourable default for a competitor).
+   */
+  function chooseRivalPlan({ provider, screens, requirements, billing, unverified = 'flag' }) {
     const reqs = requirements || [];
     const cands = [];
     for (const p of provider.plans) {
       if (p.quoteOnly || !p.verified) continue;
-      const cadenceCents = billing === 'annual' ? p.annualMonthCents : p.monthlyCents;
-      const otherCents = billing === 'annual' ? p.monthlyCents : p.annualMonthCents;
+      const billedAt = Math.max(screens, p.minScreens);
+      const cadenceCents = rivalRate(p, billedAt, billing === 'annual' ? 'annual' : 'monthly');
+      const otherCents = rivalRate(p, billedAt, billing === 'annual' ? 'monthly' : 'annual');
       const perScreenMonth = isCents(cadenceCents) ? cadenceCents : otherCents;
       if (!isCents(perScreenMonth)) continue;
       const billed = Math.max(screens, p.minScreens);
@@ -539,6 +580,7 @@
         fits: screens <= p.maxScreens, req: evalRequirements(reqs, (id) => rivalStatus(p, id), RIVAL_STATUS), limit: billed, sort: 0,
       });
     }
+    if (unverified === 'exclude') for (const c of cands) if (c.req.unresolved) c.fits = false;
     const { best, unresolved } = pickCandidate(cands);
     const quotePlans = provider.plans.filter((p) => p.quoteOnly && screens <= p.maxScreens);
     const quotePlan = quotePlans.find((p) => !evalRequirements(reqs, (id) => rivalStatus(p, id), RIVAL_STATUS).missing) || null;
@@ -1081,6 +1123,444 @@
       </details>`;
   }
 
+  /* ═════════════════════════════ the pricing page: four ways to run the same screens ═════════════════════════════ */
+
+  /*
+   * /pricing compares the same screens four ways: two per-screen services, ScreenTinker Cloud and
+   * ScreenTinker Self-hosted. ONE state object goes through ONE compute (computeFourWay), and the
+   * cards, bars, plan cards, fit line, forecast and CSV all read its result. The server renders the
+   * default state with the same functions (lib/plan-copy.js {{pricing:...}} tokens).
+   */
+  // The two named services, by their data ids. Plans, prices, terms and sources come from the data.
+  const FOURWAY_PROVIDERS = Object.freeze(['yodeck', 'optisigns']);
+  const FOURWAY_SLIDER_MAX = 100;
+  const FOURWAY_YEARS = Object.freeze([1, 3, 5]);
+  const ST_TM = 'ScreenTinker™';
+  const COLORS = Object.freeze({ yodeck: 'y', optisigns: 'o', cloud: 'c', self: 's' });
+
+  function fourWayDefaults() {
+    const per = (v) => Object.fromEntries(FOURWAY_PROVIDERS.map((id) => [id, v]));
+    return {
+      screens: SSO_SCREENS, sso: true, billing: 'annual', storageGb: null, switchingCents: 0,
+      quotes: per(null), addons: per(0), credits: per(0),
+      serverCents: null, hours: null, hourlyCents: null,     // null: the suggestion for the screen count
+      growth: 0, years: 3,
+    };
+  }
+
+  /* Raw form values -> { state, messages }. Clamped with a visible message; nothing becomes NaN. */
+  function readFourWay(raw) {
+    const r = raw || {};
+    const st = fourWayDefaults();
+    const m = {};
+    const n = readField(r.screens, { ...LIMITS.screens, integer: true, blank: 'required', label: 'a whole number of screens, 1 or more' });
+    st.screens = n.value == null ? 1 : n.value;
+    m.screens = n.value == null ? `${n.message} Showing 1 screen.` : n.message;
+    st.sso = r.sso === undefined ? true : (r.sso === true || r.sso === 'true' || r.sso === 'on');
+    st.billing = pickEnum(r.billing, ['annual', 'monthly'], 'annual');
+    const money = (key, blank, unknownWords) => {
+      const f = readField(r[key], { ...LIMITS.money, blank, label: 'an amount' });
+      m[key] = unknownWords ? f.message.replace('treated as unknown', unknownWords) : f.message;
+      return f.value == null ? null : toCents(f.value);
+    };
+    for (const id of FOURWAY_PROVIDERS) {
+      st.quotes[id] = money(`quote_${id}`, 'unknown', 'the list price is used');
+      st.addons[id] = money(`addons_${id}`, 0);
+      st.credits[id] = money(`credit_${id}`, 0);
+    }
+    const g = readField(r.storageGb, { ...LIMITS.storageGb, blank: 'unknown', label: 'storage in GB' });
+    st.storageGb = g.value;
+    m.storageGb = g.message.replace('treated as unknown', 'not considered');
+    st.switchingCents = money('switching', 0);
+    st.serverCents = money('server', 'unknown', 'the suggested figure is used');
+    const hrs = readField(r.hours, { ...LIMITS.hours, blank: 'unknown', label: 'hours' });
+    st.hours = hrs.value;
+    m.hours = hrs.message.replace('treated as unknown', 'the suggested figure is used');
+    st.hourlyCents = money('rate', 'unknown', 'the suggested figure is used');
+    const gr = readField(r.growth, { min: 0, max: LIMITS.screens.max, integer: true, blank: 0, label: 'screens per year' });
+    st.growth = gr.value;
+    m.growth = gr.message;
+    st.years = FOURWAY_YEARS.includes(Number(r.years)) ? Number(r.years) : 3;
+    return { state: st, messages: m };
+  }
+
+  /* The self-hosting figures for k screens: the visitor's, or the suggestion for that fleet size. */
+  function selfParts(st, k) {
+    const g = suggestSelfHosted(k);
+    const server = isCents(st.serverCents) ? st.serverCents : g.infraCents + g.backupCents;
+    const hours = st.hours != null ? st.hours : g.hours;
+    const rate = isCents(st.hourlyCents) ? st.hourlyCents : g.hourlyCents;
+    const admin = Math.round(hours * rate);
+    return { server, hours, rate, admin, monthly: server + admin, suggested: !isCents(st.serverCents) || st.hours == null || !isCents(st.hourlyCents) };
+  }
+
+  function rivalTerms(plan, c, k, billing) {
+    const parts = [];
+    parts.push(c.cadence === 'annual' ? (plan.billing && plan.billing.upfront ? 'Billed annually, paid up front' : 'Billed annually') : 'Billed monthly');
+    if (c.cadence !== billing) parts.push(`not sold on ${billing} billing`);
+    if (c.capacity.billed > k) parts.push(`${c.capacity.billed.toLocaleString('en-US')} screens billed for ${k.toLocaleString('en-US')} active (plan minimum)`);
+    if (c.cadence === 'monthly' && plan.monthlyPriceStatus === 'conflicting') parts.push('published monthly-tab price, may be higher at checkout');
+    return parts.join('; ');
+  }
+
+  /* A competitor at k screens. Unverified capabilities count as unavailable (strict mode). */
+  function rivalAt(provider, id, st, k) {
+    const base = { key: id, label: provider ? tmName(provider) : (TRADEMARKS[id] || id), provider };
+    if (!provider) return { ...base, status: 'unavailable', planLabel: 'No data on file', terms: 'No published prices on file.' };
+    const addons = st.addons[id] || 0;
+    const quote = st.quotes[id];
+    if (isCents(quote)) {
+      return { ...base, status: 'priced', basis: 'quote', planLabel: 'Your quote', billed: k, active: k, certain: true,
+        monthlyCents: quote + addons, annualCents: (quote + addons) * 12,
+        terms: 'Your quote as a monthly equivalent, kept flat every year' + (st.sso ? '; check it includes SAML single sign-on' : '') };
+    }
+    const c = chooseRivalPlan({ provider, screens: k, requirements: st.sso ? SSO_REQS.slice() : [], billing: st.billing, unverified: 'exclude' });
+    if (c.status === 'chosen' && !c.req.unknownCost) {
+      const plan = c.plan;
+      const free = c.annualCents === 0;
+      const conflicting = c.cadence === 'monthly' && plan.monthlyPriceStatus === 'conflicting';
+      return { ...base, status: 'priced', basis: 'list', choice: c, plan, free, conflicting, certain: !conflicting,
+        planLabel: free ? 'Free tier' : plan.label, billed: c.capacity.billed, active: k,
+        monthlyCents: c.perScreenMonthCents * c.capacity.billed + addons, annualCents: c.annualCents + addons * 12,
+        terms: free && !addons ? 'Free tier, nothing billed' : rivalTerms(plan, c, k, st.billing) };
+    }
+    if (c.status === 'quote' || (c.status === 'chosen' && c.req.unknownCost)) {
+      return { ...base, status: 'quote', choice: c, plan: c.plan, planLabel: c.plan ? c.plan.label : 'Custom',
+        terms: c.req && c.req.unknownCost ? 'Single sign-on is a paid add-on without a published price' : 'Quote needed: no published price' };
+    }
+    return { ...base, status: 'unavailable', choice: c, planLabel: 'No verified plan',
+      terms: st.sso ? 'No plan with verified SAML single sign-on on file' : 'No published plan fits this many screens' };
+  }
+
+  /* ScreenTinker Cloud at k screens: the cheapest plan that fits the screens AND the storage, SSO from the matrix. */
+  function cloudAt(st, k, data) {
+    const storageMb = st.storageGb == null ? null : Math.round(st.storageGb * 1024);
+    const c = chooseCloudPlan({ plans: data.plans, matrix: data.matrix, screens: k, storageMb, requirements: st.sso ? SSO_REQS.slice() : [], billing: st.billing });
+    const base = { key: 'cloud', label: `${ST_TM} Cloud`, choice: c, certain: true };
+    if (c.status === 'chosen' && !c.req.unknownCost) {
+      const p = c.plan;
+      return { ...base, status: 'priced', basis: 'list', plan: p, planLabel: p.label, billed: k, active: k,
+        monthlyCents: st.billing === 'monthly' ? p.monthlyCents : divC(c.annualCents, 12),
+        annualCents: st.billing === 'monthly' ? p.monthlyCents * 12 : c.annualCents,
+        terms: p.monthlyCents === 0 && c.annualCents === 0 ? 'Free plan, nothing billed' : (c.cadence === 'annual' ? 'Billed annually (the published yearly price)' : 'Billed monthly, cancel any time') };
+    }
+    return { ...base, status: c.status === 'quote' ? 'quote' : 'unavailable', plan: c.quotePlan, planLabel: c.quotePlan ? c.quotePlan.label : 'Custom',
+      terms: c.status === 'quote' ? (c.reason === 'capacity' ? 'More screens or storage than our largest plan: quote needed' : 'Quote needed') : 'Not verified for these requirements' };
+  }
+
+  function selfAt(st, k, data) {
+    const parts = selfParts(st, k);
+    const req = evalRequirements(st.sso ? SSO_REQS.slice() : [], (id) => stStatus(data.matrix, id, 'self_hosted'), ST_STATUS);
+    const f = data.matrix && data.matrix.byId.get('sso_saml');
+    const httpsNote = st.sso && f && /HTTPS/.test(f.note || '') ? ' SAML needs HTTPS on your server.' : '';
+    return { key: 'self', label: `${ST_TM} Self-hosted`, status: req.missing ? 'unavailable' : 'priced', basis: 'estimate', parts, certain: true,
+      planLabel: 'MIT licence, no licence fee', billed: k, active: k, monthlyCents: parts.monthly, annualCents: parts.monthly * 12,
+      terms: `Your server ${formatCents(parts.server)} a month + ${parts.hours} admin hour${parts.hours === 1 ? '' : 's'} at ${formatCents(parts.rate)}.${httpsNote}` };
+  }
+
+  /* Every option at k screens, in page order: the two services, Cloud, Self-hosted. */
+  function optionsAt(st, k, data) {
+    return [...FOURWAY_PROVIDERS.map((id) => rivalAt(providerById(data.competitors, id), id, st, k)), cloudAt(st, k, data), selfAt(st, k, data)];
+  }
+
+  function computeFourWay(state, data, today) {
+    const st = state;
+    const n = st.screens;
+    const annual = st.billing === 'annual';
+    const opts = optionsAt(st, n, data);
+    for (const o of opts) {
+      const priced = o.status === 'priced';
+      o.periodCents = priced ? (annual ? o.annualCents : o.monthlyCents) : null;
+      o.monthlyEqCents = priced ? (annual ? divC(o.annualCents, 12) : o.monthlyCents) : null;
+      o.perScreenCents = priced ? divC(o.monthlyEqCents, n) : null;
+      o.oneTimeCents = o.key === 'cloud' || o.key === 'self' ? st.switchingCents : 0;
+      o.creditCents = FOURWAY_PROVIDERS.includes(o.key) ? (st.credits[o.key] || 0) : 0;
+      // First-year cash: twelve months at the chosen billing, plus one-time costs, less credits.
+      o.firstYearCents = priced ? Math.max(0, o.annualCents + o.oneTimeCents - o.creditCents) : null;
+    }
+    const cloud = opts.find((o) => o.key === 'cloud');
+    const known = opts.filter((o) => isCents(o.periodCents));
+    const max = known.length ? Math.max(...known.map((o) => o.periodCents)) : 0;
+    const min = known.length ? Math.min(...known.map((o) => o.periodCents)) : null;
+    for (const o of opts) {
+      o.barPercent = isCents(o.periodCents) ? (max > 0 ? Math.round((o.periodCents / max) * 1000) / 10 : 0) : null;
+      // Ranked only when every option has a known cost: a quote or an unavailable price could be lower.
+      o.lowest = known.length === opts.length && isCents(o.periodCents) && o.periodCents === min && known.length > 1;
+      // existing minus proposed: positive when Cloud costs less than this option.
+      if (o !== cloud) o.vsCloud = isCents(cloud.periodCents) && isCents(o.periodCents) ? { ...savingOf(o.periodCents, cloud.periodCents), certain: o.certain !== false } : null;
+    }
+    const cap = cloud.choice && cloud.choice.capacity;
+    if (cloud.status === 'priced' && cap) {
+      cloud.capacity = {
+        active: n, limit: cap.limit, spare: cap.spare,
+        atCapacityPerScreenCents: cap.limit === Infinity ? null : divC(cloud.monthlyEqCents, cap.limit),
+        next: cap.next ? { atScreens: cap.next.atScreens, plan: cap.next.plan, quote: cap.next.quote,
+          periodCents: cap.next.quote || !cap.next.plan ? null : (annual ? cap.next.annualCents : cap.next.plan.monthlyCents) } : null,
+      };
+    }
+    const res = { state: st, screens: n, annual, options: opts, cloud, reviewed: data.competitors.reviewed,
+      stale: isStale(data.competitors, today || new Date().toISOString().slice(0, 10)) };
+    res.summary = fourWaySummary(res);
+    return res;
+  }
+
+  function vsWords(v, name) {
+    if (!v || !isCents(v.cents)) return null;
+    const p = v.percent == null ? v.percentNote : `${Math.abs(v.percent).toFixed(1)}%`;
+    if (v.cents === 0) return 'Same as Cloud';
+    const base = v.cents > 0 ? `Cloud costs ${formatCents(v.cents)} less than ${name} (${p})` : `Cloud costs ${formatCents(-v.cents)} more than ${name} (${p})`;
+    return v.certain ? base : `${base}, against a monthly price that may be higher at checkout`;
+  }
+
+  function fourWaySummary(res) {
+    const per = res.annual ? 'a year' : 'a month';
+    const c = res.cloud;
+    const head = `For ${screensWord(res.screens)}${res.state.sso ? ' with SAML single sign-on' : ''}, billed ${res.annual ? 'annually' : 'monthly'}: `;
+    if (c.status !== 'priced') {
+      return head + `${c.label} needs a quote for this many screens or this much storage. `
+        + res.options.filter((o) => o !== c && isCents(o.periodCents)).map((o) => `${o.label} ${o.planLabel}: ${formatCents(o.periodCents)} ${per}.`).join(' ');
+    }
+    const parts = [`${c.label} ${c.planLabel} costs ${formatCents(c.periodCents)} ${per}.`];
+    for (const o of res.options) {
+      if (o === c) continue;
+      if (o.key === 'self') { if (isCents(o.periodCents)) parts.push(`Self-hosted estimate: ${formatCents(o.periodCents)} ${per}.`); continue; }
+      if (!isCents(o.periodCents)) parts.push(`${o.label}: ${o.status === 'quote' ? 'quote needed' : 'no verified plan'}.`);
+      else parts.push(`${o.label} ${o.planLabel}: ${formatCents(o.periodCents)}; ${vsWords(o.vsCloud, o.label)}.`);
+    }
+    return head + parts.join(' ');
+  }
+
+  /* The results panel's heading and four cards, escaped. */
+  function renderFourWayCards(res) {
+    const per = res.annual ? ' / year' : ' / month';
+    const card = (o) => {
+      const priced = isCents(o.periodCents);
+      let delta;
+      if (o.key === 'cloud') {
+        delta = !priced ? link('/pricing#enterprise-contact', 'Ask us for a custom plan')
+          : (o.capacity && o.capacity.limit !== Infinity ? `${res.screens.toLocaleString('en-US')} of ${o.capacity.limit.toLocaleString('en-US')} screens used` : 'No screen limit on this plan');
+      } else if (o.key === 'self') {
+        const v = o.vsCloud;
+        // vsCloud is this option minus Cloud: positive means self-hosting costs MORE than Cloud.
+        delta = !priced ? 'Not available' : !v ? 'Cloud: quote needed' : v.cents === 0 ? 'Same as Cloud' : (v.cents > 0 ? `${formatCents(v.cents)} more than Cloud` : `${formatCents(-v.cents)} less than Cloud`);
+      } else {
+        delta = !priced ? 'No price to compare' : (!isCents(res.cloud.periodCents) ? 'Cloud: quote needed' : vsWords(o.vsCloud, o.label));
+      }
+      const first = priced && (o.oneTimeCents || o.creditCents)
+        ? h`<p class="fw-first">First-year cash: ${formatCents(o.firstYearCents)}${o.oneTimeCents ? ` (includes ${formatCents(o.oneTimeCents)} switching)` : ''}${o.creditCents ? ` (after a ${formatCents(o.creditCents)} credit)` : ''}</p>` : '';
+      return h`<article class="fw-card fw-${COLORS[o.key] || 'x'}${o.key === 'cloud' ? ' fw-cloud' : ''}" aria-label="${o.label}">
+        <h3 class="fw-name"><span class="fw-dot" aria-hidden="true"></span>${o.label}</h3>
+        <p class="fw-plan">${o.planLabel}${o.lowest ? h` <span class="fw-low">Lowest cost</span>` : ''}</p>
+        <p class="fw-price">${priced ? formatCents(o.periodCents) : 'Quote needed'}${priced ? h`<span class="fw-unit">${per}</span>` : ''}</p>
+        <p class="fw-rate">${priced ? `${formatCents(o.monthlyEqCents)} a month, ${formatCents(o.perScreenCents)} per screen per month` : (o.status === 'unavailable' ? 'Not available' : 'Contact sales')}</p>
+        <p class="fw-terms">${o.terms}</p>
+        ${priced ? h`<div class="fw-track" aria-hidden="true"><span class="fw-bar" style="width:${o.barPercent}%"></span></div>` : h`<div class="fw-track fw-none" aria-hidden="true"></div>`}
+        <p class="fw-delta">${delta}</p>${first}
+      </article>`;
+    };
+    return h`<div class="fw-head"><h2 id="fw-title">${res.annual ? 'Annual' : 'Monthly'} recurring cost</h2>
+        <span class="fw-badge">${screensWord(res.screens)}${res.state.sso ? ', SAML SSO' : ''}</span></div>
+      <div class="fw-grid">${res.options.map(card)}</div>`;
+  }
+
+  /* The "Find your cloud plan" line under the plan cards. */
+  function planFitText(res) {
+    const c = res.cloud;
+    if (c.status !== 'priced') return 'More screens or storage than our largest plan: ask us for a custom plan, or run it yourself with no device limit.';
+    const cap = c.capacity;
+    const per = res.annual ? 'a year' : 'a month';
+    let t = `${c.planLabel} uses ${res.screens.toLocaleString('en-US')} of its ${cap.limit === Infinity ? 'unlimited' : cap.limit.toLocaleString('en-US')} screens`;
+    t += cap.spare ? `, so ${cap.spare.toLocaleString('en-US')} more fit at the same price.` : '.';
+    if (isCents(cap.atCapacityPerScreenCents)) t += ` At capacity that is ${formatCents(cap.atCapacityPerScreenCents)} per screen per month.`;
+    if (cap.next) t += cap.next.quote ? ` From ${cap.next.atScreens.toLocaleString('en-US')} screens, a custom plan.` : ` From ${cap.next.atScreens.toLocaleString('en-US')} screens, ${cap.next.plan.label} costs ${formatCents(cap.next.periodCents)} ${per}.`;
+    return t;
+  }
+
+  /* Each year at that year's screen count, real plan steps, unknown from a quote year onward (never extrapolated). */
+  function forecastFourWay(state, data) {
+    const st = state;
+    const rows = [];
+    let totals = [0, 0, 0, 0];
+    for (let y = 1; y <= st.years; y++) {
+      const k = Math.min(LIMITS.screens.max, st.screens + st.growth * (y - 1));
+      const opts = optionsAt(st, k, data);
+      const costs = opts.map((o) => {
+        if (o.status !== 'priced') return null;
+        const oneTime = y === 1 && (o.key === 'cloud' || o.key === 'self') ? st.switchingCents : 0;
+        const credit = y === 1 && FOURWAY_PROVIDERS.includes(o.key) ? (st.credits[o.key] || 0) : 0;
+        return Math.max(0, o.annualCents + oneTime - credit);
+      });
+      totals = totals.map((t, i) => addC(t, costs[i]));
+      rows.push({ year: y, screens: k, plans: opts.map((o) => (o.status === 'priced' ? o.planLabel : (o.status === 'quote' ? 'Quote needed' : 'Not available'))), costs, totals: totals.slice() });
+    }
+    return { rows, totals, labels: optionsAt(st, st.screens, data).map((o) => o.label), years: st.years, growth: st.growth };
+  }
+
+  function renderForecast(fc) {
+    const cell = (v) => (isCents(v) ? formatCents(v) : 'Unknown');
+    return h`<div class="fw-scroll"><table class="fw-table">
+      <caption>Cost per year at that year's screen count${fc.growth ? `, adding ${fc.growth.toLocaleString('en-US')} a year from year 2` : ''}</caption>
+      <thead><tr><th scope="col">Year</th><th scope="col">Screens</th><th scope="col">Cloud plan</th>${fc.labels.map((l) => h`<th scope="col">${l}</th>`)}</tr></thead>
+      <tbody>${fc.rows.map((r) => h`<tr><th scope="row">${r.year}</th><td>${r.screens.toLocaleString('en-US')}</td><td>${r.plans[2]}</td>${r.costs.map((c) => h`<td>${cell(c)}</td>`)}</tr>`)}
+      <tr class="fw-total"><th scope="row">Total</th><td></td><td></td>${fc.totals.map((t) => h`<td>${cell(t)}</td>`)}</tr></tbody></table></div>`;
+  }
+
+  const FOURWAY_ASSUMPTIONS = Object.freeze([
+    'US dollars, before tax, hardware, setup fees and negotiated discounts.',
+    'Annual figures use each provider\'s annual rate; ScreenTinker Cloud uses its published yearly price, not twelve monthly payments.',
+    'With single sign-on required, each service uses its cheapest plan with verified SAML single sign-on; without it, its cheapest plan that fits, free tiers included.',
+    'A capability or price a provider does not document counts as unavailable, never as included or free.',
+    'Plan minimums are billed: a plan that bills more screens than you run shows both counts.',
+    'The storage requirement filters ScreenTinker plans only; competitors\' storage terms are not comparable (unlimited fair use, or conflicting pages).',
+    'Hardware offers and unverified credits are never subtracted; enter a confirmed credit as a first-year credit.',
+    'Custom quotes are a monthly equivalent and stay flat in every year.',
+    'Switching costs fall in year one and apply to either ScreenTinker option; credits fall in year one.',
+    'Self-hosting is never free: the default is a modest server plus admin time, scaled to the screen count.',
+    'In the forecast, new screens start in year two and prices stay as they are today; a year that needs a quote leaves that column unknown from then on.',
+  ]);
+
+  /* Sources and review dates, from the data (each vendor's own pages). */
+  function renderSources(data) {
+    const providers = FOURWAY_PROVIDERS.map((id) => providerById(data.competitors, id)).filter(Boolean);
+    const statusWords = { published: 'published', conflicting: 'conflicting on the vendor\'s pages', not_published: 'not published' };
+    return h`<ul class="fw-sources">
+      <li><strong>${ST_TM} Cloud:</strong> our live plan list (${link('/pricing#plans', 'plans')}); features from our feature table${data.matrix && data.matrix.reviewed ? `, reviewed ${data.matrix.reviewed}` : ''} (${link('/solutions/enterprise-digital-signage.html#sso', 'single sign-on and roles')}).</li>
+      ${providers.map((p) => h`<li><strong>${tmName(p)}:</strong> ${p.sources[0] ? link(p.sources[0].url, 'official pricing page') : 'no source on file'}, reviewed ${p.reviewed || data.competitors.reviewed || 'n/a'}.
+        Monthly prices: ${p.plans.filter((x) => !x.quoteOnly).map((x) => `${x.label} ${statusWords[x.monthlyPriceStatus] || x.monthlyPriceStatus}`).join('; ')}.${p.ssoNote ? ' ' + p.ssoNote : ''}</li>`)}
+      </ul>
+      <ul class="fw-assumptions">${FOURWAY_ASSUMPTIONS.map((a) => h`<li>${a}</li>`)}</ul>`;
+  }
+
+  /* CSV/text rows of exactly what the page shows. */
+  function fourWayRows(res, fc, data, date) {
+    const rows = [];
+    const push = (...r) => rows.push(r);
+    push('Report', 'Date', date || '');
+    push('Scenario', 'Screens', String(res.screens));
+    push('Scenario', 'SAML single sign-on required', res.state.sso ? 'yes' : 'no');
+    push('Scenario', 'Billing', res.annual ? 'annual' : 'monthly');
+    if (res.state.storageGb != null) push('Scenario', 'Cloud storage required (GB)', String(res.state.storageGb));
+    for (const o of res.options) {
+      push(o.label, 'Plan', o.planLabel);
+      push(o.label, res.annual ? 'Per year (USD)' : 'Per month (USD)', csvMoney(o.periodCents));
+      push(o.label, 'Monthly equivalent (USD)', csvMoney(o.monthlyEqCents));
+      push(o.label, 'Per screen per month (USD)', csvMoney(o.perScreenCents));
+      push(o.label, 'First-year cash (USD)', csvMoney(o.firstYearCents));
+      push(o.label, 'Billing terms', o.terms);
+      if (o.vsCloud && isCents(o.vsCloud.cents)) {
+        push(o.label, 'Cloud difference (USD)', csvMoney(o.vsCloud.cents), o.vsCloud.cents > 0 ? 'Cloud costs less' : o.vsCloud.cents < 0 ? 'Cloud costs more' : 'same',
+          o.vsCloud.percent == null ? o.vsCloud.percentNote : `${Math.abs(o.vsCloud.percent).toFixed(1)}%`, o.vsCloud.certain ? '' : 'monthly price may be higher at checkout');
+      }
+    }
+    for (const r of fc.rows) push('Forecast', `Year ${r.year} (${r.screens} screens; Cloud ${r.plans[2]})`, ...r.costs.map(csvMoney));
+    push('Forecast', 'Total', ...fc.totals.map(csvMoney));
+    for (const a of FOURWAY_ASSUMPTIONS) push('Assumptions', '', a);
+    for (const id of FOURWAY_PROVIDERS) {
+      const p = providerById(data.competitors, id);
+      if (p) push('Sources', tmName(p), p.sources[0] ? p.sources[0].url : '', `reviewed ${p.reviewed || data.competitors.reviewed || 'n/a'}`);
+    }
+    push('Notice', '', TM_NOTICE);
+    return rows;
+  }
+
+  /*
+   * The "Find your cloud plan" cards, from the plan rows (API shape, dollars). The SAME markup on the
+   * server ({{pricing:plans}}) and in the page (js/pricing-page.js passes the running sale), so the page
+   * never disagrees with itself as it loads. `featured` is a plan id chosen by the caller.
+   */
+  function renderPlanCards(rows, { cycle = 'annual', sale = null, featured = null, fitId = null } = {}) {
+    const money = (n) => '$' + Number(n).toLocaleString('en-US', Number(n) % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {});
+    const saleMoney = (n) => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const covers = (p) => !!sale && p.price_monthly > 0 && (sale.cycles === 'both' || sale.cycles === (cycle === 'annual' ? 'yearly' : 'monthly'))
+      && (!sale.plan_ids || !sale.plan_ids.length || sale.plan_ids.includes(p.id));
+    const cut = (n) => Math.round(Number(n) * (100 - sale.percent_off)) / 100;
+    const saleNote = () => (sale.duration === 'forever' ? 'Sale price for as long as you subscribe'
+      : sale.duration === 'repeating' ? `Sale price for your first ${Number(sale.duration_in_months)} months`
+        : (cycle === 'annual' ? 'Sale price for your first year' : 'Sale price for your first month'));
+    const perScreen = (p) => (p.max_devices > 1 && p.price_yearly > 0 ? (p.price_yearly / p.max_devices / 12).toFixed(2) : null);
+    const foreverYearly = (p) => !!sale && sale.duration === 'forever' && (sale.cycles === 'both' || sale.cycles === 'yearly')
+      && (!sale.plan_ids || !sale.plan_ids.length || sale.plan_ids.includes(p.id));
+    const perScreenLine = (p, onSale) => {
+      const ps = perScreen(p);
+      if (!ps) return '';
+      if (foreverYearly(p)) return h`<div class="per-screen"><strong>$${(cut(p.price_yearly) / p.max_devices / 12).toFixed(2)}</strong> per screen / month at ${p.max_devices} screens, billed annually</div>`;
+      if (onSale) {
+        const yearly = cycle === 'annual' && p.price_yearly > 0;
+        const salePs = (yearly ? cut(p.price_yearly) / 12 : cut(p.price_monthly)) / p.max_devices;
+        const period = sale.duration === 'forever' ? 'for as long as you subscribe' : sale.duration === 'repeating' ? `your first ${Number(sale.duration_in_months)} months` : (yearly ? 'your first year' : 'your first month');
+        return h`<div class="per-screen"><strong>$${salePs.toFixed(2)}</strong> per screen ${yearly ? '/ month ' : ''}${period}, then <strong>$${ps}</strong> per screen / month billed annually (${p.max_devices} screens)</div>`;
+      }
+      return h`<div class="per-screen"><strong>$${ps}</strong> per screen / month at ${p.max_devices} screens, billed annually</div>`;
+    };
+    const storageText = (mb) => (mb === -1 ? 'Unlimited' : mb >= 1024 ? `${mb / 1024} GB` : `${mb} MB`);
+    const card = (p) => {
+      const annual = p.price_yearly > 0;
+      const save = annual ? Math.round((1 - p.price_yearly / (p.price_monthly * 12)) * 100) : 0;
+      const onSale = covers(p);
+      let headline;
+      let second;
+      if (p.price_monthly > 0 && cycle === 'annual' && annual) {
+        headline = onSale ? h`<span class="was">${money(p.price_yearly)}</span>${saleMoney(cut(p.price_yearly))}<span>/year</span>` : h`${money(p.price_yearly)}<span>/year</span>`;
+        second = `${money(p.price_monthly)}/month billed monthly`;
+      } else if (p.price_monthly > 0) {
+        headline = onSale ? h`<span class="was">${money(p.price_monthly)}</span>${saleMoney(cut(p.price_monthly))}<span>/mo</span>` : h`${money(p.price_monthly)}<span>/mo</span>`;
+        second = annual ? `or ${money(p.price_yearly)}/year (save ${save}%)` : raw('&nbsp;');
+      } else {
+        headline = raw('Free<span></span>');
+        second = raw('&nbsp;');
+      }
+      const fit = fitId && p.id === fitId;
+      const n = Number(p.max_devices);
+      return h`
+        <div class="price-card${p.name === featured || p.id === featured ? ' featured' : ''}${fit ? ' fit' : ''}">
+          ${onSale ? h`<span class="off">&minus;${Number(sale.percent_off)}%</span>` : ''}
+          <h3>${p.display_name}</h3>
+          <div class="price">${headline}</div>
+          <div class="yearly">${second}</div>
+          ${onSale ? h`<div class="sale-note">${saleNote()}</div>` : ''}
+          ${perScreenLine(p, onSale)}
+          <ul>
+            <li>${n === -1 ? 'Unlimited' : n} device${n !== 1 ? 's' : ''}</li>
+            <li>${storageText(Number(p.max_storage_mb))} storage</li>
+            <li>Remote control &amp; live view</li>
+            ${p.remote_url ? raw('<li>Remote URL streaming</li>') : ''}
+            ${p.priority_support ? raw('<li>Priority support</li>') : ''}
+          </ul>
+          ${fit ? raw('<p class="fit-mark">&#10003; Your fit</p>') : (n > 0 ? h`<button type="button" class="try" data-try="${n}">Try ${n} screen${n === 1 ? '' : 's'} in the calculator</button>` : '')}
+          <a href="/app#/login" data-cta="pricing-${p.name}" class="btn ${p.price_monthly > 0 ? 'btn-primary' : 'btn-outline'}">${p.price_monthly > 0 ? 'Start Trial' : 'Get Started'}</a>
+        </div>
+      `;
+    };
+    return h`${rows.map(card)}`;
+  }
+
+  /* The included-features table: managed Cloud vs the MIT edition on your own server. */
+  const INCLUDED_FEATURES = Object.freeze(['sso_saml', 'sso_oidc', 'roles', 'approvals', 'rollback', 'activity_log', 'passkeys']);
+  function renderIncluded({ plans, matrix }) {
+    const hosted = plans.filter((p) => !p.quote);
+    const first = hosted[0] || null;
+    const rowFor = (id) => {
+      const f = matrix.byId.get(id);
+      if (!f) return null;
+      const cloudTiers = hosted.filter((p) => ['ok', 'note'].includes(ST_STATUS[stStatus(matrix, id, p.id, p)]));
+      const cloudText = !cloudTiers.length ? 'Not verified' : (cloudTiers.length === hosted.length ? `Every plan${first ? `, ${first.label} included` : ''}` : `From ${cloudTiers[0].label}`);
+      const self = stStatus(matrix, id, 'self_hosted');
+      const selfNote = self === 'configurable' ? (/HTTPS/.test(f.note || '') ? 'Needs HTTPS on your server' : 'Needs setup on your server') : (STATUS_WORDS[self] || self);
+      const limit = /kept for (\d+ days)/.exec(f.note || '');
+      return h`<tr><th scope="row">${f.label}</th><td>${cloudText}${limit ? ` (kept ${limit[1]})` : ''}</td><td>${selfNote}${limit ? ` (kept ${limit[1]})` : ''}</td>
+        <td>${f.docs.length ? link(f.docs[0].url, 'Docs') : 'n/a'}${f.evidence.length ? h`, ${link(f.evidence[0].url, 'source')}` : ''}</td></tr>`;
+    };
+    return h`<div class="fw-scroll"><table class="fw-table">
+      <caption>What is included: ${ST_TM} Cloud (we run it) and the MIT-licensed edition on your own server</caption>
+      <thead><tr><th scope="col">Feature</th><th scope="col">${ST_TM} Cloud</th><th scope="col">Self-hosted</th><th scope="col">Evidence</th></tr></thead>
+      <tbody>${INCLUDED_FEATURES.map(rowFor).filter(Boolean)}</tbody></table></div>
+      <ul class="fw-notes">
+        <li>Cloud includes the servers, updates, backups and monitoring. Self-hosted, the software is free under the MIT licence and you run the server, updates, backups and security.</li>
+        <li>Your identity provider (Entra ID, Okta, Google and others) may charge for its own licences; that cost is separate on every option.</li>
+        <li>Having SAML single sign-on on every plan is not full enterprise parity: a support agreement, contract terms and onboarding come with an enterprise agreement.</li>
+      </ul>`;
+  }
+
   /* ═════════════════════════════ page wiring ═════════════════════════════ */
 
   function getJson(url) {
@@ -1117,11 +1597,156 @@
   function mountPricing(doc) {
     const sso = doc.getElementById('sso-cost');
     const feats = doc.getElementById('features-included');
-    if (!sso && !feats) return;
+    const included = doc.getElementById('fw-included');
+    const sources = doc.getElementById('fw-sources');
+    if (!sso && !feats && !included && !sources) return;
     loadData(doc).then((data) => {
       if (!data.plans.length) return;           // keep the static text
       if (sso && data.competitors.present && data.matrix.present) setHtml(sso, renderSsoSection(ssoComparison({ ...data, today: new Date().toISOString().slice(0, 10) })));
       if (feats && data.matrix.present) setHtml(feats, renderFeatureTable(data));
+      if (included && data.matrix.present) setHtml(included, renderIncluded(data));
+      if (sources && data.competitors.present) setHtml(sources, renderSources(data));
+    });
+  }
+
+  /*
+   * The pricing page's four-way calculator. Reads the form into ONE state (readFourWay), computes ONE
+   * result (computeFourWay), and draws the cards, the note, the plan fit line, the forecast and the plan
+   * cards' billing from it. Nothing typed goes to the URL, storage, analytics or logs.
+   */
+  function mountFourWay(doc) {
+    const form = doc.getElementById('fw-form');
+    if (!form || form.dataset.mounted) return;
+    form.dataset.mounted = '1';
+    const $ = (id) => doc.getElementById(id);
+    const win = typeof window !== 'undefined' ? window : null;
+    const reduceMotion = !!(win && win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    let data = null;
+    let last = null;
+    let billing = ($('cycleMonthly') && $('cycleMonthly').getAttribute('aria-pressed') === 'true') ? 'monthly' : 'annual';
+    const ACCORDION = ['fw-storage', 'fw-switching', 'fw-server', 'fw-hours', 'fw-rate',
+      ...FOURWAY_PROVIDERS.flatMap((id) => [`fw-quote-${id}`, `fw-addons-${id}`, `fw-credit-${id}`])];
+    const MSG = { screens: 'fw-screens', storageGb: 'fw-storage', switching: 'fw-switching', server: 'fw-server', hours: 'fw-hours', rate: 'fw-rate', growth: 'fw-growth',
+      ...Object.fromEntries(FOURWAY_PROVIDERS.flatMap((id) => [[`quote_${id}`, `fw-quote-${id}`], [`addons_${id}`, `fw-addons-${id}`], [`credit_${id}`, `fw-credit-${id}`]])) };
+    const val = (id) => ($(id) ? $(id).value : '');
+
+    function readRaw() {
+      const raw = {
+        screens: val('fw-screens'), sso: !!($('fw-sso') && $('fw-sso').checked), billing,
+        storageGb: val('fw-storage'), switching: val('fw-switching'), server: val('fw-server'), hours: val('fw-hours'), rate: val('fw-rate'),
+        growth: val('fw-growth'), years: val('fw-years'),
+      };
+      for (const id of FOURWAY_PROVIDERS) {
+        raw[`quote_${id}`] = val(`fw-quote-${id}`);
+        raw[`addons_${id}`] = val(`fw-addons-${id}`);
+        raw[`credit_${id}`] = val(`fw-credit-${id}`);
+      }
+      return raw;
+    }
+
+    function update() {
+      const { state, messages } = readFourWay(readRaw());
+      for (const [key, id] of Object.entries(MSG)) {
+        const msg = $(`${id}-msg`);
+        const input = $(id);
+        const text = messages[key] || '';
+        if (msg) { msg.textContent = text; msg.hidden = !text; }
+        if (input) { if (text) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); }
+      }
+      const slider = $('fw-slider');
+      if (slider) {
+        slider.value = String(Math.min(state.screens, FOURWAY_SLIDER_MAX));
+        slider.setAttribute('aria-valuetext', state.screens > FOURWAY_SLIDER_MAX ? `${state.screens.toLocaleString('en-US')} screens (the slider stops at ${FOURWAY_SLIDER_MAX})` : screensWord(state.screens));
+      }
+      for (const [which, id] of [['monthly', 'cycleMonthly'], ['annual', 'cycleAnnual']]) if ($(id)) $(id).setAttribute('aria-pressed', String(billing === which));
+      const g = suggestSelfHosted(state.screens);
+      if ($('fw-self-suggest')) {
+        $('fw-self-suggest').textContent = `Blank fields use the suggestion for ${screensWord(state.screens)}: a ${formatCents(g.infraCents + g.backupCents)} a month server or VPS with storage and backups, and ${g.hours} hour${g.hours === 1 ? '' : 's'} of admin a month at ${formatCents(g.hourlyCents)} an hour. Self-hosting is never free.`;
+      }
+      if (!data) return;
+      const res = computeFourWay(state, data);
+      const fc = forecastFourWay(state, data);
+      last = { res, fc };
+      setHtml($('fw-results'), renderFourWayCards(res));
+      if ($('fw-note') && $('fw-note').textContent !== res.summary) $('fw-note').textContent = res.summary;
+      if ($('plan-fit')) $('plan-fit').textContent = planFitText(res);
+      if ($('plans-cycle')) $('plans-cycle').textContent = res.annual ? 'Annual billing' : 'Monthly billing';
+      if ($('fw-forecast')) setHtml($('fw-forecast'), renderForecast(fc));
+      const fitId = res.cloud.status === 'priced' && res.cloud.plan ? res.cloud.plan.id : null;
+      if (win) {
+        win.__stFourWay = { fitId, billing };
+        if (typeof win.__stPricingSetCycle === 'function') win.__stPricingSetCycle(billing, fitId);
+      }
+    }
+
+    let timer = null;
+    const soon = () => { clearTimeout(timer); timer = setTimeout(update, 120); };
+    const setScreens = (n) => {
+      const v = Math.max(LIMITS.screens.min, Math.min(LIMITS.screens.max, Math.round(Number(n) || 1)));
+      $('fw-screens').value = String(v);
+      update();
+    };
+    const current = () => { const n = parseNumber(val('fw-screens')); return n >= 1 ? Math.ceil(n) : 1; };
+    $('fw-minus').addEventListener('click', () => setScreens(current() - 1));
+    $('fw-plus').addEventListener('click', () => setScreens(current() + 1));
+    $('fw-screens').addEventListener('input', soon);
+    $('fw-screens').addEventListener('change', update);
+    $('fw-slider').addEventListener('input', () => setScreens($('fw-slider').value));
+    $('fw-sso').addEventListener('change', update);
+    for (const [which, id] of [['monthly', 'cycleMonthly'], ['annual', 'cycleAnnual']]) {
+      if ($(id)) $(id).addEventListener('click', () => { billing = which; update(); });
+    }
+    for (const id of [...ACCORDION, 'fw-growth']) if ($(id)) $(id).addEventListener('input', soon);
+    if ($('fw-years')) $('fw-years').addEventListener('change', update);
+    form.addEventListener('submit', (e) => { e.preventDefault(); update(); });
+
+    // Reset: exactly the defaults, and the accordion and forecast cleared.
+    $('fw-reset').addEventListener('click', () => {
+      const d = fourWayDefaults();
+      $('fw-screens').value = String(d.screens);
+      $('fw-sso').checked = d.sso;
+      billing = d.billing;
+      for (const id of ACCORDION) if ($(id)) $(id).value = '';
+      if ($('fw-growth')) $('fw-growth').value = String(d.growth);
+      if ($('fw-years')) $('fw-years').value = String(d.years);
+      if ($('fw-more')) $('fw-more').open = false;
+      update();
+    });
+
+    // A plan card's "Try N screens": that plan's capacity in the calculator, then back up to it.
+    doc.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest && e.target.closest('[data-try]');
+      if (!b) return;
+      setScreens(Number(b.getAttribute('data-try')));
+      const target = $('calculator');
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+      $('fw-screens').focus({ preventScroll: true });
+    });
+
+    // Exports: all local.
+    if ($('fw-print')) $('fw-print').addEventListener('click', () => { if (win && win.print) win.print(); });
+    if ($('fw-csv')) {
+      $('fw-csv').addEventListener('click', () => {
+        if (!last || !data) return;
+        const blob = new Blob([toCsv(fourWayRows(last.res, last.fc, data, new Date().toISOString().slice(0, 10)))], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = doc.createElement('a');
+        // security-ok(url-sink): url is a blob: URL from URL.createObjectURL of the CSV built here, never input.
+        a.href = url;
+        a.download = 'screentinker-pricing-comparison.csv';
+        doc.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        if ($('fw-export-msg')) $('fw-export-msg').textContent = 'CSV downloaded. Nothing was sent anywhere.';
+      });
+    }
+
+    update();
+    loadData(doc).then((d) => {
+      if (!d.plans.length || !d.competitors.present) return;   // keep the server-drawn comparison
+      data = d;
+      update();
     });
   }
 
@@ -1436,6 +2061,8 @@
     suggestSelfHosted, yearCounts, compute, breakEven, payback, keepAdvice,
     csvCell, reportRows, toCsv, toText, assumptionsList,
     esc, h, raw, safeHref, ssoComparison, threeYearClaim, renderSsoSection, ADVANCED_EXAMPLE_REQS, SSO_REQS, MATRIX_ALIASES, rivalSource, featureTable, renderFeatureTable, renderResults, summaryText,
-    plansFromPageJson, mountCalculator, mountPricing,
+    plansFromPageJson, mountCalculator, mountPricing, mountFourWay,
+    FOURWAY_PROVIDERS, FOURWAY_SLIDER_MAX, FOURWAY_YEARS, FOURWAY_ASSUMPTIONS, fourWayDefaults, readFourWay, computeFourWay, forecastFourWay,
+    renderFourWayCards, planFitText, renderForecast, renderSources, renderPlanCards, renderIncluded, fourWayRows, rivalRate,
   };
 }));

@@ -22,6 +22,9 @@
  *   {{rival:<vendor>.rate}}      the per-screen monthly range                     $8-12
  *   {{rival:<vendor>.top_year@<n>}} the upper rate only, for a year (the live-data tier)  $2,640
  *   {{pricing:sso}} / {{pricing:features}}  the pricing page's SSO-cost and included-features sections (HTML)
+ *   {{pricing:fourway}} {{pricing:fourway-note}} {{pricing:plans}} {{pricing:fit}} {{pricing:forecast}}
+ *   {{pricing:sources}} {{pricing:included}}  the four-way comparison in its default state (22 screens,
+ *                                SAML SSO, annual), rendered with the page's own code (HTML)
  *   {{crossover:<vendor>}}       the screen count from which the vendor's cheapest rate costs more
  *                                than the Pro plan each month                    13
  * <n> is a plan id (its screen count) or a whole number.
@@ -110,7 +113,7 @@ function resolve(kind, body, plansIn) {
     return null;
   }
   if (kind === 'cards' && body === 'visible') return planCards(plansIn || {});
-  if (kind === 'pricing' && (body === 'sso' || body === 'features')) return pricingSection(body, plansIn || {});
+  if (kind === 'pricing' && PRICING_SECTIONS.includes(body)) return pricingSection(body, plansIn || {});
   if (kind === 'crossover') {
     const r = rivals.VENDORS[body];
     const pro = plans.pro;
@@ -181,22 +184,55 @@ function pricingInputs() {
   pricingDataAt = Date.now();
   return pricingData;
 }
+const PRICING_SECTIONS = ['sso', 'features', 'fourway', 'fourway-note', 'plans', 'fit', 'forecast', 'sources', 'included'];
+// The pricing page's "Most popular" plan, as js/pricing-page.js and planCards() above name it.
+const FEATURED_PLAN = 'pro';
+/*
+ * The four-way comparison and its companions are the DEFAULT STATE of the page's calculator
+ * (calc.fourWayDefaults(): 22 screens, SAML SSO, annual billing), so a visitor without JavaScript and a
+ * search engine read exactly what the script would draw before anyone touches a control.
+ */
 function pricingSection(which, plans) {
   try {
-    const rows = Object.values(plans).filter((p) => p && !isHidden(p));
+    const rows = Object.values(plans).filter((p) => p && !isHidden(p) && (p.active === undefined || Number(p.active) === 1))
+      .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
     if (!rows.length) throw new Error('no plans');
     const { calc, matrix, competitors } = pricingInputs();
     const d = { plans: calc.normalisePlans(rows), matrix: calc.normaliseMatrix(matrix), competitors: calc.normaliseCompetitors(competitors) };
-    const out = which === 'sso'
-      ? calc.renderSsoSection(calc.ssoComparison({ ...d, today: new Date().toISOString().slice(0, 10) }))
-      : calc.renderFeatureTable(d);
+    const today = new Date().toISOString().slice(0, 10);
+    let out;
+    if (which === 'sso') out = calc.renderSsoSection(calc.ssoComparison({ ...d, today }));
+    else if (which === 'features') out = calc.renderFeatureTable(d);
+    else if (which === 'included') out = calc.renderIncluded(d);
+    else if (which === 'sources') out = calc.renderSources(d);
+    else {
+      const state = calc.fourWayDefaults();
+      const res = calc.computeFourWay(state, d, today);
+      if (which === 'fourway') out = calc.renderFourWayCards(res);
+      else if (which === 'fourway-note') out = calc.esc(res.summary);
+      else if (which === 'fit') out = calc.esc(calc.planFitText(res));
+      else if (which === 'forecast') out = calc.renderForecast(calc.forecastFourWay(state, d));
+      else if (which === 'plans') {
+        const visible = rows.filter((p) => !isQuoteSlot(p) && calc.normalisePlans([p]).length);
+        out = calc.renderPlanCards(visible, { cycle: state.billing, featured: FEATURED_PLAN, fitId: res.cloud.plan && res.cloud.status === 'priced' ? res.cloud.plan.id : null });
+      }
+    }
     const html = typeof out === 'string' ? out : out && out.s;
     if (typeof html === 'string' && html) return html;
   } catch (e) { /* fall through to the plain fallback */ }
-  // Data missing or unreadable: no comparison, no claim, but the way to the calculator stays.
-  return which === 'sso'
-    ? '<p><a class="btn btn-outline" href="/guides/digital-signage-without-per-screen-fees.html#scenario=sso-22">Work out the cost in the calculator</a></p>'
-    : '<p>See the <a href="/solutions/enterprise-digital-signage.html#security-by-plan">security controls on every plan</a>.</p>';
+  // Data missing or unreadable: no comparison and no claim, but a way forward.
+  const FALLBACK = {
+    sso: '<p><a class="btn btn-outline" href="/guides/digital-signage-without-per-screen-fees.html#scenario=sso-22">Work out the cost in the calculator</a></p>',
+    features: '<p>See the <a href="/solutions/enterprise-digital-signage.html#security-by-plan">security controls on every plan</a>.</p>',
+    included: '<p>See the <a href="/solutions/enterprise-digital-signage.html#security-by-plan">security controls on every plan</a>.</p>',
+    fourway: '<p class="fw-fallback">The comparison could not be prepared just now. Our plans are listed below, and the calculator works it out in your browser.</p>',
+    'fourway-note': '',
+    plans: '<p>Our plans could not be listed just now. <a href="/app#/login">Start a free trial</a> or <a href="#enterprise-contact">talk to us</a>.</p>',
+    fit: '',
+    forecast: '<p>The forecast is worked out in your browser.</p>',
+    sources: '<p>Sources and review dates are listed in the calculator.</p>',
+  };
+  return FALLBACK[which] || '';
 }
 
 const warned = new Set();

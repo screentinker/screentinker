@@ -7,13 +7,14 @@
   <meta name="description" content="Flat hosted plans with no per-screen fees, a free plan, or self-host free under MIT with unlimited screens. Start a 14-day Pro trial, no credit card.">
   <link rel="canonical" href="https://screentinker.com/pricing">
   <link rel="alternate" type="text/markdown" href="https://screentinker.com/pricing.md">
-  <meta name="theme-color" content="#07070d">
+  <meta name="theme-color" content="#f6f9f8">
   <meta property="og:title" content="ScreenTinker pricing: pay for a plan, not for every screen">
   <meta property="og:description" content="Flat hosted plans, a free plan, or self-host free with unlimited screens.">
   <meta property="og:image" content="https://screentinker.com/assets/og-home.jpg">
-  <!-- Every price, screen count and storage figure below is a plan token, filled from the plans
-       table when the page is sent (server/lib/plan-copy.js). Competitor rates come from
-       server/lib/competitor-prices.js. Never type a figure into this page. -->
+  <!-- Every price, screen count and storage figure below comes from the plans table: plan tokens and
+       the pricing sections filled when the page is sent (server/lib/plan-copy.js), drawn with
+       js/cost-calculator.js. Competitor figures come from data/competitor-pricing.json. Never type a
+       figure into this page. -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -31,177 +32,282 @@
   }
   </script>
   <style>
+    /* Light pricing page. Text colours are chosen for WCAG AA contrast on their own backgrounds. */
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    :root { --bg: #07070d; --bg-soft: #0f0f18; --card: #161624; --accent: #a855f7; --accent-2: #7c3aed; --link: #c4b5fd; --text: #f8fafc; --muted: #94a3b8; --border: #262636; --green: #34d399; }
+    :root { --bg: #f6f9f8; --ink: #102f32; --muted: #4a6264; --green: #00745e; --green-2: #00634f; --line: #d6e2de; --card: #fff; --mint: #ddfbee;
+            --panel: #0e3036; --panel-2: #134449; --panel-ink: #ffffff; --panel-muted: #c3d7d5; --focus: #0b5cad; }
     html { scroll-behavior: smooth; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
-    a { color: var(--link); text-decoration: none; }
-    nav { position: sticky; top: 36px; z-index: 100; background: rgba(7,7,13,0.8); backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); }
-    .nav-inner { max-width: 1200px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
-    .logo { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 8px; color: var(--text); }
-    .nav-links { display: flex; gap: 32px; font-size: 14px; }
-    .nav-links a { color: var(--muted); transition: color 0.2s; }
-    .nav-links a:hover, .nav-links a[aria-current] { color: var(--text); }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 22px; border-radius: 12px; font-weight: 600; font-size: 15px; border: none; cursor: pointer; transition: all 0.2s; }
-    .btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: white; box-shadow: 0 4px 20px rgba(168,85,247,0.3); }
-    .btn-primary:hover { filter: brightness(1.1); transform: translateY(-1px); }
-    .btn-outline { background: rgba(255,255,255,0.04); color: var(--text); border: 1px solid var(--border); }
-    .btn-outline:hover { border-color: var(--accent); background: rgba(168,85,247,0.08); }
-    .wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
-    .head { text-align: center; padding: 96px 24px 56px; background: radial-gradient(800px 380px at 50% 0%, rgba(168,85,247,0.16), transparent 70%); }
-    .kicker { font-size: 12.5px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--link); }
-    h1 { font-size: clamp(36px, 5vw, 60px); font-weight: 800; letter-spacing: -1.5px; line-height: 1.05; margin: 14px auto 16px; max-width: 820px; }
-    .head p { color: var(--muted); font-size: 18.5px; max-width: 640px; margin: 0 auto; }
-    .cycle { display: inline-flex; margin-top: 30px; padding: 4px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); }
-    .cycle button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; padding: 8px 18px; border-radius: 999px; cursor: pointer; }
-    .cycle button[aria-pressed="true"] { background: rgba(168,85,247,0.18); color: var(--text); }
-    .plans { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-top: 8px; }
-    .plan { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 26px 22px; display: flex; flex-direction: column; gap: 6px; }
-    .plan h2 { font-size: 16px; font-weight: 600; color: var(--muted); }
-    .price { font-size: 38px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; margin-top: 6px; }
-    .price small { font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
-    .price-word { font-size: 30px; }
-    .alt { color: var(--muted); font-size: 13px; min-height: 20px; }
-    .plan ul { list-style: none; margin: 14px 0 20px; display: grid; gap: 8px; font-size: 14.5px; color: #d6d3e6; }
-    .plan li::before { content: '\2713'; color: var(--link); margin-right: 8px; font-weight: 700; }
-    .plan .btn { margin-top: auto; }
-    .plan.featured { border-color: rgba(168,85,247,0.6); background: linear-gradient(180deg, #1c1631, var(--card)); box-shadow: 0 24px 60px -24px rgba(168,85,247,0.45); position: relative; }
-    .tag { position: absolute; top: -12px; left: 22px; font-size: 11.5px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; padding: 4px 10px; border-radius: 999px; }
-    .home-note { text-align: center; color: var(--muted); font-size: 14.5px; margin-top: 18px; }
-    .selfhost { margin-top: 28px; display: grid; grid-template-columns: 1.3fr 1fr; gap: 28px; align-items: center; background: linear-gradient(135deg, rgba(52,211,153,0.08), rgba(168,85,247,0.06)); border: 1px solid rgba(52,211,153,0.3); border-radius: 20px; padding: 34px; }
-    .selfhost h2 { font-size: 28px; letter-spacing: -.5px; }
-    .selfhost p { color: var(--muted); margin: 8px 0 18px; }
-    .selfhost .big { font-size: 48px; font-weight: 800; color: var(--green); line-height: 1; }
-    .selfhost ul { list-style: none; display: grid; gap: 8px; color: #d6d3e6; font-size: 15px; }
-    .selfhost li::before { content: '\2713'; color: var(--green); margin-right: 8px; font-weight: 700; }
-    .section { padding: 96px 0 0; }
-    .section h2.title { font-size: clamp(28px, 3.4vw, 40px); font-weight: 800; letter-spacing: -1px; text-align: center; margin-bottom: 10px; }
-    .section .sub { text-align: center; color: var(--muted); margin-bottom: 40px; }
-    .included { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-    .included div { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; }
-    .included b { display: block; margin-bottom: 4px; }
-    .included span { color: var(--muted); font-size: 14.5px; }
-    .math { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-    .math div { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 22px; }
-    .math .us { border-color: rgba(52,211,153,0.45); }
-    .math .who { color: var(--muted); font-size: 14px; }
-    .math .amt { font-size: 26px; font-weight: 800; margin-top: 4px; white-space: nowrap; }
-    .math .us .amt { color: var(--green); }
-    .fine { color: #858d9c; font-size: 12.5px; text-align: center; margin-top: 16px; }
-    .faq { max-width: 820px; margin: 0 auto; display: grid; gap: 12px; }
-    .faq details { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 14px; padding: 18px 22px; }
-    .faq summary { cursor: pointer; font-weight: 650; font-size: 16.5px; }
-    .faq details p { color: var(--muted); margin-top: 10px; }
-    .final { text-align: center; padding: 96px 24px 110px; }
-    .final h2 { font-size: clamp(28px, 3.4vw, 42px); font-weight: 800; letter-spacing: -1px; }
-    .final p { color: var(--muted); margin: 10px 0 26px; }
-    .final .row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
-    footer { border-top: 1px solid var(--border); padding: 60px 24px 40px; background: var(--bg-soft); }
-    .footer-grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 40px; }
-    .footer-grid h3 { margin-bottom: 14px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); }
-    .footer-grid a { display: block; color: var(--muted); font-size: 14.5px; margin-bottom: 10px; }
-    .footer-grid a:hover { color: var(--text); }
-    /* Plan cards (drawn by the server, then by the script) */
-    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
-    .price-card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 26px 22px; position: relative; display: flex; flex-direction: column; transition: border-color .2s, transform .2s; }
-    .price-card:hover { border-color: rgba(168,85,247,0.45); transform: translateY(-2px); }
-    .price-card.featured { border-color: rgba(168,85,247,0.6); background: linear-gradient(180deg, #1c1631, var(--card)); box-shadow: 0 24px 60px -24px rgba(168,85,247,0.45); }
-    .price-card.featured::before { content: 'Most popular'; position: absolute; top: -12px; left: 22px; font-size: 11.5px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; padding: 4px 10px; border-radius: 999px; }
-    .price-card h3 { font-size: 16px; font-weight: 600; color: var(--muted); }
-    .price-card .price { font-size: 36px; font-weight: 800; letter-spacing: -1px; line-height: 1.15; margin-top: 8px; color: var(--text); }
-    .price-card .price span { font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
-    .price-card .yearly { color: var(--muted); font-size: 13px; min-height: 20px; margin: 2px 0 12px; }
-    .price-card .per-screen { background: rgba(52,211,153,0.07); border: 1px solid rgba(52,211,153,0.25); border-radius: 9px; padding: 8px 10px; font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-bottom: 12px; }
-    .price-card .per-screen strong { color: var(--green); font-variant-numeric: tabular-nums; }
-    .price-card ul { list-style: none; display: grid; gap: 7px; font-size: 14.5px; color: #d6d3e6; margin-bottom: 20px; }
-    .price-card li::before { content: '\2713'; color: var(--link); margin-right: 8px; font-weight: 700; }
-    .price-card .btn { margin-top: auto; }
-    .price-card .was { font-size: 18px; color: #858d9c; font-weight: 500; text-decoration: line-through; margin-right: 6px; }
-    .price-card .off { position: absolute; top: 14px; right: 14px; background: linear-gradient(135deg, var(--accent), #22c55e); color: #fff; font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px; }
-    .price-card .sale-note { font-size: 12.5px; color: #86efac; margin: -6px 0 12px; }
-    .pricing-tail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
-    .selfhost-card { background: linear-gradient(135deg, rgba(52,211,153,0.08), rgba(168,85,247,0.06)); border: 1px solid rgba(52,211,153,0.3); border-radius: 18px; padding: 26px 26px; display: flex; flex-direction: column; }
-    .selfhost-card h3 { font-size: 22px; }
-    .selfhost-card .big { font-size: 40px; font-weight: 800; color: var(--green); line-height: 1.1; margin: 6px 0 8px; }
-    .selfhost-card p { color: var(--muted); }
-    .selfhost-card .acts { margin-top: auto; padding-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
-    /* Sale banner + sale prices */
-    .sale-bar { position: sticky; top: 104px; z-index: 90; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 9px 16px; font-size: 14px; color: #fff; background: linear-gradient(90deg, #7c3aed, #a855f7, #16a34a); text-decoration: none; }
-    .sale-bar[hidden] { display: none; }
-    .sale-tag { background: #fff; color: #6d28d9; font-weight: 800; font-size: 12px; letter-spacing: .04em; padding: 2px 9px; border-radius: 999px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Arial, sans-serif; color: var(--ink); line-height: 1.55; font-size: 15px;
+           background: radial-gradient(ellipse 65% 420px at 50% 0%, #dcf7ed, transparent), var(--bg); }
+    a { color: var(--green); }
+    a:hover { color: var(--green-2); }
+    a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    [hidden] { display: none !important; }
+
+    /* Header (site nav, light) */
+    nav { position: sticky; top: 0; z-index: 100; background: rgba(255,255,255,0.94); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+    .nav-inner { max-width: 1180px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .logo { font-weight: 800; font-size: 19px; display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; letter-spacing: -0.4px; }
+    .logo svg { color: var(--green); }
+    .nav-links { display: flex; gap: 24px; font-size: 14px; flex-wrap: wrap; }
+    .nav-links a { color: var(--ink); text-decoration: none; font-weight: 600; }
+    .nav-links a:hover, .nav-links a[aria-current] { color: var(--green); text-decoration: underline; text-underline-offset: 4px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 18px; border-radius: 10px; font-weight: 650; font-size: 14.5px; border: 1px solid transparent; cursor: pointer; text-decoration: none; font-family: inherit; }
+    .btn-primary { background: var(--green); color: #fff; }
+    .btn-primary:hover { background: var(--green-2); color: #fff; }
+    .btn-outline { background: #fff; color: var(--ink); border-color: #b9cbc6; }
+    .btn-outline:hover { border-color: var(--green); color: var(--ink); }
+
+    /* Sale banner (lib/promotions.js). */
+    .sale-bar { position: sticky; top: 61px; z-index: 90; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 9px 16px; font-size: 14px; color: #fff; background: linear-gradient(90deg, var(--panel), var(--green-2)); text-decoration: none; }
+    .sale-tag { background: #fff; color: var(--green-2); font-weight: 800; font-size: 12px; padding: 2px 9px; border-radius: 999px; }
     .sale-head { font-weight: 700; }
     .sale-clock { font-variant-numeric: tabular-nums; font-weight: 700; background: rgba(0,0,0,.25); padding: 2px 10px; border-radius: 6px; }
     .sale-clock:empty { display: none; }
-    .sale-cta { font-weight: 600; opacity: .9; }
-    @media (max-width: 760px) { .pricing-tail { grid-template-columns: 1fr; } .sale-cta { display: none; } }
-    @media (max-width: 1040px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } .math { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 760px) { .nav-links { display: none; } .plans, .included, .selfhost, .math { grid-template-columns: 1fr; } .footer-grid { grid-template-columns: 1fr 1fr; } }
-    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:1000; padding:16px; }
-    .modal { background:var(--card); border:1px solid var(--border); border-radius:18px; width:100%; max-width:560px; max-height:90vh; overflow-y:auto; }
-    .modal-header { padding:20px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; }
-    .modal-header h3 { font-size:18px; margin:0; }
-    .modal-close { background:none; border:none; color:var(--muted); font-size:24px; cursor:pointer; padding:0; line-height:1; }
-    .modal-body { padding:20px 24px; }
-    .modal-description { color:var(--muted); font-size:14px; margin-bottom:16px; }
-    .modal-footer { padding:16px 24px; border-top:1px solid var(--border); display:flex; gap:12px; justify-content:flex-end; }
-    .modal-body label { display:block; margin-bottom:12px; font-size:13px; color:var(--text); }
-    .modal-body input, .modal-body select, .modal-body textarea { width:100%; margin-top:4px; padding:8px 10px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; font-size:14px; font-family:inherit; box-sizing:border-box; }
-    .modal-body input:focus, .modal-body select:focus, .modal-body textarea:focus { outline:none; border-color:var(--accent); }
-    .modal-body textarea { resize:vertical; }
-    .contact-status-success { color:#10b981; font-size:13px; }
-    .contact-status-error { color:#f87171; font-size:13px; }
 
-    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-    .fine a, .faq details p a, .selfhost-card p a { text-decoration: underline; text-underline-offset: 2px; }
-    .footer-grid h3 { font-size: 13px; }
-    /* Single sign-on cost and enterprise features (drawn by js/cost-calculator.js from the plans table,
-       data/feature-matrix.json and data/competitor-pricing.json). */
-    .sso-wrap { max-width: 1100px; margin: 0 auto; }
-    .sso-wrap > p, .sso-intro { color: var(--muted); max-width: 820px; margin: 0 auto 16px; text-align: center; }
-    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0 16px; }
-    .sso-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 760px; }
-    .sso-table caption { text-align: left; color: var(--muted); font-size: 13.5px; padding: 0 0 8px; }
-    .sso-table th, .sso-table td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
-    .sso-table thead th { background: var(--card); font-weight: 600; }
-    .sso-table tbody th { font-weight: 600; }
-    .sso-table .sso-us th, .sso-table .sso-us td { background: rgba(52,211,153,0.06); }
-    .sso-table small { color: var(--muted); }
-    .sso-table a, .sso-wrap a:not(.btn), .features-included a { text-decoration: underline; text-underline-offset: 2px; }
-    .sso-offers { margin: 6px 0 0 18px; font-size: 12.5px; color: var(--muted); }
+    .wrap { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+    .head { text-align: center; padding: 40px 20px 26px; }
+    .kicker { font-size: 11.5px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--green); }
+    h1 { font-size: clamp(32px, 4.4vw, 54px); font-weight: 800; letter-spacing: -0.045em; line-height: 1.1; margin: 10px auto 12px; max-width: 860px; }
+    .head p.lede { color: var(--muted); font-size: 17.5px; max-width: 680px; margin: 0 auto; }
+
+    /* The calculator: white controls panel over the dark results panel. */
+    .calc { background: var(--card); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; box-shadow: 0 15px 42px rgba(18,54,50,0.06), 0 2px 6px rgba(22,57,52,0.04); scroll-margin-top: 80px; }
+    .fw-controls { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 14px 32px; padding: 22px 28px 16px; align-items: start; }
+    .fw-row { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .fw-row h2 { font-size: 22px; letter-spacing: -0.03em; }
+    .plain { background: none; border: 0; color: var(--green); font-weight: 700; font-size: 14px; padding: 6px 8px; cursor: pointer; font-family: inherit; border-radius: 8px; }
+    .fw-label { display: block; font-weight: 650; font-size: 14px; margin-bottom: 6px; }
+    .fw-screens-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .step { display: inline-flex; align-items: center; border: 1px solid #b9cbc6; border-radius: 10px; background: #fff; }
+    .step button { background: none; border: 0; color: var(--green); font-size: 20px; font-weight: 700; width: 40px; height: 40px; cursor: pointer; border-radius: 9px; font-family: inherit; }
+    .step input { width: 84px; text-align: center; border: 0; font-size: 18px; font-weight: 700; color: var(--ink); padding: 6px 0; background: transparent; -moz-appearance: textfield; appearance: textfield; font-family: inherit; }
+    .step input::-webkit-inner-spin-button, .step input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type=range] { width: 100%; accent-color: var(--green); margin: 14px 0 0; }
+    .fw-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; }
+    .toggle { display: flex; align-items: center; justify-content: space-between; gap: 14px; cursor: pointer; font-weight: 650; font-size: 14px; margin-top: 4px; }
+    .toggle small { display: block; font-weight: 500; color: var(--muted); font-size: 13px; }
+    .toggle input { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 26px; border-radius: 26px; background: #8ea6a2; position: relative; cursor: pointer; margin: 0; }
+    .toggle input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+    .toggle input:checked { background: var(--green); }
+    .toggle input:checked::before { left: 23px; }
+    .seg { display: flex; gap: 3px; background: #e7efec; border-radius: 11px; padding: 4px; }
+    .seg button { flex: 1; background: none; border: 0; color: #3d5557; padding: 9px 8px; font-weight: 650; font-size: 14px; border-radius: 8px; cursor: pointer; white-space: nowrap; font-family: inherit; }
+    .seg button[aria-pressed="true"] { color: var(--green-2); background: #fff; box-shadow: 0 1px 5px rgba(10,54,38,0.12); }
+    .fw-more { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 12px; }
+    .fw-more > summary { cursor: pointer; font-weight: 700; font-size: 14px; color: var(--green); border-radius: 6px; padding: 2px 0; }
+    .fw-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding-top: 14px; }
+    .fw-fields fieldset { border: 0; min-width: 0; }
+    .fw-fields legend { font-weight: 800; color: var(--green-2); font-size: 14px; margin-bottom: 4px; }
+    .fw-field { margin: 8px 0; }
+    .fw-field label { display: block; font-weight: 600; font-size: 13.5px; }
+    .fw-field input { width: 100%; border: 1px solid #b9cbc6; border-radius: 9px; padding: 8px 10px; font-size: 15px; margin-top: 4px; color: var(--ink); background: #fff; font-family: inherit; }
+    .fw-field input[aria-invalid="true"] { border-color: #a15c00; border-width: 2px; }
+    .fw-msg { color: #8a4b00; font-size: 12.5px; margin-top: 3px; }
+    .fw-msg::before { content: 'Note: '; font-weight: 700; }
+    .fw-help { color: var(--muted); font-size: 13px; margin-top: 8px; }
+
+    .fw-panel { background: linear-gradient(115deg, var(--panel), var(--panel-2)); color: var(--panel-ink); padding: 24px 28px; }
+    .fw-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .fw-head h2 { font-size: 21px; letter-spacing: -0.03em; }
+    .fw-badge { font-size: 12.5px; font-weight: 650; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.22); padding: 5px 10px; border-radius: 8px; }
+    .fw-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
+    .fw-card { display: flex; flex-direction: column; border-radius: 14px; padding: 16px 15px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.2); min-width: 0; }
+    .fw-card.fw-cloud { background: var(--mint); color: #103c35; border-color: var(--mint); }
+    .fw-name { font-size: 15.5px; letter-spacing: -0.2px; line-height: 1.3; display: flex; align-items: baseline; gap: 8px; }
+    .fw-dot { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+    .fw-plan { font-size: 13.5px; color: var(--panel-muted); margin-top: 6px; }
+    .fw-cloud .fw-plan, .fw-cloud .fw-rate, .fw-cloud .fw-terms, .fw-cloud .fw-first { color: #2f5a52; }
+    .fw-low { display: inline-block; font-size: 11.5px; font-weight: 800; background: #ffe8a3; color: #4a3500; border-radius: 999px; padding: 1px 8px; margin-left: 4px; }
+    .fw-price { font-size: clamp(23px, 2.5vw, 34px); font-weight: 800; letter-spacing: -0.04em; margin-top: 10px; overflow-wrap: anywhere; line-height: 1.15; }
+    .fw-unit { font-size: 14px; font-weight: 600; letter-spacing: 0; margin-left: 2px; }
+    .fw-rate, .fw-terms, .fw-first { font-size: 12.5px; color: var(--panel-muted); margin-top: 4px; }
+    .fw-track { height: 9px; border-radius: 6px; background: rgba(255,255,255,0.14); margin: 12px 0; overflow: hidden; }
+    .fw-cloud .fw-track { background: rgba(0,80,60,0.15); }
+    .fw-track.fw-none { background: repeating-linear-gradient(90deg, rgba(255,255,255,0.18) 0 6px, transparent 6px 12px); }
+    .fw-bar { display: block; height: 100%; border-radius: 6px; }
+    .fw-y .fw-dot, .fw-y .fw-bar { background: #b9c9fa; }
+    .fw-o .fw-dot, .fw-o .fw-bar { background: #f3cd81; }
+    .fw-c .fw-dot, .fw-c .fw-bar { background: #00745e; }
+    .fw-s .fw-dot, .fw-s .fw-bar { background: #78ecc0; }
+    .fw-delta { margin-top: auto; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.22); font-size: 13px; font-weight: 650; }
+    .fw-cloud .fw-delta { border-top-color: rgba(0,80,60,0.25); }
+    .fw-panel a { color: #9cf6cf; }
+    .fw-cloud a { color: #00634f; }
+    .fw-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .fw-note { font-size: 14px; color: var(--panel-muted); max-width: 760px; }
+    .fw-actions { display: flex; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
+    .fw-act { background: rgba(255,255,255,0.08); color: #fff; border: 1px solid rgba(255,255,255,0.35); padding: 8px 12px; border-radius: 9px; font-weight: 650; font-size: 13.5px; cursor: pointer; text-decoration: none; font-family: inherit; }
+    .fw-act.primary { background: #94f0cd; color: #0f3a33; border-color: #94f0cd; }
+    .fw-act:hover { filter: brightness(1.08); color: #fff; }
+    .fw-act.primary:hover { color: #0f3a33; }
+    .fw-export-msg { font-size: 12.5px; color: var(--panel-muted); }
+    .fw-meta { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 13px; padding: 12px 4px 0; }
+
+    /* Sections */
+    .section { padding: 56px 0 0; scroll-margin-top: 80px; }
+    .section h2.title { font-size: clamp(26px, 3vw, 34px); font-weight: 800; letter-spacing: -0.04em; }
+    .section .sub, .section > p { color: var(--muted); margin: 8px 0 18px; max-width: 820px; }
+    .sec-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .pill { padding: 6px 12px; background: #e0f3ea; border-radius: 18px; color: var(--green-2); font-size: 12.5px; font-weight: 700; }
+
+    /* Find your cloud plan (cards drawn by js/cost-calculator.js renderPlanCards) */
+    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .price-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; position: relative; display: flex; flex-direction: column; min-width: 0; }
+    .price-card.featured::before { content: 'Most popular'; position: absolute; top: -11px; left: 16px; font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; background: var(--green); color: #fff; padding: 3px 9px; border-radius: 999px; }
+    .price-card.fit { border: 2px solid var(--green); background: #edfff6; padding: 17px; }
+    .price-card h3 { font-size: 15px; font-weight: 700; }
+    .price-card .price { font-size: 26px; font-weight: 800; letter-spacing: -0.04em; margin-top: 6px; overflow-wrap: anywhere; }
+    .price-card .price span { font-size: 13.5px; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+    .price-card .yearly { color: var(--muted); font-size: 12.5px; min-height: 18px; margin: 2px 0 8px; }
+    .price-card .per-screen { background: #edf6f2; border-radius: 9px; padding: 7px 9px; font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+    .price-card .per-screen strong { color: var(--green-2); }
+    .price-card ul { list-style: none; display: grid; gap: 4px; font-size: 13.5px; margin-bottom: 12px; }
+    .price-card li::before { content: '\2713'; color: var(--green); margin-right: 6px; font-weight: 700; }
+    .price-card .try { background: none; border: 0; color: var(--green-2); font-weight: 700; font-size: 13.5px; text-align: left; padding: 4px 0; cursor: pointer; margin-top: auto; text-decoration: underline; text-underline-offset: 3px; font-family: inherit; }
+    .price-card .fit-mark { color: var(--green-2); font-weight: 800; font-size: 13.5px; margin-top: auto; padding: 4px 0; }
+    .price-card .btn { margin-top: 8px; }
+    .price-card .was { font-size: 16px; color: #5c6f6c; font-weight: 500; text-decoration: line-through; margin-right: 6px; }
+    .price-card .off { position: absolute; top: 12px; right: 12px; background: var(--green); color: #fff; font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px; }
+    .price-card .sale-note { font-size: 12.5px; color: var(--green-2); margin: -4px 0 8px; }
+    .fit-line { color: var(--muted); margin: 14px 0 0; }
+    .pricing-tail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .quote-card .price { font-size: 22px; }
+    .selfhost-card { background: linear-gradient(135deg, #e9fbf3, #f2f8ff); border: 1px solid #bfe7d6; border-radius: 16px; padding: 18px 20px; display: flex; flex-direction: column; }
+    .selfhost-card h3 { font-size: 19px; }
+    .selfhost-card .big { font-size: 34px; font-weight: 800; color: var(--green-2); margin: 4px 0 6px; }
+    .selfhost-card p { color: var(--muted); }
+    .selfhost-card .acts { margin-top: auto; padding-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+    /* Tables (SSO comparison, what's included, forecast) */
+    .box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+    .table-wrap, .fw-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .sso-table, .fw-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .sso-table { min-width: 760px; }
+    .fw-table { min-width: 620px; }
+    .sso-table caption, .fw-table caption { text-align: left; color: var(--muted); font-size: 13.5px; padding: 0 0 8px; }
+    .sso-table th, .sso-table td, .fw-table th, .fw-table td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+    .sso-table thead th, .fw-table thead th { color: #3d5557; font-size: 13px; background: #f3f8f6; }
+    .sso-table .sso-us th, .sso-table .sso-us td, .fw-total th, .fw-total td { background: #e6f9ef; font-weight: 700; }
+    .sso-table small, .fw-table small { color: var(--muted); }
+    .sso-intro { color: var(--muted); margin-bottom: 14px; max-width: 860px; }
+    .sso-offers { margin: 6px 0 0 18px; font-size: 13px; color: var(--muted); }
     .sso-offers ul { margin: 4px 0 6px 18px; }
-    .sso-offers-wrap { max-width: 900px; margin: 0 auto 12px; }
-    /* Narrow screens: each plan becomes a card, each cell a "label: value" line (labels from data-label). */
+    .sso-offers-wrap { margin: 10px 0; }
+    .sso-claim { background: #e6f9ef; border: 1px solid #a9e3c8; border-radius: 12px; padding: 14px 18px; margin: 14px 0; }
+    .sso-claim small { display: block; color: var(--muted); margin-top: 6px; }
+    .sso-stale { color: #8a4b00; margin: 8px 0; }
+    .sso-wrap h3 { font-size: 19px; margin: 22px 0 8px; }
+    .sso-wrap ul, .fw-notes, .fw-sources, .fw-assumptions { margin: 8px 0 12px 20px; color: var(--muted); }
+    .fw-sources li, .fw-assumptions li, .fw-notes li { margin: 4px 0; }
+    .fine { color: var(--muted); font-size: 13px; }
     @media (max-width: 640px) {
       #sso-cost .sso-table { min-width: 0; }
       #sso-cost .sso-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       #sso-cost .sso-table, #sso-cost .sso-table caption, #sso-cost .sso-table tbody, #sso-cost .sso-table tr, #sso-cost .sso-table th, #sso-cost .sso-table td { display: block; width: 100%; }
-      #sso-cost .sso-table tr { border: 1px solid var(--border); border-radius: 12px; margin: 0 0 12px; padding: 4px 0 8px; }
+      #sso-cost .sso-table tr { border: 1px solid var(--line); border-radius: 12px; margin: 0 0 12px; padding: 4px 0 8px; background: #fff; }
       #sso-cost .sso-table tbody th { border-bottom: 0; padding: 10px 14px 4px; font-size: 16px; }
       #sso-cost .sso-table td { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 10px; border-bottom: 0; padding: 5px 14px; }
       #sso-cost .sso-table td::before { content: attr(data-label); color: var(--muted); font-size: 12.5px; }
     }
-    .sso-claim { background: rgba(52,211,153,0.08); border: 1px solid rgba(52,211,153,0.3); border-radius: 12px; padding: 14px 18px; margin: 12px auto; max-width: 820px; }
-    .sso-claim small { display: block; color: var(--muted); margin-top: 6px; }
-    .sso-stale { color: #fcd34d; max-width: 820px; margin: 8px auto; }
-    .sso-wrap h3 { font-size: 20px; margin: 28px 0 8px; }
-    .sso-wrap ul { margin: 0 0 12px 20px; color: #d6d3e6; }
-    .sso-wrap .fine { text-align: left; }
-    .features-included { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px; max-width: 900px; margin: 0 auto; }
-    .features-included summary { cursor: pointer; font-weight: 650; }
-    .features-included p { color: var(--muted); margin-top: 10px; }
-    .features-included .sso-table { min-width: 560px; }
-    a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
-    .tm-notice { font-size: 12px; color: #858d9c; margin-top: 40px; text-align: center; }
-    .footer-copy { max-width: 1120px; margin: 28px auto 0; color: #858d9c; font-size: 13px; }
-    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
-  </style>
+    .fw-forecast-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 220px)); gap: 14px; margin-bottom: 14px; }
+    .fw-forecast-inputs label { display: block; font-weight: 600; font-size: 14px; }
+    .fw-forecast-inputs input, .fw-forecast-inputs select { width: 100%; border: 1px solid #b9cbc6; border-radius: 9px; padding: 9px 10px; font-size: 15px; margin-top: 4px; background: #fff; color: var(--ink); font-family: inherit; }
+
+    .included { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .included div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    .included b { display: block; margin-bottom: 4px; }
+    .included span { color: var(--muted); font-size: 14px; }
+    .faq { max-width: 860px; display: grid; gap: 10px; }
+    .faq details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; }
+    .faq summary { cursor: pointer; font-weight: 700; font-size: 16px; }
+    .faq details p { color: var(--muted); margin-top: 8px; }
+    .faq a, .fine a, .fw-sources a, .fw-notes a, .sso-wrap a:not(.btn), .fw-meta a, .selfhost-card p a, .fit-line a, .fw-table a { text-decoration: underline; text-underline-offset: 2px; }
+    .tm-notice { font-size: 12px; color: var(--muted); margin-top: 40px; text-align: center; }
+    .final { text-align: center; padding: 64px 20px 72px; }
+    .final h2 { font-size: clamp(26px, 3.2vw, 38px); font-weight: 800; letter-spacing: -0.04em; }
+    .final p { color: var(--muted); margin: 8px 0 22px; }
+    .final .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    footer { border-top: 1px solid var(--line); padding: 44px 20px 32px; background: #fff; }
+    .footer-grid { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 32px; }
+    .footer-grid h3 { margin-bottom: 12px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); }
+    .footer-grid a { display: block; color: var(--ink); font-size: 14.5px; margin-bottom: 8px; text-decoration: none; }
+    .footer-grid a:hover { color: var(--green); text-decoration: underline; }
+    .footer-copy { max-width: 1120px; margin: 24px auto 0; color: var(--muted); font-size: 13px; }
+
+    /* Enterprise contact modal */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(9,30,33,0.55); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+    .modal { background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 18px; width: 100%; max-width: 560px; max-height: 90vh; overflow-y: auto; }
+    .modal-header { padding: 18px 22px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+    .modal-header h3 { font-size: 18px; }
+    .modal-close { background: none; border: none; color: var(--muted); font-size: 24px; cursor: pointer; line-height: 1; }
+    .modal-body { padding: 18px 22px; }
+    .modal-description { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
+    .modal-footer { padding: 14px 22px; border-top: 1px solid var(--line); display: flex; gap: 12px; justify-content: flex-end; }
+    .modal-body label { display: block; margin-bottom: 12px; font-size: 13.5px; font-weight: 600; }
+    .modal-body input, .modal-body select, .modal-body textarea { width: 100%; margin-top: 4px; padding: 8px 10px; background: #fff; color: var(--ink); border: 1px solid #b9cbc6; border-radius: 8px; font-size: 14px; font-family: inherit; }
+    .contact-status-success { color: #00634f; font-size: 13px; }
+    .contact-status-error { color: #a12b00; font-size: 13px; }
+
+    /* Narrower screens */
+    @media (max-width: 1000px) {
+      .fw-controls { grid-template-columns: 1fr 1fr; padding: 20px; gap: 14px 20px; }
+      .fw-billing { grid-column: 1 / -1; }
+      .fw-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .fw-panel { padding: 20px; }
+      .fw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .fw-summary { flex-direction: column; align-items: flex-start; }
+      .nav-links { gap: 14px; }
+    }
+    @media (max-width: 760px) {
+      .nav-links { display: none; }
+      .fw-controls { grid-template-columns: 1fr; padding: 16px; }
+      .fw-fields { grid-template-columns: 1fr; }
+      .fw-fields fieldset { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+      .fw-panel { padding: 16px 14px; }
+      .fw-card { padding: 12px 10px; }
+      .fw-price { font-size: 22px; }
+      .included, .pricing-tail { grid-template-columns: 1fr; }
+      .footer-grid { grid-template-columns: 1fr 1fr; }
+      .pricing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .head { padding: 28px 16px 20px; }
+      .head p.lede { font-size: 16px; }
+      .wrap { padding: 0 14px; }
+      .fw-forecast-inputs { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 359px) {
+      .fw-grid, .pricing-grid { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition: none !important; animation: none !important; }
+    }
+    @media print {
+      nav, .sale-bar, .fw-controls, .fw-actions, .final, footer, .modal-overlay, .price-card .btn, .price-card .try, .fw-forecast-inputs { display: none !important; }
+      body { background: #fff; color: #000; }
+      .calc { box-shadow: none; border: 0; }
+      .fw-panel, .fw-card, .fw-card.fw-cloud, .fw-card *, .fw-note, .fw-head, .fw-badge { background: #fff !important; color: #000 !important; }
+      .fw-card { border: 1px solid #999 !important; break-inside: avoid; }
+      .fw-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+      .fw-track { border: 1px solid #999; background: #fff !important; }
+      .fw-y .fw-bar, .fw-o .fw-bar, .fw-c .fw-bar, .fw-s .fw-bar { background: #555 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      .table-wrap, .fw-scroll { overflow: visible; }
+      .sso-table, .fw-table { min-width: 0; font-size: 11px; }
+      .section { padding-top: 16px; break-inside: avoid-page; }
+      a { color: #000; }
+    }
+      /* Source links in the SSO table: a 24 px tap target with room between them (WCAG 2.5.8). */
+    #sso-cost td a { display: inline-block; min-height: 24px; padding: 3px 0; margin-right: 12px; }
+</style>
+
 </head>
 <body>
 
   <nav>
     <div class="nav-inner">
       <a class="logo" href="/">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         ScreenTinker
       </a>
       <div class="nav-links">
@@ -226,26 +332,100 @@
   </a>
 
   <header class="head">
-    <p class="kicker">Pricing</p>
+    <p class="kicker">Digital signage pricing</p>
     <h1>Pay for a plan, not for every screen.</h1>
-    <p>Hosted plans differ mainly by how many screens you run. Pick one, or host it yourself for free with no limit at all.</p>
-    <div class="cycle" role="group" aria-label="Billing period">
-      <button type="button" id="cycleMonthly" aria-pressed="true">Monthly</button>
-      <button type="button" id="cycleAnnual" aria-pressed="false">Yearly</button>
-    </div>
+    <p class="lede">The same screens, billing cycle and sign-in requirement, four ways: two per-screen services, our cloud, and running it yourself.</p>
   </header>
 
   <main class="wrap">
-    <!-- The cards are the VISIBLE plans (active = 1 in the Platform admin), in its sort order: drawn on
-         the server from the plans table (the cards token, lib/plan-copy.js) so search engines and
-         visitors without JavaScript see them, then drawn again by the script below from
-         /api/subscription/plans with the billing toggle and any running sale. A hidden plan never
-         shows. Nothing here names a plan. -->
-    <section id="plans" aria-label="Hosted plans">
-      <h2 class="sr-only">Hosted plans</h2>
-      <div class="pricing-grid" id="pricingGrid">
-        {{cards:visible}}
+    <!-- The four-way comparison. One state, one computation (js/cost-calculator.js computeFourWay):
+         the server draws the default state (22 screens, SAML single sign-on, annual billing) through the
+         pricing tokens in lib/plan-copy.js, and the script redraws it from the plan rows and the data
+         files as the controls change. No figure on this page is typed by hand. -->
+    <section class="calc" id="calculator" aria-labelledby="setup-title">
+      <form id="fw-form" class="fw-controls" novalidate>
+        <div class="fw-row"><h2 id="setup-title">Your setup</h2><button type="button" class="plain" id="fw-reset">Reset</button></div>
+        <div class="fw-screens">
+          <div class="fw-screens-top">
+            <label class="fw-label" for="fw-screens">Screens</label>
+            <div class="step">
+              <button type="button" id="fw-minus" aria-label="One screen fewer">&minus;</button>
+              <input id="fw-screens" type="number" inputmode="numeric" min="1" max="100000" step="1" value="22" aria-describedby="fw-screens-help">
+              <button type="button" id="fw-plus" aria-label="One screen more">+</button>
+            </div>
+          </div>
+          <input id="fw-slider" type="range" min="1" max="100" step="1" value="22" aria-label="Screens" aria-valuetext="22 screens">
+          <div class="fw-scale" aria-hidden="true"><span>1</span><span>50</span><span>100+</span></div>
+          <p id="fw-screens-help" class="sr-only">Type any number from 1 to 100,000; the slider stops at 100.</p>
+          <p id="fw-screens-msg" class="fw-msg" hidden></p>
+        </div>
+        <div class="fw-sso">
+          <label class="toggle" for="fw-sso"><span>Require SAML single sign-on<small>Compare plans that include it</small></span><input type="checkbox" role="switch" id="fw-sso" checked></label>
+        </div>
+        <div class="fw-billing">
+          <span class="fw-label" id="billing-label">Billing cycle</span>
+          <div class="seg" role="group" aria-labelledby="billing-label">
+            <button type="button" id="cycleMonthly" aria-pressed="false">Monthly</button>
+            <button type="button" id="cycleAnnual" aria-pressed="true">Annual</button>
+          </div>
+        </div>
+        <details class="fw-more" id="fw-more">
+          <summary>Adjust quotes, storage &amp; running costs</summary>
+          <div class="fw-fields">
+            <fieldset>
+              <legend>Yodeck™</legend>
+              <div class="fw-field"><label for="fw-quote-yodeck">Your quote ($ a month)</label><input id="fw-quote-yodeck" type="text" inputmode="decimal" autocomplete="off" placeholder="List price"><p id="fw-quote-yodeck-msg" class="fw-msg" hidden></p></div>
+              <div class="fw-field"><label for="fw-addons-yodeck">Add-ons ($ a month)</label><input id="fw-addons-yodeck" type="text" inputmode="decimal" autocomplete="off" placeholder="0"><p id="fw-addons-yodeck-msg" class="fw-msg" hidden></p></div>
+              <div class="fw-field"><label for="fw-credit-yodeck">First-year credit ($)</label><input id="fw-credit-yodeck" type="text" inputmode="decimal" autocomplete="off" placeholder="0"><p id="fw-credit-yodeck-msg" class="fw-msg" hidden></p></div>
+            </fieldset>
+            <fieldset>
+              <legend>OptiSigns™</legend>
+              <div class="fw-field"><label for="fw-quote-optisigns">Your quote ($ a month)</label><input id="fw-quote-optisigns" type="text" inputmode="decimal" autocomplete="off" placeholder="List price"><p id="fw-quote-optisigns-msg" class="fw-msg" hidden></p></div>
+              <div class="fw-field"><label for="fw-addons-optisigns">Add-ons ($ a month)</label><input id="fw-addons-optisigns" type="text" inputmode="decimal" autocomplete="off" placeholder="0"><p id="fw-addons-optisigns-msg" class="fw-msg" hidden></p></div>
+              <div class="fw-field"><label for="fw-credit-optisigns">First-year credit ($)</label><input id="fw-credit-optisigns" type="text" inputmode="decimal" autocomplete="off" placeholder="0"><p id="fw-credit-optisigns-msg" class="fw-msg" hidden></p></div>
+            </fieldset>
+            <fieldset>
+              <legend>ScreenTinker™ Cloud</legend>
+              <div class="fw-field"><label for="fw-storage">Storage you need (GB)</label><input id="fw-storage" type="text" inputmode="decimal" autocomplete="off" placeholder="Not considered"><p id="fw-storage-msg" class="fw-msg" hidden></p></div>
+              <div class="fw-field"><label for="fw-switching">One-time switching cost ($)</label><input id="fw-switching" type="text" inputmode="decimal" autocomplete="off" placeholder="0"><p id="fw-switching-msg" class="fw-msg" hidden></p></div>
+            </fieldset>
+            <fieldset>
+              <legend>ScreenTinker™ Self-hosted</legend>
+              <div class="fw-field"><label for="fw-server">Server ($ a month)</label><input id="fw-server" type="text" inputmode="decimal" autocomplete="off" placeholder="Suggested"><p id="fw-server-msg" class="fw-msg" hidden></p></div>
+              <div class="fw-field"><label for="fw-hours">Admin hours a month</label><input id="fw-hours" type="text" inputmode="decimal" autocomplete="off" placeholder="Suggested"><p id="fw-hours-msg" class="fw-msg" hidden></p></div>
+              <div class="fw-field"><label for="fw-rate">Hourly rate ($)</label><input id="fw-rate" type="text" inputmode="decimal" autocomplete="off" placeholder="Suggested"><p id="fw-rate-msg" class="fw-msg" hidden></p></div>
+            </fieldset>
+          </div>
+          <p class="fw-help">A blank quote uses the provider's list price; 0 is a valid quote. Quotes and add-ons are monthly equivalents and stay flat in every year; check a quote includes single sign-on if you need it. Credits and the switching cost count in year one only, and the switching cost applies to either ScreenTinker option. The storage requirement filters ScreenTinker plans only.</p>
+          <p class="fw-help" id="fw-self-suggest">Blank self-hosting fields use a suggestion scaled to your screen count. Self-hosting is never free.</p>
+        </details>
+      </form>
+
+      <div class="fw-panel">
+        <div id="fw-results">{{pricing:fourway}}</div>
+        <div class="fw-summary">
+          <p class="fw-note" id="fw-note" role="status" aria-live="polite">{{pricing:fourway-note}}</p>
+          <div class="fw-actions">
+            <a class="fw-act primary" href="#forecast">Forecast</a>
+            <button type="button" class="fw-act" id="fw-print">Print or PDF</button>
+            <button type="button" class="fw-act" id="fw-csv">CSV</button>
+          </div>
+        </div>
+        <p class="fw-export-msg" id="fw-export-msg" role="status" aria-live="polite"></p>
       </div>
+    </section>
+    <p class="fw-meta"><span>US dollars, before tax. Worked out in your browser; nothing you enter is sent or saved. <a href="#sources">Sources and assumptions</a></span></p>
+
+    <!-- The plan cards are the VISIBLE plans (active = 1 in the Platform admin), in its sort order,
+         drawn on the server (the plans pricing token) and again by js/pricing-page.js with any running sale,
+         both through js/cost-calculator.js renderPlanCards. Nothing here names a plan. -->
+    <section class="section" id="plans" aria-labelledby="plans-title">
+      <div class="sec-head"><h2 class="title" id="plans-title">Find your cloud plan</h2><span class="pill" id="plans-cycle">Annual billing</span></div>
+      <p>Pick a plan to try its full screen capacity in the calculator, or start a trial. Every hosted account starts with 14 days of Pro, no credit card.</p>
+      <div class="pricing-grid" id="pricingGrid">
+        {{pricing:plans}}
+      </div>
+      <p class="fit-line" id="plan-fit" aria-live="polite">{{pricing:fit}}</p>
       <div class="pricing-tail" id="pricingTail">
         <div class="price-card quote-card">
           <h3>Enterprise</h3>
@@ -263,7 +443,7 @@
         <div class="selfhost-card">
           <h3>Or run it yourself, free</h3>
           <p class="big">$0</p>
-          <p>The same MIT-licensed software on your own server or VPS. No device cap, no licence key, and your content never leaves your network. Moving between hosted and self-hosted later is supported: the workspace export carries your media, playlists and schedules.</p>
+          <p>The same MIT-licensed software on your own server or VPS. No device cap, no licence key, and your content never leaves your network. You pay for the server and the time to run it. Moving between hosted and self-hosted later is supported: the workspace export carries your media, playlists and schedules.</p>
           <div class="acts">
             <a href="/guides/self-hosted-digital-signage.html" class="btn btn-outline">Self-hosting guide &rarr;</a>
             <a href="/download" class="btn btn-outline">Downloads</a>
@@ -272,8 +452,33 @@
       </div>
     </section>
 
-    <section class="section" aria-labelledby="included-title">
-      <h2 class="title" id="included-title">Every plan includes</h2>
+    <section class="section sso-wrap" aria-labelledby="sso-title" id="sso">
+      <h2 class="title" id="sso-title">What does single sign-on actually cost?</h2>
+      <p class="sub">A fleet of 22 screens, subscription prices in US dollars, on monthly and on annual billing, with each provider's official pricing link and the date we last reviewed it.</p>
+      <div class="box" id="sso-cost">{{pricing:sso}}</div>
+    </section>
+
+    <section class="section sso-wrap" aria-labelledby="included-title" id="included">
+      <h2 class="title" id="included-title">What's included</h2>
+      <p class="sub">Managed ScreenTinker™ Cloud, or the MIT-licensed edition on your own server: single sign-on, roles, approvals, version recovery and activity history, from our feature table.</p>
+      <div class="box" id="fw-included">{{pricing:included}}</div>
+    </section>
+
+    <section class="section" aria-labelledby="forecast-title" id="forecast">
+      <div class="sec-head"><h2 class="title" id="forecast-title">What if you grow?</h2><a class="btn btn-outline" href="#calculator">Edit your setup</a></div>
+      <p>See when adding screens changes the plan and the bill. Each year is priced at that year's screen count.</p>
+      <div class="box">
+        <div class="fw-forecast-inputs">
+          <div><label for="fw-growth">New screens a year</label><input id="fw-growth" type="number" inputmode="numeric" min="0" max="100000" step="1" value="0"><p id="fw-growth-msg" class="fw-msg" hidden></p></div>
+          <div><label for="fw-years">Forecast period</label><select id="fw-years"><option value="1">1 year</option><option value="3" selected>3 years</option><option value="5">5 years</option></select></div>
+        </div>
+        <div id="fw-forecast">{{pricing:forecast}}</div>
+        <p class="fine">New screens start in year two. Prices, storage and running costs stay as they are today, and quotes stay flat. A year that needs a custom quote shows Unknown from then on: it is never extrapolated.</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="every-title">
+      <h2 class="title" id="every-title">Every plan includes</h2>
       <p class="sub">On every hosted plan and on self-hosted servers.</p>
       <div class="included">
         <div><b>Every player</b><span>Android TV, Fire TV, Samsung Tizen, LG webOS, BrightSign, Raspberry Pi, Windows, Mac and any browser.</span></div>
@@ -285,38 +490,9 @@
       </div>
     </section>
 
-    <section class="section" aria-labelledby="math-title">
-      <h2 class="title" id="math-title">{{plan:pro.screens}} screens for a year</h2>
-      <p class="sub">What the same screens cost when every screen is billed every month.</p>
-      <div class="math">
-        <div class="us"><p class="who">ScreenTinker Pro</p><p class="amt">{{plan:pro.yearly}}</p></div>
-        <div><p class="who">Yodeck™</p><p class="amt">{{rival:yodeck.year@pro}}</p></div>
-        <div><p class="who">OptiSigns™</p><p class="amt">{{rival:optisigns.year@pro}}</p></div>
-        <div><p class="who">ScreenCloud</p><p class="amt">{{rival:screencloud.year@pro}}</p></div>
-      </div>
-      <p class="fine">Competitors' prices are their published per-screen rates, cheapest tier to the tier with live data, on annual billing where offered. Ours is the Pro plan's yearly price. <a href="/compare/yodeck-alternative.html">See the full comparisons</a>.</p>
-    </section>
-
-    <!-- Rendered by js/cost-calculator.js from the plans table, data/feature-matrix.json and
-         data/competitor-pricing.json: on the server through the pricing tokens in lib/plan-copy.js,
-         and again in the browser from GET /api/subscription/plans. Which plan fits, every price and the
-         three-year line are computed there, so a plan edit in the Platform admin updates them. -->
-    <section class="section sso-wrap" aria-labelledby="sso-title" id="sso">
-      <h2 class="title" id="sso-title">What does single sign-on actually cost?</h2>
-      <p class="sub">A fleet of 22 screens, subscription prices in US dollars, on monthly and on annual billing, with each provider's official pricing link and the date we last reviewed it.</p>
-      <div id="sso-cost">{{pricing:sso}}</div>
-    </section>
-
-    <section class="section sso-wrap" aria-labelledby="features-title" id="enterprise-features">
-      <h2 class="title" id="features-title">Enterprise features. Included.</h2>
-      <p class="sub">Single sign-on, enforced sign-in, roles, two-factor sign-in, approvals, version history and the activity log, by plan.</p>
-      <div id="features-included">{{pricing:features}}</div>
-      <p>Moving up a plan changes screens, storage, support and contract terms, not these features. The <a href="/solutions/enterprise-digital-signage.html">enterprise overview</a> describes each one.</p>
-    </section>
-
     <section class="section" aria-labelledby="faq-title">
       <h2 class="title" id="faq-title">Questions</h2>
-      <div class="faq" style="margin-top:32px">
+      <div class="faq" style="margin-top:18px">
         <details open>
           <summary>How does the free trial work?</summary>
           <p>Every new hosted account gets 14 days of the Pro plan: up to {{plan:pro.screens}} screens and {{plan:pro.storage}} of storage, with every integration. No credit card is needed. At the end you choose a plan, or the account moves to the Free plan with one screen.</p>
@@ -340,11 +516,17 @@
       </div>
     </section>
 
+    <section class="section" aria-labelledby="sources-title" id="sources">
+      <h2 class="title" id="sources-title">Sources and assumptions</h2>
+      <p>Competitor prices are read from each provider's own pricing page; each carries the date we last checked it. ScreenTinker™ figures come from our live plan list.</p>
+      <div class="box" id="fw-sources">{{pricing:sources}}</div>
+    </section>
+
     <p class="tm-notice">Yodeck™ and OptiSigns™ are trademarks of their respective owners. Other product names are trademarks of their respective owners. ScreenTinker is not affiliated with or endorsed by them.</p>
   </main>
 
-  <section class="final">
-    <h2>Put it on one screen this week.</h2>
+  <section class="final" aria-labelledby="final-title">
+    <h2 id="final-title">Put it on one screen this week.</h2>
     <p>14 days of Pro, no credit card. Or host it yourself, free.</p>
     <div class="row">
       <a class="btn btn-primary" href="/app#/login" data-cta="pricing-final">Start Free Today</a>
@@ -355,7 +537,7 @@
   <footer>
     <div class="footer-grid">
       <div>
-        <div class="logo" style="margin-bottom:14px;">ScreenTinker</div>
+        <div class="logo" style="margin-bottom:12px;">ScreenTinker</div>
         <p style="color:var(--muted);font-size:14.5px;max-width:280px;">Open-source digital signage for business. Hosted trial or self-host free.</p>
       </div>
       <div>

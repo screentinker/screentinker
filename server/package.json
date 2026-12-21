@@ -10,7 +10,7 @@
     "build:legacy-player": "node scripts/build-legacy-player.js",
     "build:certified-hardware": "node scripts/build-certified-hardware.js",
     "test": "node --test --test-concurrency=2 --test-timeout=600000",
-    "test:seo": "node --test --test-concurrency=2 test/seo-meta.test.js test/seo-indexing.test.js test/seo-staging-noindex.test.js test/seo-site-consistency.test.js test/plan-copy.test.js test/landing-marketing.test.js test/pricing-page.test.js test/ai-surface.test.js test/cost-calculator.test.js test/referral-attribution.test.js",
+    "test:seo": "node --test --test-concurrency=2 test/seo-meta.test.js test/seo-indexing.test.js test/seo-staging-noindex.test.js test/seo-site-consistency.test.js test/plan-copy.test.js test/landing-marketing.test.js test/pricing-page.test.js test/ai-surface.test.js test/cost-calculator.test.js test/referral-attribution.test.js test/competitor-pricing.test.js test/feature-matrix.test.js test/pricing-fourway.test.js test/pricing-fourway-e2e.test.js test/pricing-grid-quote-plan.test.js test/plan-pages-serve.test.js",
     "smoke": "node smoke-ui.js"
   },
   "engines": {

@@ -2,7 +2,7 @@
   "currency": "USD",
   "reviewed": "2026-12-21",
   "stale_after_days": 90,
-  "notes": "Competitors only. ScreenTinker prices come from the plans table (lib/plan-copy.js tokens, /api/subscription/plans). Feature values: included | addon | not_included | unverified. unverified means the vendor does not document it either way; never read it as absent. Money is integer US cents per screen per month.",
+  "notes": "Competitors only. ScreenTinker prices come from the plans table (lib/plan-copy.js tokens, /api/subscription/plans). Feature values: included | addon | not_included | unverified. unverified means the vendor does not document it either way; never read it as absent. Money is integer US cents per screen per month. Per plan: billing (monthly_option, annual_option, annual_billed_upfront, term, minimum_commitment), storage (null = not published or not checked), monthly_price_status (published | conflicting | not_published), and volume_breaks ([] = none published; see the provider volume_discounts_note). Per provider: sso_saml_starts_at (the cheapest plan with SAML SSO included, or null when SSO is an add-on or not checked).",
   "feature_keys": [
     "sso_saml",
     "sso_oidc",
@@ -35,29 +35,52 @@
           "quote_only": false,
           "annual_commitment": false,
           "features": {
-            "sso_saml": "unverified",
+            "sso_saml": "not_included",
             "sso_oidc": "unverified",
             "enforce_sso": "unverified",
             "rbac": "included",
-            "audit_log": "unverified",
+            "audit_log": "not_included",
             "approvals": "unverified",
             "version_history": "unverified",
-            "api": "unverified",
+            "api": "not_included",
             "mfa": "included"
           },
           "sources": {
             "price": "https://www.yodeck.com/pricing/",
             "rbac": "https://www.yodeck.com/docs/user-manual/users/",
-            "mfa": "https://www.yodeck.com/pricing/"
+            "mfa": "https://www.yodeck.com/pricing/",
+            "sso_saml": "https://www.yodeck.com/docs/user-manual/how-is-yodeck-priced/",
+            "audit_log": "https://www.yodeck.com/docs/user-manual/how-is-yodeck-priced/",
+            "api": "https://www.yodeck.com/docs/user-manual/how-is-yodeck-priced/",
+            "billing": "https://www.yodeck.com/terms-of-service/",
+            "storage": "https://www.yodeck.com/pricing/",
+            "min_screens": "https://www.yodeck.com/pricing/"
           },
-          "notes": "Pricing card: \"Single screen license, All Basic features\". Yodeck docs for SAML, audit log and password policy say the Enterprise plan is free for one screen, which conflicts with the card, so SSO, audit log and API are left unverified for Free."
+          "notes": "Single screen with all Basic features (pricing card, FAQ, Terms of Service, and the pricing doc updated 2026-12-07: \"The one free screen can use the Basic plan\"). The older line \"the Enterprise plan is free if you only manage one screen\" remains in the SAML introduction doc but conflicts with all four and predates the March 2026 pricing model. Enterprise features on a free account are available only in the 30-day, 5-screen trial.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": null,
+            "annual_billed_upfront": null,
+            "term": null,
+            "minimum_commitment": null,
+            "notes": "Free. One screen with Basic features; the account is deleted after 365 days without a sign-in (Terms of Service)."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": true,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Pricing card: \"Unlimited file storage\" (fair use applies)."
+          },
+          "volume_breaks": []
         },
         {
           "id": "yodeck-basic",
           "name": "Basic",
           "monthly_per_screen_cents": 800,
           "annual_per_screen_month_cents": 800,
-          "min_screens": 1,
+          "min_screens": 2,
           "max_screens": null,
           "quote_only": false,
           "annual_commitment": true,
@@ -78,16 +101,40 @@
             "rbac": "https://www.yodeck.com/docs/user-manual/user-permissions-for-screens/",
             "audit_log": "https://www.yodeck.com/pricing/",
             "api": "https://www.yodeck.com/pricing/",
-            "mfa": "https://www.yodeck.com/pricing/"
+            "mfa": "https://www.yodeck.com/pricing/",
+            "billing": "https://www.yodeck.com/terms-of-service/",
+            "annual_billing": "https://www.yodeck.com/docs/user-manual/can-i-have-an-annual-plan-on-yodeck/",
+            "min_screens": "https://www.yodeck.com/faq/",
+            "storage": "https://www.yodeck.com/pricing/",
+            "max_file_mb": "https://www.yodeck.com/docs/user-manual/media-overview-2/",
+            "fair_use": "https://www.yodeck.com/docs/user-manual/are-there-any-limits-placed-on-yodeck-usage/",
+            "monthly_price": "https://www.yodeck.com/docs/user-manual/can-i-have-an-annual-plan-on-yodeck/"
           },
-          "notes": "Same per-screen price on the monthly and annual tabs; annual billing adds a free Yodeck Player (Raspberry Pi 4, 1GB) per screen, or $20 off per screen with your own device. Standard user roles on all plans; custom roles are Enterprise only. 2-factor authentication on all plans; enforcing it is Enterprise only."
+          "notes": "Same per-screen price on the monthly and annual tabs; annual billing adds a free Yodeck Player (Raspberry Pi 4, 1GB) per screen, or $20 off per screen with your own device. Standard user roles on all plans; custom roles are Enterprise only. 2-factor authentication on all plans; enforcing it is Enterprise only. MONTHLY PRICE CONFLICT: the pricing page shows the same per-screen price on its monthly and annual tabs, but the doc \"Can I have an annual plan\" (updated 2026-06-23) says the Basic $8 rate \"applies only when paying annually upfront\". The month-to-month price may be higher at checkout; treat monthly_per_screen_cents as the pricing-page figure, not a confirmed checkout price.",
+          "monthly_price_status": "conflicting",
+          "billing": {
+            "monthly_option": true,
+            "annual_option": true,
+            "annual_billed_upfront": true,
+            "term": "month_or_year",
+            "minimum_commitment": "None beyond the billing period chosen; at least 2 screens on a paid plan.",
+            "notes": "Annual is one payment for the year (\"billed annually\", \"paying annually upfront\"); a free player per screen comes only with annual billing. Monthly billing is offered on the pricing page. Refunds: only within the first 30 days of a first annual term and only if the supplied players are returned; otherwise pre-paid fees are non-refundable, and termination for convenience needs 30 days written notice (Terms of Service). Plans renew automatically."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": true,
+            "per_screen_gb": null,
+            "max_file_mb": 5120,
+            "notes": "Unlimited cloud storage subject to a fair use policy on every plan. 5 GB per file is stated for cloud imports; the direct-upload limit page no longer exists, so the per-file figure is not confirmed for uploads."
+          },
+          "volume_breaks": []
         },
         {
           "id": "yodeck-premium",
           "name": "Premium",
           "monthly_per_screen_cents": 1200,
           "annual_per_screen_month_cents": 1200,
-          "min_screens": 1,
+          "min_screens": 2,
           "max_screens": null,
           "quote_only": false,
           "annual_commitment": true,
@@ -108,16 +155,40 @@
             "rbac": "https://www.yodeck.com/docs/user-manual/user-permissions-for-screens/",
             "audit_log": "https://www.yodeck.com/pricing/",
             "api": "https://www.yodeck.com/pricing/",
-            "mfa": "https://www.yodeck.com/pricing/"
+            "mfa": "https://www.yodeck.com/pricing/",
+            "billing": "https://www.yodeck.com/terms-of-service/",
+            "annual_billing": "https://www.yodeck.com/docs/user-manual/can-i-have-an-annual-plan-on-yodeck/",
+            "min_screens": "https://www.yodeck.com/faq/",
+            "storage": "https://www.yodeck.com/pricing/",
+            "max_file_mb": "https://www.yodeck.com/docs/user-manual/media-overview-2/",
+            "fair_use": "https://www.yodeck.com/docs/user-manual/are-there-any-limits-placed-on-yodeck-usage/",
+            "monthly_price": "https://www.yodeck.com/docs/user-manual/can-i-have-an-annual-plan-on-yodeck/"
           },
-          "notes": "Same per-screen price on both tabs; annual billing adds a free Yodeck Player Plus (Raspberry Pi 4, 4GB) per screen, or $70 off per screen with your own device. \"Yodeck API\" from Premium. Standard roles only."
+          "notes": "Same per-screen price on both tabs; annual billing adds a free Yodeck Player Plus (Raspberry Pi 4, 4GB) per screen, or $70 off per screen with your own device. \"Yodeck API\" from Premium. Standard roles only. MONTHLY PRICE CONFLICT: the pricing page shows the same per-screen price on its monthly and annual tabs, but the doc \"Can I have an annual plan\" (updated 2026-06-23) says the Basic $8 rate \"applies only when paying annually upfront\". The month-to-month price may be higher at checkout; treat monthly_per_screen_cents as the pricing-page figure, not a confirmed checkout price.",
+          "monthly_price_status": "conflicting",
+          "billing": {
+            "monthly_option": true,
+            "annual_option": true,
+            "annual_billed_upfront": true,
+            "term": "month_or_year",
+            "minimum_commitment": "None beyond the billing period chosen; at least 2 screens on a paid plan.",
+            "notes": "Annual is one payment for the year (\"billed annually\", \"paying annually upfront\"); a free player per screen comes only with annual billing. Monthly billing is offered on the pricing page. Refunds: only within the first 30 days of a first annual term and only if the supplied players are returned; otherwise pre-paid fees are non-refundable, and termination for convenience needs 30 days written notice (Terms of Service). Plans renew automatically."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": true,
+            "per_screen_gb": null,
+            "max_file_mb": 5120,
+            "notes": "Unlimited cloud storage subject to a fair use policy on every plan. 5 GB per file is stated for cloud imports; the direct-upload limit page no longer exists, so the per-file figure is not confirmed for uploads."
+          },
+          "volume_breaks": []
         },
         {
           "id": "yodeck-enterprise",
           "name": "Enterprise",
           "monthly_per_screen_cents": 1600,
           "annual_per_screen_month_cents": 1600,
-          "min_screens": 1,
+          "min_screens": 2,
           "max_screens": null,
           "quote_only": false,
           "annual_commitment": true,
@@ -139,9 +210,33 @@
             "audit_log": "https://www.yodeck.com/docs/user-manual/audit-log/",
             "api": "https://www.yodeck.com/pricing/",
             "mfa": "https://www.yodeck.com/docs/user-manual/password-policy/",
-            "entra_id": "https://www.yodeck.com/docs/user-manual/how-to-configure-sso-with-azure-active-directory/"
+            "entra_id": "https://www.yodeck.com/docs/user-manual/how-to-configure-sso-with-azure-active-directory/",
+            "billing": "https://www.yodeck.com/terms-of-service/",
+            "annual_billing": "https://www.yodeck.com/docs/user-manual/can-i-have-an-annual-plan-on-yodeck/",
+            "min_screens": "https://www.yodeck.com/faq/",
+            "storage": "https://www.yodeck.com/pricing/",
+            "max_file_mb": "https://www.yodeck.com/docs/user-manual/media-overview-2/",
+            "fair_use": "https://www.yodeck.com/docs/user-manual/are-there-any-limits-placed-on-yodeck-usage/",
+            "monthly_price": "https://www.yodeck.com/docs/user-manual/can-i-have-an-annual-plan-on-yodeck/"
           },
-          "notes": "Same $16 on the monthly and annual tabs. SAML 2.0 SSO (Microsoft Entra ID guide published), custom roles, workspaces, audit log (90 days), enforceable 2FA and password policy are Enterprise only. OIDC, enforcing SSO, an approval workflow and version history are not documented (unverified). Annual billing adds a free Yodeck Player Plus per screen, or $70 off per screen with your own device."
+          "notes": "Same $16 on the monthly and annual tabs. SAML 2.0 SSO (Microsoft Entra ID guide published), custom roles, workspaces, audit log (90 days), enforceable 2FA and password policy are Enterprise only. OIDC, enforcing SSO, an approval workflow and version history are not documented (unverified). Annual billing adds a free Yodeck Player Plus per screen, or $70 off per screen with your own device. MONTHLY PRICE CONFLICT: the pricing page shows the same per-screen price on its monthly and annual tabs, but the doc \"Can I have an annual plan\" (updated 2026-06-23) says the Basic $8 rate \"applies only when paying annually upfront\". The month-to-month price may be higher at checkout; treat monthly_per_screen_cents as the pricing-page figure, not a confirmed checkout price.",
+          "monthly_price_status": "conflicting",
+          "billing": {
+            "monthly_option": true,
+            "annual_option": true,
+            "annual_billed_upfront": true,
+            "term": "month_or_year",
+            "minimum_commitment": "None beyond the billing period chosen; at least 2 screens on a paid plan.",
+            "notes": "Annual is one payment for the year (\"billed annually\", \"paying annually upfront\"); a free player per screen comes only with annual billing. Monthly billing is offered on the pricing page. Refunds: only within the first 30 days of a first annual term and only if the supplied players are returned; otherwise pre-paid fees are non-refundable, and termination for convenience needs 30 days written notice (Terms of Service). Plans renew automatically."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": true,
+            "per_screen_gb": null,
+            "max_file_mb": 5120,
+            "notes": "Unlimited cloud storage subject to a fair use policy on every plan. 5 GB per file is stated for cloud imports; the direct-upload limit page no longer exists, so the per-file figure is not confirmed for uploads."
+          },
+          "volume_breaks": []
         },
         {
           "id": "yodeck-enterprise-plus",
@@ -169,9 +264,28 @@
             "rbac": "https://www.yodeck.com/pricing/",
             "audit_log": "https://www.yodeck.com/pricing/",
             "api": "https://www.yodeck.com/pricing/",
-            "mfa": "https://www.yodeck.com/pricing/"
+            "mfa": "https://www.yodeck.com/pricing/",
+            "billing": "https://www.yodeck.com/pricing/",
+            "storage": "https://www.yodeck.com/pricing/"
           },
-          "notes": "\"Talk to sales\". Enterprise plus services (onboarding, account manager, 24/7 priority support)."
+          "notes": "\"Talk to sales\". Enterprise plus services (onboarding, account manager, 24/7 priority support).",
+          "monthly_price_status": "not_published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": true,
+            "annual_billed_upfront": null,
+            "term": "contract",
+            "minimum_commitment": null,
+            "notes": "Sales-led (\"Talk to sales\"); the card appears only on the annual tab. Term and minimum not published."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": true,
+            "per_screen_gb": null,
+            "max_file_mb": 5120,
+            "notes": "Unlimited cloud storage subject to a fair use policy on every plan. 5 GB per file is stated for cloud imports; the direct-upload limit page no longer exists, so the per-file figure is not confirmed for uploads."
+          },
+          "volume_breaks": []
         }
       ],
       "incentives": [
@@ -245,6 +359,16 @@
           "verified": false,
           "source": "https://www.yodeck.com/pricing/"
         }
+      ],
+      "sso_saml_starts_at": "yodeck-enterprise",
+      "sso_sources": [
+        "https://www.yodeck.com/pricing/",
+        "https://www.yodeck.com/docs/user-manual/single-sign-on-saml-2-0/"
+      ],
+      "volume_discounts_note": "None published: no per-screen price changes with screen count. Larger deployments get a custom quote, above 50 screens per the pricing doc (updated 2026-12-07) or above 100 per the FAQ; the two disagree. Partners get discounted resale pricing and partner-only multi-year prepayment discounts (not published).",
+      "volume_sources": [
+        "https://www.yodeck.com/docs/user-manual/how-is-yodeck-priced/",
+        "https://www.yodeck.com/faq/"
       ]
     },
     {
@@ -284,9 +408,29 @@
             "rbac": "https://support.optisigns.com/hc/en-us/articles/360046356113",
             "audit_log": "https://support.optisigns.com/hc/en-us/articles/4403332894867",
             "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
-            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779"
+            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779",
+            "billing": "https://support.optisigns.com/hc/en-us/articles/33940834613139",
+            "storage": "https://support.optisigns.com/hc/en-us/articles/33940834613139",
+            "min_screens": "https://www.optisigns.com/pricing"
           },
-          "notes": "Up to 3 screens with the OptiSigns logo shown; OptiSigns devices, Windows, macOS, Linux and Raspberry Pi only; 3 users; no schedules. \"Manage User Roles\" is off for Free in the pricing grid."
+          "notes": "Up to 3 screens, up to 3 users, about 25 basic apps, static Designer only, OptiSigns logo on screens. Not included: schedules, teamspaces and groups, split screens, add-ons. Runs only on OptiSigns devices and the OptiSigns Android app, Windows, macOS, Linux and Raspberry Pi; not on smart TVs, Fire TV, ChromeOS, BrightSign or the web player.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": null,
+            "annual_billed_upfront": null,
+            "term": null,
+            "minimum_commitment": null,
+            "notes": "Free forever, reached through \"Downgrade to Free Plan\"; separate from the 14-day Pro Plus trial (2 screens)."
+          },
+          "storage": {
+            "limit_gb": 1,
+            "unlimited": false,
+            "per_screen_gb": null,
+            "max_file_mb": 25,
+            "notes": "1 GB of cloud storage, files up to 25 MB, playlists up to 30 items and 200 MB."
+          },
+          "volume_breaks": []
         },
         {
           "id": "optisigns-standard",
@@ -315,9 +459,31 @@
             "rbac": "https://support.optisigns.com/hc/en-us/articles/360046356113",
             "audit_log": "https://support.optisigns.com/hc/en-us/articles/4403332894867",
             "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
-            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779"
+            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779",
+            "billing": "https://support.optisigns.com/hc/en-us/articles/1500000493782",
+            "cancellation": "https://support.optisigns.com/hc/en-us/articles/17639078588691",
+            "terms": "https://www.optisigns.com/terms-of-use",
+            "storage": "https://support.optisigns.com/hc/en-us/articles/360016253694",
+            "max_file_mb": "https://support.optisigns.com/hc/en-us/articles/360016342373"
           },
-          "notes": "Annual billing is 10% off and prepaid; no refund for unused time. Up to 25 users, all in one team. Role security is Pro Plus and up."
+          "notes": "Annual billing is 10% off and prepaid; no refund for unused time. Up to 25 users, all in one team. Role security is Pro Plus and up.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": true,
+            "annual_option": true,
+            "annual_billed_upfront": true,
+            "term": "month_or_year",
+            "minimum_commitment": "None published beyond the billing period; at least 1 screen (a paid plan cannot go to zero screens).",
+            "notes": "Yearly saves 10% and is charged at once when you switch to it. Increases are charged immediately; decreases, lower plans and yearly-to-monthly switches wait for the renewal date with no refunds or credits. Cancelling takes effect at the end of the month or year; the rest of the period is not refunded (refund requests go to support)."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": 10,
+            "max_file_mb": 1024,
+            "notes": "Conflicting: the pricing page says \"Unlimited Cloud Storage\" for every paid tier, while the help centre (updated 2026-11-25) says 10 GB of cloud storage per paid screen, raised on request. Files up to 1 GB by default (can be lifted); playlists up to 2 GB."
+          },
+          "volume_breaks": []
         },
         {
           "id": "optisigns-pro-plus",
@@ -348,9 +514,31 @@
             "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
             "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779",
             "entra_id": "https://support.optisigns.com/hc/en-us/articles/4407252213395",
-            "approvals": "https://support.optisigns.com/hc/en-us/articles/360063693093"
+            "approvals": "https://support.optisigns.com/hc/en-us/articles/360063693093",
+            "billing": "https://support.optisigns.com/hc/en-us/articles/1500000493782",
+            "cancellation": "https://support.optisigns.com/hc/en-us/articles/17639078588691",
+            "terms": "https://www.optisigns.com/terms-of-use",
+            "storage": "https://support.optisigns.com/hc/en-us/articles/360016253694",
+            "max_file_mb": "https://support.optisigns.com/hc/en-us/articles/360016342373"
           },
-          "notes": "SAML 2.0 SSO (Microsoft Entra ID, Okta, OneLogin, Google Workspace guides), enforce Google Workspace or Microsoft SSO, user roles with custom permissions and team workspaces, audit log (2 years or 200K records), GraphQL API. The in-app approval workflow (Content Proposal and Content Approval roles) depends on roles, but its article still uses old plan names, so approvals stay unverified here. OIDC and version history are not documented."
+          "notes": "SAML 2.0 SSO (Microsoft Entra ID, Okta, OneLogin, Google Workspace guides), enforce Google Workspace or Microsoft SSO, user roles with custom permissions and team workspaces, audit log (2 years or 200K records), GraphQL API. The in-app approval workflow (Content Proposal and Content Approval roles) depends on roles, but its article still uses old plan names, so approvals stay unverified here. OIDC and version history are not documented.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": true,
+            "annual_option": true,
+            "annual_billed_upfront": true,
+            "term": "month_or_year",
+            "minimum_commitment": "None published beyond the billing period; at least 1 screen (a paid plan cannot go to zero screens).",
+            "notes": "Yearly saves 10% and is charged at once when you switch to it. Increases are charged immediately; decreases, lower plans and yearly-to-monthly switches wait for the renewal date with no refunds or credits. Cancelling takes effect at the end of the month or year; the rest of the period is not refunded (refund requests go to support)."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": 10,
+            "max_file_mb": 1024,
+            "notes": "Conflicting: the pricing page says \"Unlimited Cloud Storage\" for every paid tier, while the help centre (updated 2026-11-25) says 10 GB of cloud storage per paid screen, raised on request. Files up to 1 GB by default (can be lifted); playlists up to 2 GB."
+          },
+          "volume_breaks": []
         },
         {
           "id": "optisigns-engage",
@@ -379,9 +567,31 @@
             "rbac": "https://support.optisigns.com/hc/en-us/articles/360046356113",
             "audit_log": "https://support.optisigns.com/hc/en-us/articles/4403332894867",
             "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
-            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779"
+            "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779",
+            "billing": "https://support.optisigns.com/hc/en-us/articles/1500000493782",
+            "cancellation": "https://support.optisigns.com/hc/en-us/articles/17639078588691",
+            "terms": "https://www.optisigns.com/terms-of-use",
+            "storage": "https://support.optisigns.com/hc/en-us/articles/360016253694",
+            "max_file_mb": "https://support.optisigns.com/hc/en-us/articles/360016342373"
           },
-          "notes": "Everything in Pro Plus plus the Engage features."
+          "notes": "Everything in Pro Plus plus the Engage features.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": true,
+            "annual_option": true,
+            "annual_billed_upfront": true,
+            "term": "month_or_year",
+            "minimum_commitment": "None published beyond the billing period; at least 1 screen (a paid plan cannot go to zero screens).",
+            "notes": "Yearly saves 10% and is charged at once when you switch to it. Increases are charged immediately; decreases, lower plans and yearly-to-monthly switches wait for the renewal date with no refunds or credits. Cancelling takes effect at the end of the month or year; the rest of the period is not refunded (refund requests go to support)."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": 10,
+            "max_file_mb": 1024,
+            "notes": "Conflicting: the pricing page says \"Unlimited Cloud Storage\" for every paid tier, while the help centre (updated 2026-11-25) says 10 GB of cloud storage per paid screen, raised on request. Files up to 1 GB by default (can be lifted); playlists up to 2 GB."
+          },
+          "volume_breaks": []
         },
         {
           "id": "optisigns-enterprise",
@@ -412,9 +622,30 @@
             "api": "https://support.optisigns.com/hc/en-us/articles/4414563797139",
             "mfa": "https://support.optisigns.com/hc/en-us/articles/18381542133779",
             "approvals": "https://www.optisigns.com/lp/revue",
-            "mass_provisioning": "https://support.optisigns.com/hc/en-us/articles/4416542923667"
+            "mass_provisioning": "https://support.optisigns.com/hc/en-us/articles/4416542923667",
+            "billing": "https://support.optisigns.com/hc/en-us/articles/1500000493782",
+            "min_screens": "https://www.optisigns.com/pricing",
+            "storage": "https://support.optisigns.com/hc/en-us/articles/360016253694",
+            "max_file_mb": "https://support.optisigns.com/hc/en-us/articles/360016342373"
           },
-          "notes": "\"Minimum 25 screens\", bought through sales. Adds the Revue approval workflow (a separate contributor portal for proposals checked against preset requirements; Enterprise only), mass device provisioning, an on-premise or private cloud option, a dedicated customer success manager and priority support. The GraphQL API is already in Pro Plus (pricing grid and API key article), so it is not an Enterprise-only addition."
+          "notes": "\"Minimum 25 screens\", bought through sales. Adds the Revue approval workflow (a separate contributor portal for proposals checked against preset requirements; Enterprise only), mass device provisioning, an on-premise or private cloud option, a dedicated customer success manager and priority support. The GraphQL API is already in Pro Plus (pricing grid and API key article), so it is not an Enterprise-only addition.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": true,
+            "annual_billed_upfront": true,
+            "term": "contract",
+            "minimum_commitment": "25 screens minimum (\"Minimum 25 screens\" on both cards).",
+            "notes": "Bought through sales (\"Talk With Sales\"), not the self-serve checkout, with \"Customized Terms of Services\". The page shows a monthly price, but whether sales sells Enterprise month to month is not stated."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": 10,
+            "max_file_mb": 1024,
+            "notes": "Conflicting: the pricing page says \"Unlimited Cloud Storage\" for every paid tier, while the help centre (updated 2026-11-25) says 10 GB of cloud storage per paid screen, raised on request. Files up to 1 GB by default (can be lifted); playlists up to 2 GB."
+          },
+          "volume_breaks": []
         }
       ],
       "incentives": [
@@ -436,6 +667,16 @@
           "verified": true,
           "source": "https://support.optisigns.com/hc/en-us/articles/360016252654"
         }
+      ],
+      "sso_saml_starts_at": "optisigns-pro-plus",
+      "sso_sources": [
+        "https://www.optisigns.com/pricing",
+        "https://support.optisigns.com/hc/en-us/articles/360061576673"
+      ],
+      "volume_discounts_note": "None published: the price per screen does not change with screen count. Custom contract pricing exists for some accounts (billing article) but no rates are published. Other published discounts: 10% for annual billing and 10% for nonprofits and education.",
+      "volume_sources": [
+        "https://www.optisigns.com/pricing",
+        "https://support.optisigns.com/hc/en-us/articles/1500000493782"
       ]
     },
     {
@@ -474,9 +715,27 @@
             "rbac": "https://help.screencloud.com/en/articles/10120864",
             "audit_log": "https://help.screencloud.com/en/articles/11884399",
             "api": "https://screencloud.com/pricing",
-            "entra_id": "https://help.screencloud.com/en/articles/10124654"
+            "entra_id": "https://help.screencloud.com/en/articles/10124654",
+            "billing": "https://help.screencloud.com/en/articles/10120260"
           },
-          "notes": "SAML SSO is a paid add-on (price not published). Five preset roles; custom roles need Pro. Audit log on all plans per the help centre, with 90 days of history below Pro. The annual price is the discount option; new customers may take a free device instead, in which case the page shows the monthly rate."
+          "notes": "SAML SSO is a paid add-on (price not published). Five preset roles; custom roles need Pro. Audit log on all plans per the help centre, with 90 days of history below Pro. The annual price is the discount option; new customers may take a free device instead, in which case the page shows the monthly rate.",
+          "monthly_price_status": "published",
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Not checked."
+          },
+          "billing": {
+            "monthly_option": true,
+            "annual_option": true,
+            "annual_billed_upfront": null,
+            "term": "month_or_year",
+            "minimum_commitment": "Annual invoice payment needs at least 5 screens.",
+            "notes": "Annual plans need 30 days notice to cancel (billing help article). Whether card-paid annual plans are charged up front is not stated in what we read."
+          },
+          "volume_breaks": []
         },
         {
           "id": "screencloud-pro",
@@ -503,9 +762,27 @@
             "sso_saml": "https://help.screencloud.com/en/articles/10119903",
             "rbac": "https://help.screencloud.com/en/articles/10120864",
             "audit_log": "https://help.screencloud.com/en/articles/10116158",
-            "api": "https://screencloud.com/pricing"
+            "api": "https://screencloud.com/pricing",
+            "billing": "https://help.screencloud.com/en/articles/10120260"
           },
-          "notes": "SAML SSO is included at 35 or more screen licences and a paid add-on below that (price not published). Custom roles. Audit history beyond 90 days, up to one year."
+          "notes": "SAML SSO is included at 35 or more screen licences and a paid add-on below that (price not published). Custom roles. Audit history beyond 90 days, up to one year.",
+          "monthly_price_status": "published",
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Not checked."
+          },
+          "billing": {
+            "monthly_option": true,
+            "annual_option": true,
+            "annual_billed_upfront": null,
+            "term": "month_or_year",
+            "minimum_commitment": "Annual invoice payment needs at least 5 screens.",
+            "notes": "Annual plans need 30 days notice to cancel (billing help article). Whether card-paid annual plans are charged up front is not stated in what we read."
+          },
+          "volume_breaks": []
         },
         {
           "id": "screencloud-enterprise",
@@ -533,9 +810,27 @@
             "rbac": "https://help.screencloud.com/en/articles/10120864",
             "audit_log": "https://screencloud.com/pricing",
             "api": "https://screencloud.com/pricing",
-            "scim": "https://help.screencloud.com/en/articles/10114877"
+            "scim": "https://help.screencloud.com/en/articles/10114877",
+            "billing": "https://help.screencloud.com/en/articles/10120260"
           },
-          "notes": "Contact sales, billed annually. SAML SSO (Microsoft Entra ID named) and SCIM. Forcing SSO is switched on by support; tiers not stated. OIDC, an approval workflow, version history and MFA are not documented for Studio."
+          "notes": "Contact sales, billed annually. SAML SSO (Microsoft Entra ID named) and SCIM. Forcing SSO is switched on by support; tiers not stated. OIDC, an approval workflow, version history and MFA are not documented for Studio.",
+          "monthly_price_status": "not_published",
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Not checked."
+          },
+          "billing": {
+            "monthly_option": false,
+            "annual_option": true,
+            "annual_billed_upfront": null,
+            "term": "year",
+            "minimum_commitment": null,
+            "notes": "\"Our Enterprise plan is billed annually.\""
+          },
+          "volume_breaks": []
         }
       ],
       "incentives": [
@@ -555,6 +850,16 @@
           "verified": true,
           "source": "https://screencloud.com/pricing"
         }
+      ],
+      "sso_saml_starts_at": null,
+      "sso_note": "SAML SSO is a paid add-on on Core and on Pro below 35 licences (price not published), included on Pro at 35 or more licences and on Enterprise.",
+      "sso_sources": [
+        "https://help.screencloud.com/en/articles/10119903"
+      ],
+      "volume_discounts_note": "None published as per-screen price breaks. Paying by annual invoice needs at least 5 screens. Education and nonprofit discount: 5%.",
+      "volume_sources": [
+        "https://screencloud.com/pricing",
+        "https://help.screencloud.com/en/articles/10120260"
       ]
     },
     {
@@ -586,7 +891,24 @@
           "sources": {
             "price": "https://xibosignage.com/pricing"
           },
-          "notes": "Xibo Cloud, per display. The monthly price was read from the pricing page's own price data, not visible text. Self-hosted Xibo Pro pricing is not published. Xibo Community Edition (self-hosted, AGPLv3) is free. Per-plan security features are not stated; SAML is documented for the CMS at docs.xibosignage.com."
+          "notes": "Xibo Cloud, per display. The monthly price was read from the pricing page's own price data, not visible text. Self-hosted Xibo Pro pricing is not published. Xibo Community Edition (self-hosted, AGPLv3) is free. Per-plan security features are not stated; SAML is documented for the CMS at docs.xibosignage.com.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": null,
+            "annual_billed_upfront": null,
+            "term": null,
+            "minimum_commitment": null,
+            "notes": "Not checked."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Not checked."
+          },
+          "volume_breaks": []
         },
         {
           "id": "xibo-growth",
@@ -611,7 +933,24 @@
           "sources": {
             "price": "https://xibosignage.com/pricing"
           },
-          "notes": "Xibo Cloud, per display. The monthly price was read from the pricing page's own price data, not visible text. Self-hosted Xibo Pro pricing is not published. Xibo Community Edition (self-hosted, AGPLv3) is free. Per-plan security features are not stated; SAML is documented for the CMS at docs.xibosignage.com."
+          "notes": "Xibo Cloud, per display. The monthly price was read from the pricing page's own price data, not visible text. Self-hosted Xibo Pro pricing is not published. Xibo Community Edition (self-hosted, AGPLv3) is free. Per-plan security features are not stated; SAML is documented for the CMS at docs.xibosignage.com.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": null,
+            "annual_billed_upfront": null,
+            "term": null,
+            "minimum_commitment": null,
+            "notes": "Not checked."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Not checked."
+          },
+          "volume_breaks": []
         },
         {
           "id": "xibo-enterprise",
@@ -636,10 +975,34 @@
           "sources": {
             "price": "https://xibosignage.com/pricing"
           },
-          "notes": "Xibo Cloud, per display. The monthly price was read from the pricing page's own price data, not visible text. Self-hosted Xibo Pro pricing is not published. Xibo Community Edition (self-hosted, AGPLv3) is free. Per-plan security features are not stated; SAML is documented for the CMS at docs.xibosignage.com."
+          "notes": "Xibo Cloud, per display. The monthly price was read from the pricing page's own price data, not visible text. Self-hosted Xibo Pro pricing is not published. Xibo Community Edition (self-hosted, AGPLv3) is free. Per-plan security features are not stated; SAML is documented for the CMS at docs.xibosignage.com.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": null,
+            "annual_billed_upfront": null,
+            "term": null,
+            "minimum_commitment": null,
+            "notes": "Not checked."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Not checked."
+          },
+          "volume_breaks": []
         }
       ],
-      "incentives": []
+      "incentives": [],
+      "sso_saml_starts_at": null,
+      "sso_note": "Not checked per plan.",
+      "sso_sources": [],
+      "volume_discounts_note": "Xibo says \"Annual and volume-based discounts are available\" but publishes no volume rates.",
+      "volume_sources": [
+        "https://xibosignage.com/pricing"
+      ]
     },
     {
       "id": "screenly",
@@ -670,7 +1033,24 @@
           "sources": {
             "price": "https://www.screenly.io/pricing/"
           },
-          "notes": "Commercial sibling of Anthias. Up to 5 screens."
+          "notes": "Commercial sibling of Anthias. Up to 5 screens.",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": null,
+            "annual_billed_upfront": null,
+            "term": null,
+            "minimum_commitment": null,
+            "notes": "Not checked."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Not checked."
+          },
+          "volume_breaks": []
         },
         {
           "id": "screenly-business",
@@ -695,7 +1075,24 @@
           "sources": {
             "price": "https://www.screenly.io/pricing/"
           },
-          "notes": ""
+          "notes": "",
+          "monthly_price_status": "published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": null,
+            "annual_billed_upfront": null,
+            "term": null,
+            "minimum_commitment": null,
+            "notes": "Not checked."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Not checked."
+          },
+          "volume_breaks": []
         },
         {
           "id": "screenly-enterprise",
@@ -720,10 +1117,34 @@
           "sources": {
             "price": "https://www.screenly.io/pricing/"
           },
-          "notes": "Quoted, from 25 screens."
+          "notes": "Quoted, from 25 screens.",
+          "monthly_price_status": "not_published",
+          "billing": {
+            "monthly_option": null,
+            "annual_option": null,
+            "annual_billed_upfront": null,
+            "term": null,
+            "minimum_commitment": null,
+            "notes": "Not checked."
+          },
+          "storage": {
+            "limit_gb": null,
+            "unlimited": null,
+            "per_screen_gb": null,
+            "max_file_mb": null,
+            "notes": "Not checked."
+          },
+          "volume_breaks": []
         }
       ],
-      "incentives": []
+      "incentives": [],
+      "sso_saml_starts_at": null,
+      "sso_note": "Not checked per plan.",
+      "sso_sources": [],
+      "volume_discounts_note": "Not checked.",
+      "volume_sources": [
+        "https://www.screenly.io/pricing/"
+      ]
     }
   ]
 }

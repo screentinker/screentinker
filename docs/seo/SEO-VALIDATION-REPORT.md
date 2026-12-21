@@ -88,6 +88,23 @@ Run with `~/Downloads/seo-tools/audit.js` against the branch served locally (`NO
   the viewer).
 - Performance figures were taken while the full test suite was also running, so treat them as a floor.
 
+## Four-way pricing page
+
+- Tests: `npm run test:seo` 188 / 188 (now including pricing-fourway, pricing-fourway-e2e,
+  competitor-pricing, feature-matrix, pricing-grid-quote-plan, plan-pages-serve); security scan 0 new.
+- Lighthouse on `/pricing`: SEO 100, performance 100 (FCP/LCP 1.0 s, CLS 0, TBT 0 ms), accessibility
+  100 (after enlarging the SSO table's source links, which first scored 96 on tap-target size), best
+  practices 100. The calculator guide: 100 in all four.
+- Browser: 360, 768, 1280, 1440 and a 1280 window at 200% zoom; four cards visible together, no
+  overflow, no console or CSP errors, no external requests; before/after/reference screenshots in
+  `/tmp/claude-1000/s/192312492307/scratchpad/pricing-shots/` (local only).
+- 22 screens with SAML SSO, from production's plan rows and the 2026-12-21 competitor data:
+
+  | Billing | Yodeck™ Enterprise | OptiSigns™ Pro Plus | ScreenTinker™ Cloud Pro | Self-hosted (default estimate) |
+  |---|---|---|---|---|
+  | Annual | $4,224 ($16/screen/mo); Cloud $3,235 less (76.6%) | $3,564 ($13.50); Cloud $2,575 less (72.3%) | $989 ($3.75) | $1,500 ($5.68); $511 more than Cloud |
+  | Monthly | $352 ($16) published tab price, may be higher at checkout; Cloud $253 less (71.9%), qualified | $330 ($15); Cloud $231 less (70.0%) | $99 ($4.50) | $125 ($5.68); $26 more than Cloud |
+
 ## Verified in a real browser (headless Chrome, production-shaped plan rows)
 
 - **Coverage:** 16 pages (the five new or extended pages, the hub, pricing, the calculator in all three presets, the Yodeck and OptiSigns comparisons, the enterprise page, the roles guide, the privacy policy and the homepage) at 375, 768, 1366 and 1920 px.

@@ -40,136 +40,61 @@
       const FEATURED_PLAN = 'pro';
 
       /*
-       * ⚠️ MONTHLY IS THE DEFAULT CYCLE. Leading with the annual figure is tempting - it is the
-       * cheaper effective price and the one the comparison table quotes - but it swaps "$99" for
-       * "$989" as the first number a visitor reads. This page converts at about seven signups a day;
-       * that is not a number to experiment with as a side effect of a layout change. The toggle puts
-       * annual one click away, and the per-screen figure below does the reframing.
+       * ⚠️ THE CARDS FOLLOW THE PAGE'S ONE BILLING CONTROL, AND IT STARTS ON ANNUAL.
+       *
+       * This used to default to monthly, so the first number a visitor read was "$99" and not "$989".
+       * The page is now led by the four-way comparison, whose defaults the owner set (22 screens, SAML
+       * single sign-on, annual billing), and the plan cards follow that same Monthly / Annual control
+       * (#cycleMonthly / #cycleAnnual). Two controls showing two different cycles on one page would be
+       * the page disagreeing with itself. The server draws the cards in the same default state
+       * ({{pricing:plans}}, lib/plan-copy.js), with the same code (STCostCalc.renderPlanCards).
        */
-      const DEFAULT_CYCLE = 'monthly';
+      const DEFAULT_CYCLE = 'annual';
       let cycle = DEFAULT_CYCLE;
+      // The plan the calculator's screens fit, marked "Your fit" (set by the four-way calculator).
+      let fitId = (typeof window !== 'undefined' && window.__stFourWay && window.__stFourWay.fitId) || null;
 
       /*
        * A running sale (set by the promotion fetch below through window.__stPricingSetSale, or already
        * waiting in window.__stSale if that fetch answered first). ⚠️ Checkout applies the same sale
        * through a Stripe coupon (routes/stripe.js), so a struck-through price here is what is charged.
+       * The card markup, sale prices and per-screen figures are drawn by js/cost-calculator.js
+       * (renderPlanCards), the same code the server uses.
        */
       let sale = (typeof window !== 'undefined' && window.__stSale) || null;
-      const saleCovers = (p) => !!sale && p.price_monthly > 0
-        && (sale.cycles === 'both' || sale.cycles === (cycle === 'annual' ? 'yearly' : 'monthly'))
-        && (!sale.plan_ids || !sale.plan_ids.length || sale.plan_ids.includes(p.id));
-      const cut = (n) => Math.round(Number(n) * (100 - sale.percent_off)) / 100;
-      const saleNote = () => sale.duration === 'forever' ? 'Sale price for as long as you subscribe'
-        : sale.duration === 'repeating' ? `Sale price for your first ${Number(sale.duration_in_months)} months`
-        : (cycle === 'annual' ? 'Sale price for your first year' : 'Sale price for your first month');
-
-      /*
-       * Per-screen cost, computed from the row rather than written down. A flat plan's whole argument
-       * is what one screen ends up costing, and that is the number a reader is comparing against the
-       * per-screen price they are quoted everywhere else - so do the division for them.
-       * Always from the ANNUAL price: it is the plan's real cost over a year either way, so the figure
-       * does not jump around when somebody flips the toggle.
-       * Only shown where it means something: more than one device, and a yearly price to divide.
-       */
-      const perScreen = (p) => (p.max_devices > 1 && p.price_yearly > 0)
-        ? (p.price_yearly / p.max_devices / 12).toFixed(2)
-        : null;
-      /*
-       * During a sale the card's headline is the sale price but the per-screen figure is the regular
-       * annual one, so "$1/mo" for 2 screens next to "$4.13 per screen" read as broken math. A sale that
-       * lasts for the whole subscription on the annual price really does change the per-screen cost, so
-       * use it; a limited sale shows both: the sale per-screen for the sale period, then the regular one.
-       */
-      const saleForeverOnYearly = (p) => !!sale && sale.duration === 'forever'
-        && (sale.cycles === 'both' || sale.cycles === 'yearly')
-        && (!sale.plan_ids || !sale.plan_ids.length || sale.plan_ids.includes(p.id));
-      const perScreenLine = (p, onSale) => {
-        const ps = perScreen(p);
-        if (!ps) return '';
-        if (saleForeverOnYearly(p)) {
-          return `<div class="per-screen"><strong>$${(cut(p.price_yearly) / p.max_devices / 12).toFixed(2)}</strong> per screen / month at ${p.max_devices} screens, billed annually</div>`;
-        }
-        if (onSale) {
-          // The sale price for the cycle on show, per screen per month, for as long as the sale lasts.
-          const yearly = cycle === 'annual' && p.price_yearly > 0;
-          const salePs = (yearly ? cut(p.price_yearly) / 12 : cut(p.price_monthly)) / p.max_devices;
-          const period = sale.duration === 'forever' ? 'for as long as you subscribe'
-            : sale.duration === 'repeating' ? `your first ${Number(sale.duration_in_months)} months`
-            : (yearly ? 'your first year' : 'your first month');
-          return `<div class="per-screen"><strong>$${salePs.toFixed(2)}</strong> per screen ${yearly ? '/ month ' : ''}${period}, then <strong>$${ps}</strong> per screen / month billed annually (${p.max_devices} screens)</div>`;
-        }
-        return `<div class="per-screen"><strong>$${ps}</strong> per screen / month at ${p.max_devices} screens, billed annually</div>`;
-      };
-
-      const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      const money = (n) => '$' + Number(n).toLocaleString('en-US', Number(n) % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {});
-      // Sale prices always carry cents ("$1.00", not "$1"), so a row of cut prices lines up.
-      const saleMoney = (n) => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-      function planCard(p) {
-        const annual = p.price_yearly > 0;
-        const save = annual ? Math.round((1 - p.price_yearly / (p.price_monthly * 12)) * 100) : 0;
-        let headline, second;
-        const onSale = saleCovers(p);
-        const featured = p.name === FEATURED_PLAN;
-        if (p.price_monthly > 0 && cycle === 'annual' && annual) {
-          headline = onSale
-            ? `<span class="was">${money(p.price_yearly)}</span>${saleMoney(cut(p.price_yearly))}<span>/year</span>`
-            : `${money(p.price_yearly)}<span>/year</span>`;
-          second = `${money(p.price_monthly)}/month billed monthly`;
-        } else if (p.price_monthly > 0) {
-          headline = onSale
-            ? `<span class="was">${money(p.price_monthly)}</span>${saleMoney(cut(p.price_monthly))}<span>/mo</span>`
-            : `${money(p.price_monthly)}<span>/mo</span>`;
-          second = annual ? `or ${money(p.price_yearly)}/year (save ${save}%)` : '&nbsp;';
-        } else {
-          headline = 'Free<span></span>';
-          second = '&nbsp;';
-        }
-        return `
-        <div class="price-card ${featured ? 'featured' : ''}">
-          ${onSale ? `<span class="off">&minus;${Number(sale.percent_off)}%</span>` : ''}
-          <h3>${esc(p.display_name)}</h3>
-          <div class="price">${headline}</div>
-          <div class="yearly">${second}</div>
-          ${onSale ? `<div class="sale-note">${saleNote()}</div>` : ''}
-          ${perScreenLine(p, onSale)}
-          <ul>
-            <li>${p.max_devices === -1 ? 'Unlimited' : p.max_devices} device${p.max_devices !== 1 ? 's' : ''}</li>
-            <li>${p.max_storage_mb === -1 ? 'Unlimited' : p.max_storage_mb >= 1024 ? (p.max_storage_mb / 1024) + ' GB' : p.max_storage_mb + ' MB'} storage</li>
-            <li>Remote control & live view</li>
-            ${p.remote_url ? '<li>Remote URL streaming</li>' : ''}
-            ${p.priority_support ? '<li>Priority support</li>' : ''}
-          </ul>
-          <a href="/app#/login" data-cta="pricing-${esc(p.name)}" class="btn ${p.price_monthly > 0 ? 'btn-primary' : 'btn-outline'}">${p.price_monthly > 0 ? 'Start Trial' : 'Get Started'}</a>
-        </div>
-      `;
-      }
+      const calc = typeof window !== 'undefined' ? window.STCostCalc : null;
 
       // The tail (Enterprise and self-host) is written in the page itself. Only its heading follows the
       // quote-only plan's name, if the admin renamed it.
       if (quotePlan && tail) { const h = tail.querySelector('.quote-card h3'); if (h && String(quotePlan.display_name || '').trim()) h.textContent = quotePlan.display_name; }
 
       function render() {
-        // security-ok(dom-html-sink): planCard escapes the plan's own words (esc(display_name)); every other value is a Number from the plans row or the sale, or fixed text.
-        grid.innerHTML = publicPlans.map(planCard).join('');
+        if (!grid || !calc) return;   // keep the server-drawn cards
+        // security-ok(dom-html-sink): renderPlanCards builds every card with STCostCalc.h, which escapes each value (display_name included).
+        grid.innerHTML = calc.renderPlanCards(publicPlans, { cycle, sale, featured: FEATURED_PLAN, fitId }).s;
       }
 
-      // Wire the toggle. Buttons, not links: this changes what is displayed, not where you are.
+      // The billing buttons are the calculator's segmented control. Buttons, not links: this changes
+      // what is displayed, not where you are.
       const btns = { monthly: document.getElementById('cycleMonthly'), annual: document.getElementById('cycleAnnual') };
+      const press = () => Object.entries(btns).forEach(([k, b]) => b && b.setAttribute('aria-pressed', String(k === cycle)));
       Object.entries(btns).forEach(([which, btn]) => {
         if (!btn) return;
-        btn.setAttribute('aria-pressed', String(which === cycle));
         btn.addEventListener('click', () => {
           if (cycle === which) return;
           cycle = which;
-          Object.entries(btns).forEach(([k, b]) => b && b.setAttribute('aria-pressed', String(k === cycle)));
+          press();
           render();
         });
       });
+      press();
 
       render();
-      if (typeof window !== 'undefined') window.__stPricingSetSale = (s) => { sale = s; render(); };
+      if (typeof window !== 'undefined') {
+        window.__stPricingSetSale = (s) => { sale = s; render(); };
+        // The calculator reports its billing and the plan that fits its screens.
+        window.__stPricingSetCycle = (c, fit) => { if (c === 'monthly' || c === 'annual') cycle = c; fitId = fit || null; press(); render(); };
+      }
     });
 
     /*

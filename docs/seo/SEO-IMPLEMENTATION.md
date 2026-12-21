@@ -189,3 +189,23 @@ route, `/llms-full.txt`), `server/lib/plan-copy.js`, `server/lib/conversion-even
   pages, the README and llms.txt. Customer-facing pages (queue, curbside, request, guest, share) and the
   dashboard are left alone: they carry the customer's branding.
 - A test checks both on every page.
+
+## Four-way pricing page (owner's reference ScreenTinker-Four-Way.html)
+
+- `/pricing` rebuilt on the reference's light layout with the real site nav, footer, CTAs and trademark
+  lines: controls (screens with -/+ and a slider that keeps typed values above 100, SAML SSO toggle,
+  Monthly/Annual, Reset, an accordion for quotes, add-ons, first-year credits, Cloud storage, switching
+  cost and self-hosting costs) directly above four cards in a fixed order: Yodeck™, OptiSigns™,
+  ScreenTinker™ Cloud, ScreenTinker™ Self-hosted. 4 across on desktop, 2 x 2 when narrow, all four in
+  print; no vendor picker. Then clickable plan cards, the SSO comparison, "What's included", a 1/3/5-year
+  forecast (growth from year two, tiers recomputed yearly), sources with review dates, Print/PDF, CSV.
+- One state (`readFourWay`) into one compute (`computeFourWay`) in `frontend/js/cost-calculator.js`,
+  sharing plan selection with the guide's calculator. Server-rendered default (22 screens, SSO, annual)
+  through `{{pricing:fourway|...}}` tokens in `plan-copy.js`, so crawlers and no-JS visitors see it.
+- Rules: Cloud = cheapest plan fitting screens AND storage, annual = the published yearly price; no
+  published fit = "Quote needed" with no total, bar, saving or ranking (and no "lowest cost" badge on any
+  card while a cost is unknown); competitors from the dataset (verified SAML tier with SSO on; cheapest
+  fitting tier including free tiers with SSO off; minimums billed and shown); Yodeck's monthly figure is
+  labelled "may be higher at checkout" (its billing doc ties the rate to paying annually up front).
+- The retired pieces: the "22 screens for a year" range ribbon (superseded by the four cards) and the
+  "Enterprise features. Included." table (now "What's included").

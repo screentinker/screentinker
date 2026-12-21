@@ -100,6 +100,49 @@ test('every provider, plan and incentive passes the schema', () => {
   }
 });
 
+test('billing terms, storage, volume breaks and where SSO starts are recorded for every plan', () => {
+  const triBool = (v) => v === null || typeof v === 'boolean';
+  for (const p of DATA.providers) {
+    const planIds = new Set(p.plans.map((x) => x.id));
+    assert.ok(p.sso_saml_starts_at === null || planIds.has(p.sso_saml_starts_at), `${p.id}: sso_saml_starts_at names one of its plans`);
+    if (p.sso_saml_starts_at) {
+      // The plan named is one where SAML SSO is included, and no cheaper priced plan includes it.
+      const start = p.plans.find((x) => x.id === p.sso_saml_starts_at);
+      assert.equal(start.features.sso_saml, 'included', `${p.id}: SSO starts on a plan that includes it`);
+      for (const x of p.plans) {
+        if (x.features.sso_saml === 'included' && !x.quote_only && x.annual_per_screen_month_cents !== null) {
+          assert.ok(x.annual_per_screen_month_cents >= start.annual_per_screen_month_cents, `${p.id}: ${x.id} includes SSO more cheaply than sso_saml_starts_at`);
+        }
+      }
+    }
+    assert.ok(Array.isArray(p.sso_sources) && p.sso_sources.every(isUrl), `${p.id}: sso_sources`);
+    assert.ok(typeof p.volume_discounts_note === 'string' && p.volume_discounts_note, `${p.id}: volume_discounts_note`);
+    assert.ok(Array.isArray(p.volume_sources) && p.volume_sources.every(isUrl), `${p.id}: volume_sources`);
+    for (const plan of p.plans) {
+      const where = `${p.id}/${plan.id}`;
+      assert.ok(['published', 'conflicting', 'not_published'].includes(plan.monthly_price_status), `${where}: monthly_price_status`);
+      if (plan.monthly_price_status === 'not_published') assert.equal(plan.monthly_per_screen_cents, null, `${where}: no monthly price when none is published`);
+      const b = plan.billing;
+      assert.ok(b && typeof b === 'object', `${where}: billing`);
+      for (const k of ['monthly_option', 'annual_option', 'annual_billed_upfront']) assert.ok(triBool(b[k]), `${where}: billing.${k}`);
+      assert.ok(b.term === null || ['month_or_year', 'year', 'contract'].includes(b.term), `${where}: billing.term`);
+      assert.ok(b.minimum_commitment === null || typeof b.minimum_commitment === 'string', `${where}: billing.minimum_commitment`);
+      assert.equal(typeof b.notes, 'string', `${where}: billing.notes`);
+      const s = plan.storage;
+      assert.ok(s && typeof s === 'object', `${where}: storage`);
+      for (const k of ['limit_gb', 'per_screen_gb', 'max_file_mb']) assert.ok(s[k] === null || (typeof s[k] === 'number' && s[k] > 0), `${where}: storage.${k}`);
+      assert.ok(triBool(s.unlimited), `${where}: storage.unlimited`);
+      assert.ok(Array.isArray(plan.volume_breaks), `${where}: volume_breaks is an array ([] = none published)`);
+      let prev = 0;
+      for (const vb of plan.volume_breaks) {
+        assert.ok(Number.isInteger(vb.from_screens) && vb.from_screens > prev, `${where}: volume breaks ascend by from_screens`);
+        assert.ok(isCents(vb.monthly_per_screen_cents) || isCents(vb.annual_per_screen_month_cents), `${where}: a volume break has a price in cents`);
+        prev = vb.from_screens;
+      }
+    }
+  }
+});
+
 test('no review date is in the future, and stale reviews raise a warning', (t) => {
   const today = new Date().toISOString().slice(0, 10);
   const dates = [['dataset', DATA.reviewed], ...DATA.providers.map((p) => [p.id, p.reviewed])];
@@ -165,6 +208,10 @@ test('22 screens: OptiSigns Pro Plus vs ScreenTinker Pro', () => {
 
 test('22 screens: Yodeck Enterprise vs ScreenTinker Pro', () => {
   const p = plan('yodeck-enterprise');
+  // ⚠️ The monthly figure is the pricing page's monthly-tab price. A Yodeck doc says the base rate applies only when
+  // paying annually upfront, so a month-to-month checkout price may be higher (monthly_price_status 'conflicting').
+  // The annual figures below are not affected.
+  assert.equal(p.monthly_price_status, 'conflicting');
   assert.equal(monthlyCents(p, SCREENS), 35200);             // 22 x $16
   assert.equal(yearlyCents(p, SCREENS), 422400);             // same $16 on annual billing
   const saveMonth = monthlyCents(p, SCREENS) - stMonthCents;
