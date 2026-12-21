@@ -1,6 +1,6 @@
 # Christmas pack: asset provenance
 
-This pack ships **no image, font, audio or video files**.
+The optional cabin renderer bundles two locally embedded AI-generated illustrations, lib/cabin.jpg and lib/socks.jpg, derived from the ScreenTinker Christmas cabin study. Snow, fire, glow and embroidery are rendered locally. Audio is operator supplied. The original fallback art is described below.
 
 Everything a screen shows is drawn at run time by HolidayTinker's own code (`lib/client/*.js`,
 written for this plugin, MIT like the rest of ScreenTinker):

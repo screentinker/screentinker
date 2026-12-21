@@ -51,5 +51,4 @@ family and TimeTinker integration notes, privacy, and known limitations.
 
 ## Licence and provenance
 
-MIT, like ScreenTinker. No bundled image, font, audio or video files: every visual is drawn by this
-plugin's own code (see `packs/christmas/assets/PROVENANCE.md`).
+MIT, like ScreenTinker. See packs/christmas/assets/PROVENANCE.md for the illustrated cabin assets.

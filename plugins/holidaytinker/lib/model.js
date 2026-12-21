@@ -21,7 +21,7 @@ const LIMITS = Object.freeze({
   greeting: 160,
   meal: 40,
   region: 60,
-  firstNames: 8,
+  firstNames: 16,
   timeline: 24,
   messages: 500,             // per experience, every state
   messagesPending: 200,      // waiting for moderation, per experience

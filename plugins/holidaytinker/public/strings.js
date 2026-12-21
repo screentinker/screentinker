@@ -26,7 +26,7 @@ window.HT_STR = {
   household: 'Home or event name', name: 'Experience name', theme: 'Theme', quality: 'Visual quality', reduced_motion: 'Reduce motion on every screen',
   q_auto: 'Automatic', q_high: 'High', q_standard: 'Standard', q_low: 'Low power', q_static: 'Static (no animation)',
   target: 'Countdown target (month-day and time)', greeting: 'Holiday greeting', personal: 'Personal greetings', personal_hint: 'Off by default. When on, screens may greet these first names or nicknames ("Merry Christmas, Holly and Pip!"). Never full names.',
-  names: 'First names or nicknames (comma separated, up to 8)',
+  names: 'First names or nicknames (comma separated, up to 16)',
   meal: 'Meal name', meal_at: 'Meal time (month-day and time)', meal_poll: 'Ask guests "ready for dinner?" on their phones',
   morning: 'Christmas morning', morning_len: 'Animation length (seconds)', morning_title: 'Title', checklist: 'Checklist (one per line)', humor: 'Funny messages (one per line)', humor_on: 'Include the funny messages',
   morning_greeting: 'Greeting', morning_sub: 'Second line',

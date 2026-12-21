@@ -20,7 +20,7 @@ const path = require('path');
 const feed = require('./feed');
 
 const CLIENT_DIR = path.join(__dirname, 'client');
-const SOURCES = ['core.js', 'draw.js', 'scenes.js'];
+const SOURCES = ['core.js', 'draw.js', 'cabin.js', 'scenes.js'];
 let ENGINE = null;
 let TIMELINE = null;
 function engineSource() {
@@ -37,6 +37,12 @@ const THEME_FIELD = { name: 'theme', type: 'select', label: 'Theme', default: 'i
 const QUALITY_FIELD = { name: 'quality', type: 'select', label: 'Visual quality', default: 'inherit', options: [
   { value: 'inherit', label: 'The experience\'s setting' }, { value: 'auto', label: 'Automatic' }, { value: 'high', label: 'High' },
   { value: 'standard', label: 'Standard' }, { value: 'low', label: 'Low power' }, { value: 'static', label: 'Static (no animation)' }] };
+const CABIN = [
+  { name:'cabin', type:'checkbox', label:'Christmas cabin artwork (fireplace and countdown)', default:true },
+  { name:'sock_count', type:'number', label:'Cabin stockings (0–16, blank follows names)' },
+  { name:'stitch', type:'select', label:'Stocking embroidery', default:'auto', options:['auto','name','initial','blank'].map(value=>({value,label:value[0].toUpperCase()+value.slice(1)})) }
+];
+const cabinAssets = ['cabin.jpg','socks.jpg'].map(file=>'data:image/jpeg;base64,'+fs.readFileSync(path.join(__dirname,file)).toString('base64'));
 const COMMON = [
   { name: 'display_code', type: 'text', label: 'Display code (Plugins > HolidayTinker > Screens)', required: true, placeholder: 'htd_...' },
   THEME_FIELD, QUALITY_FIELD,
@@ -46,20 +52,20 @@ const SCENE_OPTIONS = [{ value: 'auto', label: 'Follow the schedule' }, { value:
   ...['countdown', 'dashboard', 'fireplace', 'tree', 'photos', 'messages', 'dinner', 'trivia', 'activities', 'memories', 'northpole', 'morning', 'greeting'].map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))];
 
 const WIDGETS = Object.freeze([
-  { type: 'holidaytinker-experience', scene: 'auto', label: 'HolidayTinker: whole experience (follows the schedule)', icon: '🎄', fields: [...COMMON,
+  { type: 'holidaytinker-experience', scene: 'auto', label: 'HolidayTinker: whole experience (follows the schedule)', icon: '🎄', fields: [...COMMON, ...CABIN,
     { name: 'scene', type: 'select', label: 'Show', default: 'auto', options: SCENE_OPTIONS },
     { name: 'sections', type: 'text', label: 'Dashboard sections (comma separated, blank: the experience\'s)', placeholder: 'clock, countdown, messages, photos' }] },
-  { type: 'holidaytinker-countdown', scene: 'countdown', label: 'HolidayTinker: Christmas countdown', icon: '⏳', fields: [...COMMON,
+  { type: 'holidaytinker-countdown', scene: 'countdown', label: 'HolidayTinker: Christmas countdown', icon: '⏳', fields: [...COMMON, ...CABIN,
     { name: 'show_seconds', type: 'checkbox', label: 'Show seconds', default: true }] },
   { type: 'holidaytinker-dashboard', scene: 'dashboard', label: 'HolidayTinker: Christmas dashboard', icon: '🗓️', fields: [...COMMON,
     { name: 'sections', type: 'text', label: 'Sections (comma separated)', placeholder: 'clock, countdown, dinner, messages, photos, qr' },
     { name: 'family_label', type: 'text', label: 'Family tile heading (optional)', placeholder: 'Tonight' },
     { name: 'family_text', type: 'text', label: 'Family tile text; may use data sources, e.g. {{ds:family.tonight_dinner}}' }] },
-  { type: 'holidaytinker-fireplace', scene: 'fireplace', label: 'HolidayTinker: animated fireplace', icon: '🔥', fields: [...COMMON,
+  { type: 'holidaytinker-fireplace', scene: 'fireplace', label: 'HolidayTinker: animated fireplace', icon: '🔥', fields: [...COMMON, ...CABIN,
     { name: 'intensity', type: 'select', label: 'Fire', default: '2', options: [{ value: '1', label: 'Gentle' }, { value: '2', label: 'Cozy' }, { value: '3', label: 'Roaring' }] },
     { name: 'stockings', type: 'checkbox', label: 'Stockings on the mantel', default: true },
     { name: 'caption', type: 'checkbox', label: 'Show the greeting', default: true },
-    { name: 'audio_content_id', type: 'text', label: 'Crackle sound: a content library item id (optional; silent if blank)' },
+    { name: 'audio_content_id', type: 'text', label: 'Music or crackle audio: a content library item id (optional; silent if blank)' },
     { name: 'volume', type: 'number', label: 'Volume (0 to 100)', default: 40 }] },
   { type: 'holidaytinker-tree', scene: 'tree', label: 'HolidayTinker: Christmas tree', icon: '🎄', fields: [...COMMON,
     { name: 'lights', type: 'select', label: 'Lights', default: 'twinkle', options: [{ value: 'twinkle', label: 'Twinkle' }, { value: 'chase', label: 'Chase' }, { value: 'steady', label: 'Steady' }, { value: 'rainbow', label: 'Rainbow' }, { value: 'warm', label: 'Warm white' }] },
@@ -328,6 +334,9 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
     months: MONTHS,
     days: DAYS,
     opts: {
+      room: ['auto','demo','fireplace','countdown'].includes(scene) && cfg.cabin !== false && cfg.cabin !== 'false' ? cabinAssets : null,
+      count: cfg.sock_count == null || cfg.sock_count === '' ? -1 : clampInt(cfg.sock_count,0,16,-1),
+      stitch: ['initial','name','blank'].includes(cfg.stitch) ? cfg.stitch : 'auto',
       show_seconds: cfg.show_seconds !== false && cfg.show_seconds !== 'false',
       sections,
       interval: clampInt(cfg.interval, 4, 120, 0) || undefined,
@@ -354,7 +363,13 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="st-widget" content="holidaytinker"><meta name="referrer" content="no-referrer">'
     // security-ok(server-html-interp): title escaped; palette colors validated #rrggbb by the pack loader
-    + `<title>${esc(title)}</title><style>${css(theme.palette)}</style></head>`
+    + `<title>${esc(title)}</title><style>${css(theme.palette)} .hearth .fire-cap{bottom:0;padding:9vmin 4vmin 3vmin;background:linear-gradient(transparent,rgba(15,5,0,.92));color:#ffefd2}
+.hearth .fire-cap:empty{display:none}.hearth .fire-t{font:italic 5vmin Georgia,serif;color:#fff1d9}.hearth .fire-s{opacity:1}
+.hearth .s-countdown{background:radial-gradient(ellipse at center,rgba(3,17,29,.92),rgba(5,15,23,.65) 44%,rgba(10,5,2,.26) 80%);text-shadow:0 .3vmin 1vmin #130900;color:#fff2d8}
+.hearth .s-countdown .cd-label{font:italic 7vmin Georgia,serif;letter-spacing:.01em;text-transform:none;color:#ffe2a7}
+.hearth .s-countdown .cd-cell{border:0;background:none;border-radius:0}.hearth .s-countdown .cd-v{font:normal 14vmin Georgia,serif;color:#fff6de}
+.hearth .s-countdown .cd-l{opacity:1;color:#ffdd9c}.hearth .s-countdown .cd-date{opacity:1}
+</style></head>`
     + `<body class="f-${esc(theme.font)} r-${esc(theme.renderer)}"><canvas id="bgs"></canvas><canvas id="bg"></canvas><div id="vig"></div><div id="stage"></div>`
     // security-ok(server-html-interp): scriptJson escapes < > & and line separators; timeline and engine are this plugin's own source files
     + `<script>var HT_CFG=${scriptJson(htCfg)};</script><script>${timeline}</script><script>${engine}</script></body></html>`;

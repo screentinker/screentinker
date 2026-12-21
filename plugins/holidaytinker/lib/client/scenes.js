@@ -15,7 +15,7 @@ function strings() { return S; }
 function household() { var e = exp(); return e.household || ''; }
 function namesLine() {
   var n = exp().names || [];
-  if (!n.length) return '';
+  if (!n.length || n.join(', ').length>74) return '';
   if (n.length === 1) return n[0];
   return n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
 }
@@ -189,7 +189,7 @@ var SCENES = {};
 SCENES.countdown = function () {
   var root, cd, label, date, merry, sub, upd;
   return {
-    bg: function () { return backgroundFor(themeRenderer().renderer); },
+    bg: function () { return cabinScene(true,function(){return backgroundFor(themeRenderer().renderer);}); },
     mount: function (r) {
       root = el('div', 'scene s-countdown');
       header(root, household() ? str('welcome_household', { name: household() }) : '', '');
@@ -336,7 +336,7 @@ SCENES.photos = function () {
 SCENES.fireplace = function () {
   var root, cap;
   return {
-    bg: function () { return new Fireplace({ intensity: CFG.opts.intensity || 2, stockings: CFG.opts.stockings !== false, names: exp().names || [] }); },
+    bg: function () { return cabinScene(false,function(){return new Fireplace({ intensity: CFG.opts.intensity || 2, stockings: CFG.opts.stockings !== false, names: exp().names || [] }); }); },
     mount: function (r) {
       root = el('div', 'scene s-fire');
       cap = el('div', 'fire-cap');
@@ -1044,7 +1044,7 @@ function startAudio() {
   if (!CFG.opts.audio_url || CFG.preview) return;
   try {
     // security-ok(url-sink): audio_url is resolved on the server from the operator's own content library and kept only if it starts with http(s):// or /uploads/ (lib/render.js)
-    var a = new Audio(); a.loop = true; a.volume = clamp(Number(CFG.opts.volume) || 0.4, 0, 1); a.src = CFG.opts.audio_url;
+    var a = new Audio(); a.loop = true; a.volume = clamp(Number(CFG.opts.volume), 0, 1); a.src = CFG.opts.audio_url;
     var pr = a.play(); if (pr && pr['catch']) pr['catch'](function () { /* autoplay refused: stay silent */ });
     R.audio = a;
   } catch (e) { R.audio = null; }
@@ -1122,7 +1122,7 @@ onFeed(function (f) {
   if (f && f.exp && (f.exp.quality !== CFG._q || f.exp.reduced_motion !== CFG._rm)) { CFG._q = f.exp.quality; CFG._rm = f.exp.reduced_motion; chooseQuality(f.exp.quality); resize(); }
   var d = desired();
   if (d.key !== CUR.key) swap(d);
-  else if (CUR.scene) CUR.scene.update(f);
+  else if (CUR.scene) { if(BG.current && BG.current.refreshNames) BG.current.refreshNames(); CUR.scene.update(f); }
 });
 
 /* ---------------------------------------------------------------- start */
