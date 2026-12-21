@@ -112,7 +112,7 @@ function fakeAvplay({ prepareFails = false } = {}) {
   return av;
 }
 
-function load({ avplay = null, lang = 'en' } = {}) {
+function load({ avplay = null, lang = 'en', tizenVersion = null } = {}) {
   const avObj = makeEl('object');
   const sandbox = {
     console, Date,
@@ -128,6 +128,7 @@ function load({ avplay = null, lang = 'en' } = {}) {
   };
   sandbox.window = sandbox;
   if (avplay) sandbox.webapis = { avplay };
+  if (tizenVersion) sandbox.tizen = { systeminfo: { getCapability: () => tizenVersion } };
   vm.createContext(sandbox);
   const dir = path.join(__dirname, '..', '..', 'tizen', 'js');
   vm.runInContext(fs.readFileSync(path.join(dir, 'video-plan.js'), 'utf8'), sandbox, { filename: 'video-plan.js' });
@@ -227,4 +228,78 @@ test('player strings: every Tizen language has the new notes or falls back to En
     assert.ok(stage.innerHTML.length > 60, `${lang}: a real sentence`);
     assert.doesNotMatch(stage.innerHTML, /tall_video_preparing/, `${lang}: never the raw key`);
   }
+});
+
+test('player: Tizen 4.0 landscape solo fullscreen routes through AVPlay (no rotation) and falls back to <video> on error', () => {
+  const av = fakeAvplay();
+  const { stage, player } = setup('landscape', { avplay: av, tizenVersion: '4.0' });
+  assert.equal(player._videoWillComposite({ ...WIDE, transition: { durationMs: 500, effects: [{ shader: 'Crossfade' }] } }), false);
+  player.renderVideo(WIDE, true);
+  assert.deepEqual(av.calls.find((c) => c[0] === 'rotate'), ['rotate', 'PLAYER_DISPLAY_ROTATION_NONE']);
+  assert.equal(player.hasContentOnScreen(), true);
+  assert.equal(stage.querySelector('video'), null);
+
+  const avFail = fakeAvplay({ prepareFails: true });
+  const fb = setup('landscape', { avplay: avFail, tizenVersion: '4.0' });
+  fb.player.renderVideo(WIDE, true);
+  assert.ok(fb.stage.querySelector('video'), 'falls back to HTML5 <video> when AVPlay prepare fails in landscape');
+});
+
+test('player: Tizen 4.0 portrait with rot_cw copy routes through AVPlay with NONE rotation (already turned)', () => {
+  const av = fakeAvplay();
+  const { player, flat } = setup('portrait', { avplay: av, tizenVersion: '4.0' });
+  player.renderVideo({ ...TALL, video_variants: READY }, true);
+  assert.deepEqual(av.calls.find((c) => c[0] === 'open'), ['open', 'http://server/api/content/c1/variant/rot_cw?rev=11']);
+  assert.deepEqual(av.calls.find((c) => c[0] === 'rotate'), ['rotate', 'PLAYER_DISPLAY_ROTATION_NONE']);
+  assert.equal(flat(), undefined);
+});
+
+test('player: Tizen 4.0 wall/group leader stays on <video> (not AVPlay) and keeps preloadVideo', () => {
+  const av = fakeAvplay();
+  const { stage, player } = setup('landscape', { avplay: av, tizenVersion: '4.0' });
+  player.wallActive = () => true;
+  player.items = [WIDE, { ...WIDE, content_id: 'c3' }];
+  player.renderVideo(WIDE, true);
+  assert.equal(av.calls.length, 0, 'wall/group leader must not open AVPlay');
+  assert.ok(stage.querySelector('video'), 'wall/group leader renders <video> for crop and emitSync');
+
+  player.preloadVideo(1);
+  assert.ok(player.preloadEl, 'wall/group screens keep HTML5 preloadVideo');
+
+  // Solo screen still skips preloadVideo on Tizen 4.0 (AVPlay route)
+  const solo = setup('landscape', { avplay: fakeAvplay(), tizenVersion: '4.0' });
+  solo.player.items = [WIDE, { ...WIDE, content_id: 'c3' }];
+  solo.player.preloadVideo(1);
+  assert.equal(solo.player.preloadEl, null);
+});
+
+test('WallController.onSync: Tizen 4.0 does not nudge playbackRate and throttles seeks', () => {
+  const sb = load({ avplay: fakeAvplay(), tizenVersion: '4.0' });
+  const stage = makeEl('div');
+  const player = new sb.PlaylistPlayer(stage, () => 'http://server');
+  const wc = new sb.WallController(stage, player, () => null, () => 'd1', () => true);
+  wc.config = { mode: 'wall', wall_id: 'w1', is_leader: false };
+  const fakeV = { currentTime: 5.0, duration: 30, playbackRate: 1.0 };
+  player.getCurrentVideo = () => fakeV;
+  player.getIndex = () => 0;
+
+  // Small drift (0.2s): no playbackRate nudge on Tizen 4.0
+  wc.onSync({ wall_id: 'w1', current_index: 0, position_sec: 5.2, sent_at: Date.now() });
+  assert.equal(fakeV.playbackRate, 1.0);
+  assert.equal(fakeV.currentTime, 5.0);
+
+  // Wall drift > 0.4s (e.g. 0.6s): hard seek once, then cooldown blocks immediate re-seek
+  wc.onSync({ wall_id: 'w1', current_index: 0, position_sec: 5.6, sent_at: Date.now() });
+  assert.ok(fakeV.currentTime >= 5.6, 'wall seeks at > 0.4s drift on Tizen 4.0');
+  assert.equal(fakeV.playbackRate, 1.0);
+  fakeV.currentTime = 5.0;
+  wc.onSync({ wall_id: 'w1', current_index: 0, position_sec: 7.0, sent_at: Date.now() });
+  assert.equal(fakeV.currentTime, 5.0, 'seek cooldown prevents immediate re-seek');
+
+  // Group mode keeps the wider 1.0s threshold
+  const gwc = new sb.WallController(stage, player, () => null, () => 'd1', () => true);
+  gwc.config = { mode: 'group', group_id: 'g1', is_leader: false };
+  fakeV.currentTime = 5.0;
+  gwc.onSync({ group_id: 'g1', current_index: 0, position_sec: 5.6, sent_at: Date.now() });
+  assert.equal(fakeV.currentTime, 5.0, 'group tolerates 0.6s drift on Tizen 4.0');
 });

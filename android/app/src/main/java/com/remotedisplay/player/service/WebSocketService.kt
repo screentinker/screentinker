@@ -136,9 +136,6 @@ class WebSocketService : Service() {
     // #170: fired when the default network (re)connects — the player clears stuck download backoff
     // so items that failed to download while the link was settling retry on the next sweep.
     var onNetworkAvailable: (() -> Unit)? = null
-    var onScreenshotRequest: (() -> Unit)? = null
-    var onRemoteStart: (() -> Unit)? = null
-    var onRemoteStop: (() -> Unit)? = null
     // #talk: duck (true) / restore (false) the content playback while a call/PA is active.
     var onTalkDuck: ((Boolean) -> Unit)? = null
     // 3.0 screen share: duck (true) / restore (false) the content while a share is on screen.
@@ -684,17 +681,14 @@ class WebSocketService : Service() {
 
                 safeOn("device:screenshot-request") {
                     captureAndSendScreenshot()
-                    handler.post { try { onScreenshotRequest?.invoke() } catch (e: Throwable) { Log.e("WebSocketService", "onScreenshotRequest cb: ${e.message}") } }
                 }
 
                 safeOn("device:remote-start") {
                     startScreenshotStream()
-                    handler.post { try { onRemoteStart?.invoke() } catch (e: Throwable) { Log.e("WebSocketService", "onRemoteStart cb: ${e.message}") } }
                 }
 
                 safeOn("device:remote-stop") {
                     stopScreenshotStream()
-                    handler.post { try { onRemoteStop?.invoke() } catch (e: Throwable) { Log.e("WebSocketService", "onRemoteStop cb: ${e.message}") } }
                 }
 
                 // #go2rtc: live-video publish. The dashboard asks this panel to stream its screen
