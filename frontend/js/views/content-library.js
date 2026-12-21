@@ -22,7 +22,7 @@ import {
 /*
  * The Content Library.
  *
- *   nav        All content · Recently added · Unused, then the folder tree (one location at a time)
+ *   nav        All content · Recently added · Unused, then the folder tree (Root and folders, one location at a time)
  *   header     the title, the result count, one "Add content" button (components/library/add-content.js)
  *   toolbar    search, grouped filters (type, status, usage), sort, grid/list
  *   results    one result set and one selection, shown as a grid or a table; paged by the server
@@ -79,7 +79,7 @@ function canWrite() {
 
 // View state. Module scope so the router's re-render (and a return visit) keeps the place.
 const state = {
-  location: { kind: 'all', folderId: null },   // all | recent | unused | folder
+  location: { kind: 'all', folderId: null },   // all | recent | unused | folder (folderId null = Root)
   q: '',
   type: 'all',
   status: 'all',
@@ -142,7 +142,11 @@ function locationLabel() {
   const l = state.location;
   if (l.kind === 'recent') return t('library.nav.recent');
   if (l.kind === 'unused') return t('library.nav.unused');
-  if (l.kind === 'folder') { const f = folderById().get(l.folderId); return f ? f.name : t('library.nav.all'); }
+  if (l.kind === 'folder') {
+    if (!l.folderId) return t('library.nav.root');
+    const f = folderById().get(l.folderId);
+    return f ? f.name : t('library.nav.root');
+  }
   return t('library.nav.all');
 }
 
@@ -287,9 +291,9 @@ async function loadNav() {
     state.folders = folders || [];
     state.summary = summary;
   } catch (_) { /* the nav keeps what it had */ }
-  // A folder that no longer exists (deleted elsewhere) returns the page to All content.
-  if (state.location.kind === 'folder' && !folderById().has(state.location.folderId)) {
-    state.location = { kind: 'all', folderId: null };
+  // A folder that no longer exists (deleted elsewhere) returns the page to Root.
+  if (state.location.kind === 'folder' && state.location.folderId && !folderById().has(state.location.folderId)) {
+    state.location = { kind: 'folder', folderId: null };
     loadContent();
   }
   renderNav();
@@ -429,6 +433,7 @@ function renderNav() {
     </button></li>`;
   const icons = {
     all: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+    root: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 2l9 8v11h-6v-7H9v7H3z"/></svg>',
     recent: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>',
     unused: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>',
   };
@@ -454,6 +459,11 @@ function renderNav() {
     </button>
     <div class="lib-nav-folders${navFoldersOpen ? ' is-open' : ''}" id="libTree">
     <ul class="lib-tree" aria-labelledby="libFoldersHeading">
+      <li class="lib-tree-row">
+        <button type="button" class="lib-nav-item lib-folder${l.kind === 'folder' && !l.folderId ? ' is-current' : ''}" data-folder="" ${l.kind === 'folder' && !l.folderId ? 'aria-current="page"' : ''} title="${esc(t('library.nav.root'))}">
+          ${icons.root}<span class="lib-nav-label">${esc(t('library.nav.root'))}</span>
+        </button>
+      </li>
       ${visible.map((f) => {
         const current = l.kind === 'folder' && l.folderId === f.id;
         const open = state.expanded.has(f.id);
@@ -473,8 +483,9 @@ function renderNav() {
 
   nav.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => goLocation({ kind: b.dataset.nav, folderId: null })));
   nav.querySelectorAll('[data-folder]').forEach((b) => {
-    b.addEventListener('click', () => goLocation({ kind: 'folder', folderId: b.dataset.folder }));
-    folderDropTarget(b, b.dataset.folder);
+    const folderId = b.dataset.folder || null;
+    b.addEventListener('click', () => goLocation({ kind: 'folder', folderId }));
+    folderDropTarget(b, folderId);
   });
   nav.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.toggle;
@@ -484,9 +495,6 @@ function renderNav() {
   }));
   nav.querySelector('#newFolderBtn')?.addEventListener('click', (e) => newFolder(e.currentTarget));
   nav.querySelector('#libFoldersToggle').addEventListener('click', () => { navFoldersOpen = !navFoldersOpen; renderNav(); document.getElementById('libFoldersToggle')?.focus(); });
-  // "All content" also takes a drop: it files the item at the root.
-  const allBtn = nav.querySelector('[data-nav="all"]');
-  if (allBtn) folderDropTarget(allBtn, null);
 }
 
 // Dragging a card or row onto a folder moves it (and every other selected item, if it is selected).
@@ -506,8 +514,7 @@ function folderDropTarget(el, folderId) {
     try {
       await api.batchMoveContent(ids, folderId);
       showToast(folderId ? t('library.bulk.moved', { count: ids.length, folder: folderPathOf(folderById().get(folderId)) }) : t('library.bulk.moved_root', { count: ids.length }), 'success');
-      if (ids.length > 1) state.selected.clear();
-      scheduleReload();
+      afterMove(ids);
     } catch (err) { showToast(err.message, 'error'); }
   });
 }
@@ -588,9 +595,11 @@ function renderChrome() {
   const crumb = document.getElementById('folderBreadcrumb');
   if (crumb) {
     const l = state.location;
-    const parts = [{ label: t('library.nav.all'), nav: { kind: 'all' } }];
+    const parts = l.kind === 'folder'
+      ? [{ label: t('library.nav.root'), nav: { kind: 'folder', folderId: null } }]
+      : [{ label: t('library.nav.all'), nav: { kind: 'all' } }];
     if (l.kind === 'recent' || l.kind === 'unused') parts.push({ label: locationLabel() });
-    if (l.kind === 'folder') {
+    if (l.kind === 'folder' && l.folderId) {
       const byId = folderById();
       const path = [];
       for (let f = byId.get(l.folderId); f; f = f.parent_id ? byId.get(f.parent_id) : null) path.unshift(f);
@@ -602,12 +611,12 @@ function renderChrome() {
         ? `<span aria-current="location">${esc(p.label)}</span>`
         : `<button type="button" class="lib-crumb" data-crumb="${i}">${esc(p.label)}</button>`}</li>`).join('')}</ol></nav>
       ${state.q && l.kind === 'folder' ? `<span class="lib-muted">${esc(t('library.search_all_note'))}</span>` : ''}
-      ${l.kind === 'folder' && canWrite() ? `<button type="button" class="lib-icon-btn" id="libFolderMenu" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('library.folder.actions', { name: locationLabel() }))}">
+      ${l.kind === 'folder' && l.folderId && canWrite() ? `<button type="button" class="lib-icon-btn" id="libFolderMenu" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('library.folder.actions', { name: locationLabel() }))}">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>` : ''}`;
     crumb.querySelectorAll('[data-crumb]').forEach((b) => {
       const p = parts[Number(b.dataset.crumb)];
       b.addEventListener('click', () => goLocation({ kind: p.nav.kind, folderId: p.nav.folderId || null }));
-      if (p.nav.kind === 'all' || p.nav.kind === 'folder') folderDropTarget(b, p.nav.folderId || null);
+      if (p.nav.kind === 'folder') folderDropTarget(b, p.nav.folderId || null);
     });
     crumb.querySelector('#libFolderMenu')?.addEventListener('click', (e) => openMenu(e.currentTarget, [
       { label: t('library.folder.new_sub'), onSelect: () => newFolder(e.currentTarget, l.folderId) },
@@ -953,6 +962,13 @@ function folderRadios(name, selectedId) {
   </fieldset>`;
 }
 
+// A move can take even a single checked item out of the current folder or root.
+function afterMove(ids) {
+  for (const id of ids) state.selected.delete(id);
+  if (ids.includes(state.lastClickedId)) state.lastClickedId = null;
+  scheduleReload();
+}
+
 function moveDialog(items) {
   const current = items.length === 1 ? items[0].folder_id || '' : null;
   const d = openDialog({
@@ -968,11 +984,12 @@ function moveDialog(items) {
     if (!v) { d.root.querySelector('[data-err]').textContent = t('library.move.choose'); return; }
     e.target.disabled = true;
     try {
-      await api.batchMoveContent(items.map((c) => c.id), v.value || null);
+      const ids = items.map((c) => c.id);
+      await api.batchMoveContent(ids, v.value || null);
       const f = folderById().get(v.value);
       showToast(f ? t('library.bulk.moved', { count: items.length, folder: folderPathOf(f) }) : t('library.bulk.moved_root', { count: items.length }), 'success');
       d.close();
-      afterBulk(items.length > 1);
+      afterMove(ids);
     } catch (err) { d.root.querySelector('[data-err]').textContent = t('library.bulk.failed_none', { error: nameForError(err.message, items) }); e.target.disabled = false; }
   });
 }
@@ -1170,7 +1187,7 @@ async function deleteFolder(id) {
   try {
     await api.deleteFolder(id);
     showToast(t('content.toast.folder_deleted'), 'success');
-    state.location = f.parent_id ? { kind: 'folder', folderId: f.parent_id } : { kind: 'all', folderId: null };
+    state.location = { kind: 'folder', folderId: f.parent_id || null };
     await loadNav();
     scopeChanged();
   } catch (err) { showToast(err.message, 'error'); }

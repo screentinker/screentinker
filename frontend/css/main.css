@@ -1228,6 +1228,47 @@ a.version-badge[href]:hover, a.version-badge[href]:focus-visible { filter: brigh
 }
 .playlist-source-description { flex: 1 1 280px; }
 
+.playlist-item-details {
+  flex: 1 1 160px;
+  min-width: 160px;
+}
+
+.playlist-item-title {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.playlist-item-title,
+.playlist-item-type {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playlist-item-sources {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.playlist-item-sources.has-slide-source {
+  flex-wrap: wrap;
+  gap: 3px 6px;
+}
+
+.playlist-item-controls {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 8px;
+}
+
 .playlist-source-link {
   color: var(--text-primary);
   text-decoration: underline;

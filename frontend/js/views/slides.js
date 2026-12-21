@@ -790,15 +790,27 @@ export async function render(container) {
     return;
   }
   if (stale()) return;
+  const params = new URLSearchParams(window.location.hash.split('?')[1]);
+  const want = params.get('deck');
+  const target = params.get('slide');
+  if (want && state.decks.some((d) => d.id === want)) {
+    if (!state.deck || !state.dirty) return openDeck(container, want, target);
+    if (state.deck.id === want) {
+      if (target) selectLinkedSlide(target);
+    } else {
+      const discard = await confirmDialog({ message: t('slides.editor.leave_confirm'), danger: true });
+      if (stale()) return;
+      if (discard) return openDeck(container, want, target);
+      history.replaceState(null, '', '#/slides');
+    }
+  }
   if (state.deck) {
     renderEditor(container);
+    if (target) revealLinkedSlide(container);
     // The refresh above replaced the index, which drops the files this deck uses beyond the list (#1068).
     loadDeckContent(container).catch(() => {});
     return;
   }
-  // 3.0 accessibility: "Open the editor" from the Accessibility page lands on #/slides?deck=<id>.
-  const want = new URLSearchParams((window.location.hash.split('?')[1]) || '').get('deck');
-  if (want && state.decks.some((d) => d.id === want)) return openDeck(container, want);
   renderList(container);
 }
 
@@ -910,11 +922,28 @@ function drawDeckRows(container, box, list, h) {
   }));
 }
 
-async function openDeck(container, id) {
+function selectLinkedSlide(id) {
+  const index = state.deck.doc.slides.findIndex((s) => s.id === id);
+  if (index < 0) return showToast(t('slides.source_missing'), 'error');
+  state.si = index;
+  state.ei = 0;
+  state.sel = [];
+}
+
+function revealLinkedSlide(container) {
+  container.querySelector('#strip [aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+async function openDeck(container, id, target = null) {
+  const seq = ++renderSeq;
   try {
-    state.deck = await api.get(`/slide-decks/${id}`);
-    try { DATA_SOURCES_LIST = await api.getDataSources(); } catch (_) { DATA_SOURCES_LIST = []; }
+    const deck = await api.get(`/slide-decks/${id}`);
+    const sources = await api.getDataSources().catch(() => []);
+    if (seq !== renderSeq || !container.querySelector('#deckArea')) return;
+    state.deck = deck;
+    DATA_SOURCES_LIST = sources;
     state.si = 0; state.ei = 0; state.sel = []; state.dirty = false; state.shape = null;
+    if (target) selectLinkedSlide(target);
     /*
      * Two elements sharing a slot share their words, so editing one rewrote the other. Decks
      * from before pasted copies were given their own slot are repaired here, additively — the
@@ -925,6 +954,7 @@ async function openDeck(container, id) {
     if (repaired) state.dirty = true;
     undoHistory.reset(snapshot());
     renderEditor(container);
+    if (target) revealLinkedSlide(container);
     loadDeckContent(container).catch(() => {});
   } catch (e) { showToast(e.message || t('slides.editor.open_failed'), 'error'); }
 }
@@ -2675,6 +2705,7 @@ function renderStrip(container) {
     + `<button id="addSlide" style="flex:0 0 auto;width:124px;border:1px dashed var(--border);
         border-radius:4px;background:none;color:var(--text-muted);cursor:pointer;font-size:12px">${esc(t('slides.editor.add_slide'))}</button>`;
 
+  container.querySelector(`#strip [data-slide="${state.si}"]`)?.setAttribute('aria-current', 'true');
   container.querySelectorAll('[data-slide]').forEach((b) => {
     b.addEventListener('click', () => {
       // Switching to a slide lands it SETTLED (no auto entrance) so elements are grabbable at once.
