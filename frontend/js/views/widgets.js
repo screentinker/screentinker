@@ -48,7 +48,8 @@ function dateFormatLabel(format) {
  * the calls only run on a click. See test/frontend-shared-helpers.test.js.
  */
 import { esc, hydrateAuthImages, canWrite, readOnlyNote } from '../utils.js';
-import { widgetTypeHiddenNow } from '../lib/hidden-pages.js';
+import { isPageHiddenNow, widgetTypeHiddenNow } from '../lib/hidden-pages.js';
+import { slideSourceUrl } from '../lib/slide-source.js';
 import { pluginFieldsHtml, readPluginFields } from '../lib/plugin-fields.js';
 import { mountMenuEditor, readMenuConfig } from '../components/menu-board-editor.js';
 import { mountBiEditor, readBiConfig } from '../components/bi-dashboard-editor.js';
@@ -101,6 +102,7 @@ const WIDGET_ICONS = {
   curbside: '&#128664;',
   calendar: '&#128197;',
   transition: '&#127916;',
+  slide: '&#128444;',
   // Built-in, but never offered in the "new widget" grid: a template widget is created from the
   // Templates library (the server refuses POST /widgets for it) and edited with the same form.
   template: '&#129513;',
@@ -794,16 +796,40 @@ export async function render(container) {
     });
   }
 
+  async function showSlideSource(box, id) {
+    try {
+      const { slide_source: source } = await api.getWidget(id);
+      if (!source) { box.textContent = t('widget.slide_unlinked'); return; }
+      const heading = document.createElement('strong');
+      heading.textContent = t('widget.slide_source', { number: source.number, count: source.count, deck: source.deck_name });
+      const hint = document.createElement('p');
+      hint.textContent = t('widget.slide_rename_hint');
+      const link = (includeSlide, label) => {
+        const a = document.createElement('a');
+        a.href = slideSourceUrl(source, includeSlide); // security-ok(url-sink): fixed #/slides path with encoded deck and slide ids.
+        a.className = 'btn btn-secondary btn-sm';
+        a.textContent = label;
+        return a;
+      };
+      box.replaceChildren(heading, hint,
+        link(true, t('slides.go_to_slide', source)), ' ',
+        link(false, t('playlist.go_to_slides')));
+    } catch (err) { box.textContent = err.message; }
+  }
+
   function showConfigForm(type, config) {
     formBaseConfig = config || {};
     const plugin = pluginTypeById().get(type);
     const typeName = plugin ? (plugin.label || plugin.type) : widgetTypeName(type);
     document.getElementById('widgetModalTitle').textContent = editingWidget
-      ? t('widget.edit_x', { type: typeName })
+      ? (type === 'slide' ? t('widget.edit_slide_widget') : t('widget.edit_x', { type: typeName }))
       : t('widget.new_x', { type: typeName });
 
-    let html = `<div class="form-group"><label>${t('widget.field.name')}</label><input type="text" id="wName" class="input" value="${escAttr(config._name || typeName)}"></div>`;
+    let html = `<div class="form-group"><label for="wName">${t('widget.field.name')}</label><input type="text" id="wName" class="input" value="${escAttr(config._name || typeName)}"></div>`;
 
+    if (type === 'slide' && !isPageHiddenNow('slides')) {
+      html += `<aside id="widgetSlideSource" class="tpl-callout" aria-live="polite">${esc(t('common.loading'))}</aside>`;
+    }
     if (plugin) {
       html += pluginFieldsHtml(plugin.fields || [], config, 'wPlugin_');
       document.getElementById('widgetConfigForm').innerHTML = html;
@@ -1092,6 +1118,11 @@ export async function render(container) {
     const modalEl = document.querySelector('#widgetModal .modal');
     if (modalEl) modalEl.style.width = type === 'menu-board' ? '860px' : type === 'directory-board' ? '720px' : (type === 'transition' ? '620px' : '560px');
     document.getElementById('widgetModal').style.display = 'flex';
+    if (type === 'slide') {
+      document.getElementById('wName').focus();
+      const box = document.getElementById('widgetSlideSource');
+      if (box) showSlideSource(box, editingWidget.id);
+    }
     // Transitions carry their own live preview, so the iframe "Preview" button doesn't apply.
     const pvBtn = document.getElementById('previewWidgetBtn');
     // A room display reads its saved room's live state, which an unsaved preview has no id for.
@@ -1654,6 +1685,11 @@ export async function render(container) {
   }
 
   function getConfigFromForm(type) {
+    // The deck owns the slide content. Preview its real config and save only the name.
+    if (type === 'slide') {
+      const { _name, ...slideConfig } = formBaseConfig;
+      return slideConfig;
+    }
     const config = {};
     const val = id => document.getElementById(id)?.value;
     const plugin = pluginTypeById().get(type);
@@ -1789,7 +1825,7 @@ export async function render(container) {
   document.getElementById('saveWidgetBtn').onclick = async () => {
     const type = editingWidget?.widget_type || creatingType;
     const name = document.getElementById('wName').value;
-    const config = getConfigFromForm(type);
+    const config = type === 'slide' ? undefined : getConfigFromForm(type);
     try {
       let saved;
       if (editingWidget) {
@@ -1829,7 +1865,7 @@ export async function render(container) {
 
   const typeLabelOf = (w) => {
     const plugin = pluginTypeById().get(w.widget_type);
-    return WIDGET_TYPES.includes(w.widget_type)
+    return (w.widget_type === 'slide' || WIDGET_TYPES.includes(w.widget_type))
       ? widgetTypeName(w.widget_type)
       : w.widget_type === 'template' ? templateWidgetLabel(w)
         : (plugin ? (plugin.label || plugin.type) : w.widget_type);
@@ -1845,7 +1881,7 @@ export async function render(container) {
     if (!host) return;
     const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
     const typeOptions = [
-      ...WIDGET_TYPES.map((id) => [id, widgetTypeName(id)]),
+      ...[...WIDGET_TYPES, 'slide'].map((id) => [id, widgetTypeName(id)]),
       ['template', t('widget.lib.type_template')],
       ...pluginTypes.map((p) => [p.type, p.label || p.type]),
     ];
