@@ -1,0 +1,230 @@
+body {
+  background: #011618 url(data:image/jpeg;base64,GLOBE) 74% center no-repeat;
+  background-size: cover;
+}
+#tt.festive {
+  padding: 7vh 5vw;
+  right: 47%;
+  font-family: Georgia, 'Times New Roman', serif;
+  text-shadow: 0 0.2em 0.6em #001315;
+}
+.festive .title {
+  font-weight: normal;
+  font-style: italic;
+  line-height: 1.1;
+  font-size: 5.4vmin;
+  overflow-wrap: anywhere;
+}
+.festive .hd {
+  position: relative;
+  padding-bottom: 3vh;
+}
+.festive .hd:after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 1px;
+  width: 74%;
+  background: linear-gradient(90deg, currentColor, transparent);
+  opacity: 0.56;
+}
+.festive .q,
+.festive .cd span,
+.festive .lbl {
+  font:
+    500 2.42vmin/1.55 system-ui,
+    sans-serif;
+  letter-spacing: 0.16em;
+}
+.festive .txt {
+  font-size: 5.65vmin;
+  line-height: 1.19;
+  font-weight: 400;
+  max-height: 42vh;
+}
+.festive .by,
+.festive .cdate {
+  font:
+    italic 3.25vmin/1.4 Georgia,
+    serif;
+  opacity: 0.94;
+  margin-top: 4vh;
+}
+.festive .cd {
+  gap: 1vw;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.festive .cd div {
+  min-width: 0;
+  flex: 1;
+}
+.festive .cd b {
+  font:
+    normal 6vw/1.24 Georgia,
+    serif;
+}
+.festive .cd span {
+  font-size: 1.17vw;
+  opacity: 0.94;
+}
+.festive .part {
+  flex-direction: column-reverse;
+  align-items: start;
+  gap: 3vh;
+}
+.festive .part .txt {
+  font-size: 4.3vmin;
+  max-height: 22vh;
+}
+.festive .qr {
+  width: 28vmin;
+  height: 28vmin;
+  border-radius: 0.3vmin;
+  padding: 1vmin;
+}
+.festive .cols {
+  flex-direction: column;
+  gap: 2vmin;
+}
+.festive .cols .txt {
+  font-size: 4.1vmin;
+  max-height: 18vh;
+}
+.festive .cols .by {
+  margin-top: 1vh;
+}
+.festive .big {
+  font-size: 6vmin;
+}
+.festive .lb li {
+  margin: 0.6vh 0;
+  font-size: 2.3vmin;
+}
+.festive .card:not(.state) {
+  animation: unseal 1.45s ease-out both;
+}
+@keyframes unseal {
+  from {
+    opacity: 0;
+    transform: translateY(2vh);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+#tt.still .card,
+.still .card,
+.still .dust {
+  animation: none;
+}
+.dust {
+  position: fixed;
+  pointer-events: none;
+  left: 74%;
+  top: 38%;
+  width: 0.26vmin;
+  height: 0.26vmin;
+  background: #ffe7a3;
+  box-shadow: 0 0 1vmin 0.2vmin #ffba49;
+  border-radius: 50%;
+  animation: orbit 9s infinite linear;
+  opacity: 0;
+}
+@keyframes orbit {
+  0% {
+    transform: rotate(-21deg) translateX(-14vw) translateY(5vh);
+    opacity: 0;
+  }
+  30%,
+  65% {
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(-21deg) translateX(14vw) translateY(-6vh);
+    opacity: 0;
+  }
+}
+@media (max-aspect-ratio: 3/2) {
+  body {
+    background-position: 79% center;
+  }
+  #tt.festive {
+    right: 40%;
+    background: linear-gradient(90deg, #001315 5%, rgba(0, 19, 21, 0.84) 80%, transparent);
+  }
+}
+@media (max-aspect-ratio: 6/5) {
+  body {
+    background-position: calc(50% - 20.5vh) top;
+    background-size: auto 48vh;
+  }
+  #tt.festive {
+    right: 0;
+    top: 40vh;
+    padding: 6vh 6vw 2vh;
+    background: linear-gradient(transparent, #011618 13%);
+  }
+  .festive .txt {
+    font-size: 5.7vmin;
+    max-height: 20vh;
+  }
+  .festive .title {
+    font-size: 4.3vmin;
+  }
+  .festive .hd {
+    padding-bottom: 1.5vh;
+  }
+  .festive .by,
+  .festive .cdate {
+    margin-top: 1.5vh;
+    font-size: 2.8vmin;
+  }
+  .festive .cd b {
+    font-size: 12vmin;
+  }
+  .festive .cd span {
+    font-size: 2vmin;
+  }
+  .festive .part {
+    flex-direction: row;
+    align-items: center;
+  }
+  .festive .part .txt {
+    font-size: 3.6vmin;
+    max-height: 12vh;
+  }
+  .festive .q,
+  .festive .lbl {
+    font-size: 2vmin;
+    margin-bottom: 1vh;
+  }
+  .festive .cols .txt {
+    max-height: 9vh;
+  }
+  .festive .lb li {
+    font-size: 1.25vh;
+    margin: 0.2vh;
+  }
+  .dust {
+    left: 50%;
+    top: 18%;
+  }
+}
+@media (min-aspect-ratio: 2/1) {
+  body {
+    background-size: auto 100%;
+    background-position: right center;
+  }
+  .dust {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dust,
+  .festive .card:not(.state) {
+    animation: none;
+  }
+}

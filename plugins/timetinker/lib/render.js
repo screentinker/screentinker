@@ -26,7 +26,12 @@ const KINDS = Object.freeze({
   'timetinker-memories': 'memories',
 });
 
+const fs = require('fs');
+const path = require('path');
+const letterStyle = fs.readFileSync(path.join(__dirname,'letter.css'),'utf8')
+  .replace('GLOBE',fs.readFileSync(path.join(__dirname,'globe.jpg')).toString('base64'));
 const COMMON_FIELDS = [
+  { name:'globe', type:'checkbox', label:'Christmas snow globe (festive theme)', default:true },
   { name: 'display_code', type: 'text', label: 'Display code (TimeTinker > Campaign > Screens)', required: true, placeholder: 'ttd_...' },
   { name: 'title', type: 'text', label: 'Headline (blank: the campaign name)' },
   { name: 'accent', type: 'color', label: 'Accent (blank: campaign colors)' },
@@ -150,6 +155,11 @@ function renderWidget(type, config, ctx, svc, opts = {}) {
     text: pickColor(cfg.text_color, pickColor(b.text, '#f5f7ff')),
     font: THEME_FONT[b.theme] || THEME_FONT.classic,
   };
+  const globe = b.theme === 'festive' && cfg.globe !== false && cfg.globe !== 'false';
+  if (globe) {
+    colors.accent=pickColor(cfg.accent,'#ffd28b');
+    colors.text=pickColor(cfg.text_color,'#fff4de');
+  }
   const title = typeof cfg.title === 'string' && cfg.title.trim() ? cfg.title.trim().slice(0, 120) : c.name;
   const more = kind === 'memories' && typeof cfg.more_codes === 'string'
     ? cfg.more_codes.split(/\s+/).map((s) => s.trim()).filter((s) => {
@@ -193,7 +203,10 @@ function renderWidget(type, config, ctx, svc, opts = {}) {
   } else {
     body = `<div id="tt" class="${esc(b.theme || 'classic')}">${head}<div class="main" id="main"></div><div class="foot" id="foot"></div></div>`;
   }
-  return page({ title, css: baseCss(colors), body, cfg: tcfg, esc });
+  if (globe && !tcfg.still) {
+    body += Array.from({length:26},(_,i)=>'<i aria-hidden="true" class="dust" style="animation-delay:-'+(i*0.81).toFixed(2)+'s;animation-duration:'+(6+i%6)+'s;margin-top:'+((i*17)%11-5)+'vh"></i>').join('');
+  }
+  return page({ title, css: baseCss(colors)+(globe ? letterStyle+(tcfg.still?' .festive .card:not(.state){animation:none}':'') : ''), body, cfg: tcfg, esc });
 }
 
 module.exports = { WIDGETS, KINDS, renderWidget, scriptJson, CLIENT, STRINGS };
