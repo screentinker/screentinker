@@ -6187,6 +6187,9 @@ migrationStep('h264 copies for screens without AV1/VP9/HEVC (#1174)', () => {
   // The per-screen setting "Play AV1/VP9/HEVC videos from an H.264 copy" (off by default), and what
   // the player itself reports it cannot decode (a JSON array from av1/vp9/hevc; NULL = says nothing).
   try { db.prepare('ALTER TABLE devices ADD COLUMN h264_copies INTEGER NOT NULL DEFAULT 0').run(); console.log('[migrate] devices.h264_copies added'); } catch (_) { /* present */ }
+  // #1281: the native Windows player shows full-screen web items (YouTube, bundles, web pages) in
+  // Microsoft Edge WebView2 instead of QtWebEngine. Opt-in per screen, off by default.
+  try { db.prepare('ALTER TABLE devices ADD COLUMN webview2 INTEGER NOT NULL DEFAULT 0').run(); console.log('[migrate] devices.webview2 added'); } catch (_) { /* present */ }
   try { db.prepare('ALTER TABLE devices ADD COLUMN missing_video_codecs TEXT').run(); } catch (_) { /* present */ }
 });
 

@@ -1089,6 +1089,15 @@ components:
             - 0
             - 1
             - null
+        webview2:
+          type:
+            - integer
+            - 'null'
+          enum:
+            - 0
+            - 1
+            - null
+          description: 'Native Windows player: show full-screen web items in Microsoft Edge WebView2 (#1281).'
         ignore_battery:
           type:
             - integer
@@ -9764,6 +9773,11 @@ paths:
                 h264_copies:
                   type: boolean
                   description: Play AV1/VP9/HEVC videos from an H.264 copy.
+                webview2:
+                  type: boolean
+                  description: >-
+                    Native Windows player: show full-screen YouTube, HTML bundle and web page items in
+                    Microsoft Edge WebView2 (H.264, so YouTube live streams play). Off by default (#1281).
                 screen_profile:
                   description: >-
                     Embedded (server-rendered) panels only, else 400. A preset name, a JSON object or its

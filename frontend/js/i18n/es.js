@@ -11792,6 +11792,7 @@ export default {
   'activity.ev.device_move_workspace': "movió una pantalla a otro espacio de trabajo",
   'activity.ev.device_move_workspace_triggers_left': "movió una pantalla y dejó atrás sus disparadores",
   'activity.ev.device_h264_copies': "cambió las copias H.264 de una pantalla",
+  'activity.ev.device_webview2': 'cambió el motor web de una pantalla (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "canceló la suscripción a las alertas por correo",
   'activity.ev.energy_group_watts_set': "definió el consumo eléctrico de un grupo",
   'activity.ev.energy_screen_watts_set': "definió el consumo eléctrico de una pantalla",

@@ -11875,6 +11875,7 @@ export default {
   'activity.ev.device_move_workspace': "moveu uma tela para outro espaço de trabalho",
   'activity.ev.device_move_workspace_triggers_left': "moveu uma tela e deixou os triggers dela para trás",
   'activity.ev.device_h264_copies': "alterou as cópias H.264 de uma tela",
+  'activity.ev.device_webview2': 'alterou o motor web de um ecrã (WebView2)',
   'activity.ev.email_alerts_unsubscribed': "cancelou a inscrição nos alertas por e-mail",
   'activity.ev.energy_group_watts_set': "definiu o consumo de energia de um grupo",
   'activity.ev.energy_screen_watts_set': "definiu o consumo de energia de uma tela",

@@ -126,6 +126,8 @@ const NEVER_COPY = Object.freeze({
   // #1174: which video codecs this panel's decoder lacks, as reported (hardware), and the operator's
   // switch for it, which is about this panel's decoder rather than where it hangs (panel).
   missing_video_codecs: 'hardware', h264_copies: 'panel',
+  // #1281: which web engine this PC's player uses is about this PC (its WebView2 runtime), not the spot.
+  webview2: 'panel',
   media_volume: 'hardware', system_brightness: 'hardware', window_brightness: 'hardware', screen_off_timeout_ms: 'hardware',
   mirror_of: 'hardware', mirror_fingerprint: 'hardware', mirror_location: 'hardware', attached_node_id: 'state',
   offline_reason: 'state', offline_reason_at: 'state', offline_detail: 'state', offline_alert_heartbeat: 'state',

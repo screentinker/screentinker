@@ -32,6 +32,28 @@ if ($LASTEXITCODE) { throw "pip install failed" }
 & $py -m pip install --disable-pip-version-check -q -r (Join-Path $native "packaging\audience\requirements.txt")
 if ($LASTEXITCODE) { throw "pip install (audience probe) failed" }
 
+# #1281: the Microsoft Edge WebView2 SDK, for WebView2Loader.dll (x64) and its licence (BSD-3-Clause,
+# redistributable). Pinned by version and SHA-256. The player's COM table (webview2_abi.py) is checked
+# against this SDK's own WebView2.h, so an installer never carries a table from another header. The
+# WebView2 Runtime is NOT bundled: Windows 11 has it, Windows 10 gets it with Edge / Windows Update,
+# and without it the player keeps QtWebEngine.
+$wv2Version = "1.0.4402.50"
+$wv2Sha256 = "ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b"
+$wv2Zip = Join-Path $build "microsoft.web.webview2.$wv2Version.zip"
+$wv2Dir = Join-Path $build "webview2-sdk"
+if (-not (Test-Path $wv2Zip)) {
+    Invoke-WebRequest -UseBasicParsing -OutFile $wv2Zip `
+        -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$wv2Version/microsoft.web.webview2.$wv2Version.nupkg"
+}
+$wv2Got = (Get-FileHash -Algorithm SHA256 $wv2Zip).Hash.ToLower()
+if ($wv2Got -ne $wv2Sha256) { Remove-Item $wv2Zip; throw "WebView2 SDK hash mismatch: $wv2Got" }
+if (Test-Path $wv2Dir) { Remove-Item -Recurse -Force $wv2Dir }
+Expand-Archive -Path $wv2Zip -DestinationPath $wv2Dir
+& $py (Join-Path $here "webview2_abi_gen.py") (Join-Path $wv2Dir "build\native\include\WebView2.h") --check
+if ($LASTEXITCODE) { throw "webview2_abi.py does not match WebView2.h of SDK $($wv2Version): regenerate it" }
+# screentinker.spec bundles the loader from here.
+$env:ST_WEBVIEW2_LOADER_SRC = Join-Path $wv2Dir "build\native\x64\WebView2Loader.dll"
+
 # Stamp the version into the bundled copy only (version.py falls back to the checkout for -dev).
 $verFile = Join-Path $native "screentinker_native\version.py"
 $orig = Get-Content $verFile -Raw
@@ -66,7 +88,11 @@ for d in sorted(m.distributions(), key=lambda d: (d.metadata['Name'] or '').lowe
 $lines += @("", "Qt 6 and Qt for Python (PySide6, shiboken6) are licensed under the GNU Lesser General",
             "Public License v3 (LGPL-3.0). They are dynamically linked and may be replaced with a",
             "compatible build. Source: https://code.qt.io - https://www.qt.io/licensing/",
-            "FFmpeg (bundled by Qt Multimedia) is licensed under the LGPL-2.1-or-later.")
+            "FFmpeg (bundled by Qt Multimedia) is licensed under the LGPL-2.1-or-later.",
+            "", ("=" * 78),
+            "Microsoft Edge WebView2 SDK $($wv2Version): WebView2Loader.dll (used only when the optional",
+            "WebView2 web engine is switched on). The WebView2 Runtime is not bundled. Licence:", ("=" * 78), "",
+            (Get-Content (Join-Path $wv2Dir "LICENSE.txt") -Raw))
 $lines | Set-Content $notices -Encoding UTF8
 
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | ? { Test-Path $_ } | Select -First 1

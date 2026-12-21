@@ -1012,7 +1012,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
    * query.
    */
   const device = db.prepare(`SELECT r.playlist_id AS playlist_id, r.source AS playlist_source,
-      r.layout_id AS layout_id, d.orientation, d.background_color, d.native_video, d.preload_mode, d.wall_id, d.timezone, d.reported_timezone,
+      r.layout_id AS layout_id, d.orientation, d.background_color, d.native_video, d.preload_mode, d.webview2, d.wall_id, d.timezone, d.reported_timezone,
       d.triggers_accept_http, d.triggers_accept_udp, d.trigger_secret, d.trigger_http_port,
       d.trigger_udp_port, d.trigger_multicast_group, d.trigger_clear_all_token,
       d.local_api_enabled, d.local_api_secret,
@@ -1600,7 +1600,7 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
       vv.stampH264(list, device, { lazy: !opts.forecast });
     }
   } catch (_) { /* keep the originals */ }
-  const assembled = assemblePayload({ assignments, layout, orientation: device?.orientation || 'landscape', background_color: playlistBg || device?.background_color || null, workspace_id: device?.workspace_id || null, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints: deviceEndpoints, native_video: !!(device && device.native_video), preload_mode: require('../lib/preload-mode').parsePreloadMode(device && device.preload_mode) || null, attract_playlists, attract_workspaces });
+  const assembled = assemblePayload({ assignments, layout, orientation: device?.orientation || 'landscape', background_color: playlistBg || device?.background_color || null, workspace_id: device?.workspace_id || null, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints: deviceEndpoints, native_video: !!(device && device.native_video), preload_mode: require('../lib/preload-mode').parsePreloadMode(device && device.preload_mode) || null, web_engine: device && Number(device.webview2) === 1 ? 'webview2' : null, attract_playlists, attract_workspaces });
   /*
    * A last-playlist cache is not offline scheduling: it cannot select a
    * playlist that has not become active yet, and it inevitably resurrects
@@ -1899,7 +1899,7 @@ function perOriginShaderSources(items, deviceWs) {
   return Object.keys(out).length ? out : null;
 }
 
-function assemblePayload({ assignments, layout, orientation, background_color, workspace_id, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints, native_video, preload_mode, attract_playlists, attract_workspaces }) {
+function assemblePayload({ assignments, layout, orientation, background_color, workspace_id, wall_config, group_sync, timezone, triggers, trigger_config, local_api, playback_order, default_content, power_schedule, endpoints, native_video, preload_mode, web_engine, attract_playlists, attract_workspaces }) {
   let a = Array.isArray(assignments) ? assignments : [];
   /*
    * ⚠️ PER-ORIGIN, for corporate payloads. An item tagged __origin_ws (head office's content on a
@@ -1958,6 +1958,9 @@ function assemblePayload({ assignments, layout, orientation, background_color, w
     // screen left on "Standard" gets the previous release's exact payload, and every player reads
     // absent as "keep doing what you did before".
     ...(preload_mode ? { preload_mode } : {}),
+    // #1281: the native Windows player shows full-screen web items in WebView2 (native
+    // logic/web_engine.py). Sent ONLY when switched on; every other screen's payload is unchanged.
+    ...(web_engine === 'webview2' ? { web_engine } : {}),
     /*
      * #1006: { [playlistId]: items } for the idle attract loop of an interactive kiosk item.
      * Top-level like triggers, so editing the attract playlist never restarts playback (#234), and
