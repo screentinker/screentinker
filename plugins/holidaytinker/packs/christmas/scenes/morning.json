@@ -1,0 +1,24 @@
+{
+  "duration_seconds": 75,
+  "title": "NORTH POLE DELIVERY SYSTEM",
+  "checklist": [
+    "Residence located",
+    "Chimney accessibility verified",
+    "Emergency fireplace bypass available",
+    "Cookie quality inspection completed",
+    "Milk temperature acceptable",
+    "Reindeer departure confirmed",
+    "Present delivery completed"
+  ],
+  "humor": [
+    "WARNING: Cookie inventory critically low.",
+    "Lead reindeer navigation system operating normally.",
+    "Checking the list twice... complete.",
+    "Unauthorized early present opening detected.",
+    "Investigation deferred until after breakfast.",
+    "Glitter levels within acceptable limits.",
+    "Wrapping paper recycling protocol engaged."
+  ],
+  "greeting": "Merry Christmas!",
+  "subgreeting": "Santa's sleigh has come and gone. Have a wonderful day together."
+}

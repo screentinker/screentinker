@@ -340,7 +340,14 @@ module.exports = {
         // Full HTML page. Use ctx.escapeHtml / ctx.safeCss / ctx.safeUrl / ctx.safeNumber.
         // ctx.interpolate(str) resolves {{ds:slug.key}} against cached data sources.
         // No network I/O — render is on the player-facing path.
-      }
+        // ctx.playerAudio is true when this screen's player plays the widget's playlistAudio
+        // itself: the page should then play nothing.
+      },
+      // Optional. What the widget plays as a playlist soundtrack (lib/festive-audio.js): null to
+      // inherit, { stop: true }, { id, url (https), volume 0..1 }, or { content_id, volume } (an
+      // audio item in the widget's own workspace). App and native players keep one bed across a
+      // fullscreen run of holidaytinker-* / timetinker-* items.
+      playlistAudio(config) { return null; },
     });
     api.registerDataSource({
       type: 'json-api',
@@ -416,8 +423,16 @@ the stored value. Widget/data-source config of type `password` behaves the same.
 - `plugins/family-apps` - home kit: chores with reward coins, groceries and a dinner planner, and a
   notes board. Dashboard pages, a data source for slides, its own storage, and a fenced kiosk door
   for a touch wall.
+- `plugins/holidaytinker` - experimental seasonal experiences (Christmas 2026 first): fourteen widget
+  types drawn by an ES5 scene engine, declarative experience packs, a fenced kiosk door for screens
+  and guests' phones, its own storage. Split into `lib/` modules, so it installs bundled or as a
+  drop-folder, not as a zip.
 - `plugins/hello-page` - dashboard page. A Plugins sidebar link that opens a page in the dashboard and
   shows the context it was sent.
+- `plugins/timetinker` - experimental digital time capsules: QR submissions through a fenced kiosk
+  door, moderation, scheduled reveals, six screen widgets, its own SQLite database in its data
+  directory, and versioned export. Its business logic lives in `lib/`, so it installs by bundling or
+  drop-folder, not by zip upload. See its README and `docs/`.
 
 ---
 

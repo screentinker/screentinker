@@ -1,0 +1,39 @@
+{
+  "title": "The Five-Minute Christmas",
+  "household": "The Evergreen Family",
+  "sequence": [
+    { "id": "intro", "scene": "intro", "seconds": 20, "label": "Animated Christmas introduction" },
+    { "id": "countdown", "scene": "countdown", "seconds": 25, "label": "Christmas countdown" },
+    { "id": "tree", "scene": "tree", "seconds": 25, "label": "Decorated Christmas tree" },
+    { "id": "photos", "scene": "photos", "seconds": 25, "label": "Family photo display" },
+    { "id": "trivia", "scene": "trivia", "seconds": 25, "label": "Christmas trivia" },
+    { "id": "northpole", "scene": "northpole", "seconds": 45, "label": "North Pole Operations" },
+    { "id": "arrival", "scene": "arrival", "seconds": 30, "label": "Sleigh arrival" },
+    { "id": "delivery", "scene": "delivery", "seconds": 30, "label": "Delivery verification" },
+    { "id": "reveal", "scene": "reveal", "seconds": 30, "label": "Christmas morning reveal" },
+    { "id": "messages", "scene": "messages", "seconds": 25, "label": "Family messages" },
+    { "id": "memories", "scene": "memories", "seconds": 20, "label": "Christmas memories" },
+    { "id": "closing", "scene": "closing", "seconds": 15, "label": "Closing greeting" }
+  ],
+  "messages": [
+    { "text": "Can't wait to see everyone! I'm bringing the gingerbread.", "nick": "Aunt Juniper" },
+    { "text": "Merry Christmas from the snowy north! Save me a cookie.", "nick": "Cousin Bram" },
+    { "text": "Best part of the year is being together. Love you all.", "nick": "Grandpa Alder" },
+    { "text": "Who's ready for the ugly sweater contest?", "nick": "Holly" },
+    { "text": "Thank you for the cozy socks. They are perfect!", "nick": "Pip" }
+  ],
+  "photos": [
+    { "art": "snowman", "caption": "First snowman of the year" },
+    { "art": "tree", "caption": "Tree trimming night" },
+    { "art": "cocoa", "caption": "Cocoa by the fire" },
+    { "art": "gifts", "caption": "Wrapping marathon" },
+    { "art": "sled", "caption": "Sledding hill champions" },
+    { "art": "cookies", "caption": "Cookie decorating crew" }
+  ],
+  "memories": [
+    { "year": 2024, "q": "What was your favorite memory this year?", "text": "Building the giant snow fort in the backyard.", "nick": "Pip" },
+    { "year": 2025, "q": "What do you think you will be doing next Christmas?", "text": "Teaching the new puppy to fetch the gift bows.", "nick": "Holly" },
+    { "year": 2025, "q": "What are you thankful for?", "text": "Everyone being home for the holidays.", "nick": "Grandpa Alder" }
+  ],
+  "trivia": ["t02", "t07", "t12"]
+}

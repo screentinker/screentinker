@@ -166,8 +166,11 @@ function patchWidgetIframes(base, item, expected) {
    * simply plays without its exits. */
   const panel = itemPattern + '\\.widget_panel \\? "#panel=" \\+ encodeURIComponent\\(' + itemPattern + '\\.widget_panel\\) : ""';
   const tail = '(?:' + panel + '|\\(' + panel + '\\) \\+ \\(endAt \\? \\(' + itemPattern + '\\.widget_panel \\? "&" : "#"\\) \\+ "st-end=" \\+ endAt : ""\\))';
+  /* A fullscreen HolidayTinker item asks for its festive-audio page (&htAudio=1, the web player's
+   * #st-holiday-v1 soundtrack); zone items do not. Optional, so either shape matches. */
+  const holiday = '(?:\\.concat\\(/\\^holidaytinker-/\\.test\\(' + itemPattern + '\\.widget_type\\) \\? "&htAudio=1" : ""\\))?';
   const pattern = new RegExp(
-    'iframe\\.src = ""\\.concat\\(' + basePattern + ', "/api/widgets/"\\)\\.concat\\(' + itemPattern + '\\.widget_id, "/render\\?device="\\)\\.concat\\(encodeURIComponent\\(config\\.deviceId \\|\\| ""\\), "&rev="\\)\\.concat\\(' + itemPattern + '\\.widget_rev \\|\\| 0\\)\\.concat\\(' + itemPattern + '\\.transparent_bg \\? "&transparent=1" : ""\\)\\.concat\\(' + tail + '\\);',
+    'iframe\\.src = ""\\.concat\\(' + basePattern + ', "/api/widgets/"\\)\\.concat\\(' + itemPattern + '\\.widget_id, "/render\\?device="\\)\\.concat\\(encodeURIComponent\\(config\\.deviceId \\|\\| ""\\), "&rev="\\)\\.concat\\(' + itemPattern + '\\.widget_rev \\|\\| 0\\)\\.concat\\(' + itemPattern + '\\.transparent_bg \\? "&transparent=1" : ""\\)' + holiday + '\\.concat\\(' + tail + '\\);',
     'g'
   );
   const matches = main.match(pattern) || [];

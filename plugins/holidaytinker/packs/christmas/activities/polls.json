@@ -1,0 +1,7 @@
+[
+  { "id": "p-movie", "q": "Best kind of Christmas movie?", "options": ["A black-and-white classic", "An animated favorite", "A big family comedy", "A cozy romance"] },
+  { "id": "p-cookie", "q": "Favorite Christmas cookie?", "options": ["Gingerbread", "Sugar cookies", "Shortbread", "Chocolate chip"] },
+  { "id": "p-dessert", "q": "Best holiday dessert?", "options": ["Pie", "Yule log cake", "Fruitcake", "Hot cocoa with marshmallows"] },
+  { "id": "p-tradition", "q": "Favorite family tradition?", "options": ["Decorating the tree", "Opening one gift on Christmas Eve", "Baking together", "Watching a holiday movie"] },
+  { "id": "p-sweater", "q": "Ugliest Christmas sweater award goes to...", "options": ["The blinking lights one", "The reindeer one", "The snowman one", "The one with a pom-pom"] }
+]

@@ -1,0 +1,20 @@
+{
+  "id": "holidaytinker",
+  "name": "HolidayTinker",
+  "version": "0.12.0-experimental",
+  "description": "Make every celebration a little more memorable. Seasonal experiences for your screens: Christmas 2026 brings a countdown, tree, fireplace, North Pole Operations, a Christmas morning reveal, family photos and messages, and games.",
+  "screentinker": ">=3.4.0",
+  "main": "index.js",
+  "capabilities": ["widget", "routes", "kiosk", "hooks"],
+  "network": { "allow": [] },
+  "settings": {
+    "fields": [
+      { "name": "kiosk_networks", "type": "text", "label": "Networks screens and guests' phones may use when no LAN fence is set (default: private)", "placeholder": "private" }
+    ]
+  },
+  "dashboard": {
+    "pages": [
+      { "id": "home", "title": "HolidayTinker", "icon": "star", "entry": "public/admin.html", "minRole": "viewer" }
+    ]
+  }
+}
