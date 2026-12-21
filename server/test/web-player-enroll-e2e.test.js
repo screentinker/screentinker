@@ -88,7 +88,21 @@ async function createKey(body) {
   return j;
 }
 
-const stored = (page) => page.evaluate(() => { try { return JSON.parse(localStorage.getItem('rd_web_player') || '{}'); } catch (_) { return {}; } });
+/*
+ * The player takes the key out of its address and may reload while doing it. A page.evaluate that lands
+ * during that navigation throws "Execution context was destroyed"; that is the page moving, not a
+ * failure, so reads retry (bounded) instead of failing the test. Assertions are unchanged.
+ */
+const NAV_RACE = /Execution context was destroyed|Cannot find context|frame was detached|Target closed/;
+async function evalSettled(page, fn, arg, tries = 40) {
+  for (let i = 0; ; i++) {
+    try { return await page.evaluate(fn, arg); } catch (e) {
+      if (!NAV_RACE.test(String(e && e.message)) || i >= tries) throw e;
+      await sleep(250);
+    }
+  }
+}
+const stored = (page) => evalSettled(page, () => { try { return JSON.parse(localStorage.getItem('rd_web_player') || '{}'); } catch (_) { return {}; } });
 
 test('a web player opened at /player#enroll=<key> adds itself, forgets the key and comes online', { skip: SKIP }, async () => {
   const k = await createKey({ max_uses: 1, name_prefix: 'Kiosk' });
@@ -103,7 +117,7 @@ test('a web player opened at /player#enroll=<key> adds itself, forgets the key a
   // The key is gone from the address, from storage and from the session.
   await waitFor(async () => !(await page.url()).includes('enroll'), 5000);
   assert.ok(!page.url().includes(k.key), 'the key is not left in the address: ' + page.url());
-  const leftovers = await page.evaluate((key) => JSON.stringify(localStorage) + JSON.stringify(sessionStorage), k.key);
+  const leftovers = await evalSettled(page, (key) => JSON.stringify(localStorage) + JSON.stringify(sessionStorage), k.key);
   assert.ok(!leftovers.includes(k.key), 'the key is not kept in storage');
   // After the restart it registers with the stored pair and goes online, no pairing code entered.
   const online = await waitFor(() => {
@@ -119,7 +133,7 @@ test('a refused key falls back to the pairing screen and says why', { skip: SKIP
   const bad = 'ste_' + crypto.randomBytes(32).toString('base64url');
   const page = await (await browser.createBrowserContext()).newPage();
   await page.goto(BASE + '/player#enroll=' + bad, { waitUntil: 'domcontentloaded' });
-  const note = await waitFor(() => page.evaluate(() => {
+  const note = await waitFor(() => evalSettled(page, () => {
     const el = document.getElementById('enrolKeyNotice');
     return el && getComputedStyle(el).display !== 'none' ? el.textContent : null;
   }), 20000);
