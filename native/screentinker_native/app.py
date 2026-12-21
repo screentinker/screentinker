@@ -144,7 +144,8 @@ class App:
         except Exception:
             pass
         self._offline_open = None
-        self._flush_in_flight = False
+        self._offline_ready = False        # registered on the current connection
+        self._offline_flush_handle = None  # resends a batch that got no reply
         # #473 v2: interactive-page usage records (persisted, sent on ack) and incidents held offline.
         self.kiosk_sessions = SessionQueue(path=os.path.join(self.config.state_dir, "kiosk-sessions.json"))
         self.kiosk_sessions.load()
@@ -305,14 +306,18 @@ class App:
         return self.power.state
 
     def on_status(self, what, detail):
+        if what == "connected":
+            self._offline_link("connect")
         self.on_ui(lambda: self._status_changed(what, detail))
 
     def on_disconnected(self):
+        self._offline_link("disconnect")
         self.on_ui(lambda: self._set_streaming(False))
         if self.pty:
             asyncio.ensure_future(self.pty.close_all("device_offline"))
 
     def on_registered(self, device_id, paired):
+        self._offline_link("registered")   # DeviceLink flushes the offline backlog right after this
         self.on_ui(self.engine.on_registered)
         self.on_ui(lambda: self._status_changed("registered", paired))
         # #473 v2: sessions queued while offline (or before this boot), and incidents held offline.
@@ -368,7 +373,20 @@ class App:
         log.info("device deleted on server: removed %d downloaded file(s)", removed)
 
     def on_offline_ack(self, d):
-        pass   # handled by the grace timer in flush_offline_plays (the ack carries counts, not ids)
+        """device:play-offline-ack: drop what the server settled, then send the next batch (if any)."""
+        if self.play_queue.on_ack(d):
+            self.play_queue.save()
+        return self.flush_offline_plays()
+
+    def _offline_link(self, state):
+        """'connect' / 'disconnect' / 'registered'. A reply to a batch sent before a connect or a
+        disconnect can no longer arrive, so that batch is forgotten (its plays stay queued)."""
+        self._offline_ready = state == "registered"
+        if state != "registered":
+            h, self._offline_flush_handle = self._offline_flush_handle, None
+            if h is not None:
+                h.cancel()
+            self.play_queue.connection_changed()
 
     def request_refresh(self):
         self.link.request_refresh()
@@ -550,8 +568,19 @@ class App:
         cid = item.content_id or item.widget_id or ""
         if event == "play_start":
             self.audience.set_item("content" if item.content_id else "widget", cid or None)
-        if self.link.connected:
-            self._offline_open = None
+        # Live only once this socket is registered: before that the server refuses the event (it was
+        # lost), so the play is recorded as an offline one instead (release review M-2).
+        if self.link.connected and getattr(self.link, "registered", True):
+            o, self._offline_open = self._offline_open, None
+            if event != "play_start" and o and o[0] == cid:
+                # Started offline (or before the register finished), ended online: the server never
+                # saw the start, so a bare play_end would close nothing. Queue it whole and flush, as
+                # the web, Tizen and Android players do (QA devices-p7-4).
+                self.play_queue.add(make_play(self.play_queue.new_id(), o[2], content_id=cid or None, content_name=o[1],
+                                              ended_at=int(time.time()), completed=bool(completed)))
+                self.play_queue.save()
+                self.on_net(self.flush_offline_plays())
+                return
             p = {"device_id": self.config.device_id, "event": event, "content_id": cid or None,
                  "content_name": display_name.item_name(item)}
             if event == "play_start":
@@ -576,7 +605,7 @@ class App:
         """#649: a bundle asked to be skipped, so its play was not a play. Live: play_end skipped=true (the
         server deletes the row; an older one records it incomplete). Offline: the start is dropped."""
         cid = item.content_id or item.widget_id or ""
-        if not self.link.connected:
+        if not (self.link.connected and getattr(self.link, "registered", True)):
             self._offline_open = None
             return
         self.emit("device:play-event", {"device_id": self.config.device_id, "event": "play_end",
@@ -587,7 +616,7 @@ class App:
         """3.0 campaigns: a play_start for an item a campaign step shows, carrying the zone and the
         layout it played in (web campaignLogPlay). Online only and start only, as the web and Android
         players do: these plays are not queued offline (the single-item controller's are)."""
-        if not self.link.connected:
+        if not (self.link.connected and getattr(self.link, "registered", True)):
             return
         raw = item.raw or {}
         p = {"device_id": self.config.device_id, "event": "play_start",
@@ -601,27 +630,34 @@ class App:
 
     def layout_start(self, layout_id, name, duration_sec):
         """3.0 campaigns: a layout went on screen for a campaign step (web campaignLogLayout). Online only."""
-        if not self.link.connected or not layout_id:
+        if not (self.link.connected and getattr(self.link, "registered", True)) or not layout_id:
             return
         self.emit("device:play-event", {"device_id": self.config.device_id, "event": "layout_start",
                                         "layout_id": layout_id, "content_name": name or None,
                                         "duration_sec": duration_sec or None})
 
     async def flush_offline_plays(self):
-        if self._flush_in_flight or self.play_queue.size() == 0:
+        """Send the backlog, one batch at a time, each kept until the server's reply accounts for it
+        (logic/offline_play_queue.py next_batch / on_ack). A batch with no reply, or one aemit could
+        not send, goes again after a timeout; the server de-duplicates by client_event_id.
+
+        ⚠️ NEVER clear on a timer: until 3.4.x the batch was dropped 4 s after sending, even when
+        aemit returned False, and a send into a dying socket lost up to 500 plays for good."""
+        h, self._offline_flush_handle = self._offline_flush_handle, None
+        if h is not None:
+            h.cancel()
+        if self.play_queue.size() == 0 or not self.link.connected or not self._offline_ready:
             return
-        batch = self.play_queue.peek_batch()
-        if not batch:
-            return
-        self._flush_in_flight = True
-        await self.link.aemit("device:play-event", {"device_id": self.config.device_id, "event": "play_offline",
-                                                     "plays": batch})
-        await asyncio.sleep(4)          # the server acks counts, not ids: clear after a grace
-        self.play_queue.ack([p["client_event_id"] for p in batch])
-        self.play_queue.save()
-        self._flush_in_flight = False
-        if self.play_queue.size() and self.link.connected:
-            await self.flush_offline_plays()
+        out = self.play_queue.next_batch(time.monotonic())
+        if out:
+            sent = await self.link.aemit("device:play-event", {"device_id": self.config.device_id, "event": "play_offline",
+                                                                "plays": out["plays"], "batch_id": out["batch_id"]})
+            log.info("offline plays: %s %d (%d queued)", "sent" if sent else "could not send", len(out["plays"]),
+                     self.play_queue.size())
+        wait = self.play_queue.wait_sec(time.monotonic())
+        if wait >= 0 and self.loop is not None:
+            self._offline_flush_handle = self.loop.call_later(
+                wait + 0.05, lambda: asyncio.ensure_future(self.flush_offline_plays()))
 
     # ------------------------------------------------------------------ #473 v2 interactive pages
     def _kiosk_session_end(self, r):

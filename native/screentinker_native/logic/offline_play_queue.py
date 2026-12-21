@@ -41,6 +41,11 @@ BATCH = 500  # the server's MAX_BACKFILL_BATCH: a week's backlog drains in ~7 mi
 # rewritten and fsynced on every ad. The app forces a final save on shutdown.
 PERSIST_EAGER_MAX = 2000
 PERSIST_MIN_SEC = 60.0
+# Delivery (the same as the JS queue): one batch in flight, kept until a reply accounts for it. No
+# reply within ACK_TIMEOUT_SEC and the same batch goes again, backing off to RETRY_MAX_SEC. Safe,
+# because the server ignores a client_event_id it already holds.
+ACK_TIMEOUT_SEC = 30.0
+RETRY_MAX_SEC = 300.0
 
 WIRE_KEYS = ("client_event_id", "content_id", "widget_id", "content_name", "started_at",
              "ended_at", "completed")
@@ -96,6 +101,10 @@ class OfflinePlayQueue:
         self._id_seq = 0
         self._saved_at = 0.0
         self._save_timer = None
+        self._inflight = None       # {"batch_id", "ids", "sends", "due"} awaiting its reply
+        self._stale_count_acks = 0  # count-only replies still owed to earlier sends of a settled batch
+        self._ids_seen = False      # this connection carried a reply with ids: count-only ones are not ours
+        self._batch_seq = 0
 
     def new_id(self) -> str:
         with self._lock:
@@ -138,6 +147,86 @@ class OfflinePlayQueue:
     def clear(self) -> None:
         with self._lock:
             self._entries.clear()
+            self._inflight = None
+            self._stale_count_acks = 0
+            self._ids_seen = False
+
+    # ---- delivery ---------------------------------------------------------------------------
+    # ⚠️ NOTHING LEAVES THE QUEUE BECAUSE TIME PASSED. Until 3.4.x a flush cleared the batch 4 s
+    # after sending it, even when aemit returned False, so a batch sent into a dying socket or
+    # refused by a busy database was lost for good (up to 500 plays). Now only a reply removes
+    # anything; the rules are the JS queue's (server/lib/offline-play-queue.js onAck).
+
+    def connection_changed(self) -> None:
+        """A connect or disconnect: a reply to anything sent before can no longer arrive, so the batch
+        in flight is forgotten (its entries stay queued)."""
+        with self._lock:
+            self._inflight = None
+            self._stale_count_acks = 0
+            self._ids_seen = False
+
+    def next_batch(self, now: float):
+        """The batch to send now, {"batch_id", "plays"}, or None while one awaits its reply (or there is
+        nothing to send). A batch that timed out goes again with the same batch_id."""
+        with self._lock:
+            f = self._inflight
+            if f and now < f["due"]:
+                return None
+            plays = []
+            if f:
+                want = set(f["ids"])
+                plays = [e for e in self._entries if e.get("client_event_id") in want]
+            if not plays:
+                plays = [e for _, e in zip(range(BATCH), self._entries)]
+                if not plays:
+                    self._inflight = None
+                    return None
+                f = self._inflight = {"batch_id": "b%s.%s" % (self._id_prefix[:12], _b36(self._batch_seq)),
+                                      "ids": [e["client_event_id"] for e in plays], "sends": 0, "due": 0.0}
+                self._batch_seq += 1
+            f["sends"] += 1
+            f["due"] = now + min(ACK_TIMEOUT_SEC * (2 ** (f["sends"] - 1)), RETRY_MAX_SEC)
+            return {"batch_id": f["batch_id"], "plays": plays}
+
+    def wait_sec(self, now: float) -> float:
+        """Seconds until the batch in flight should go again; -1 when nothing is in flight."""
+        with self._lock:
+            return max(0.0, self._inflight["due"] - now) if self._inflight else -1.0
+
+    def on_ack(self, d) -> bool:
+        """A device:play-offline-ack. True when it removed anything (the caller saves). Never raises."""
+        if not isinstance(d, dict):
+            return False
+        with self._lock:
+            f = self._inflight
+            ids = d.get("ids")
+            if isinstance(ids, list):
+                self._ids_seen = True
+                before = len(self._entries)
+                self.ack([i for i in ids if isinstance(i, str) and i])
+                removed = len(self._entries) < before
+                if not f or d.get("batch_id") != f["batch_id"]:
+                    return removed      # stale or stray: the batch in flight keeps waiting
+                if d.get("retry") or not removed:
+                    return removed      # the server stopped part way: the rest goes again at "due"
+                self._inflight = None
+                return True
+            # An older server: counts only, after it processed the whole batch, in order, on this
+            # connection. A batch sent twice here is owed two replies; the second must not settle
+            # the next batch. Once this connection has carried a reply with ids, a count-only one is
+            # an older primary's answer relayed by a replica that already settled it (V-5): ignored.
+            if not f or self._ids_seen:
+                return False
+            if self._stale_count_acks > 0:
+                self._stale_count_acks -= 1
+                return False
+            rec = d.get("received")
+            if _number(rec) and rec > len(f["ids"]):
+                return False
+            self._stale_count_acks = f["sends"] - 1
+            self._inflight = None
+            self.ack(f["ids"])
+            return True
 
     def serialize(self) -> str:
         """Storage format v2 (compact; the wire shape is unchanged), the same as the JS and Kotlin
@@ -208,6 +297,9 @@ class OfflinePlayQueue:
         never the boot. Entries are re-normalised to the wire shape (as Android does)."""
         with self._lock:
             self._entries = deque()
+            self._inflight = None
+            self._stale_count_acks = 0
+            self._ids_seen = False
             if not text or not isinstance(text, str):
                 return
             try:

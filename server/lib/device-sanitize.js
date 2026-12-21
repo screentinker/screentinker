@@ -14,6 +14,11 @@ function stripDeviceSecrets(d) {
   // 3.0 mirrors: the per-install fingerprint that owns a mirror row. It is half of what the
   // fingerprint reclaim path accepts as "this is that install", so it never leaves the server.
   delete d.mirror_fingerprint;
+  // Embedded panels (routes/embedded.js): the claim secret answers /api/embedded/pair/status with
+  // the panel's device_token until the panel first claims it. Only the panel holds it; no dashboard
+  // screen reads it, and returning it to every member (viewers and read-scoped API tokens too)
+  // handed out the same credential device_token is stripped above to protect.
+  delete d.claim_secret;
   return d;
 }
 

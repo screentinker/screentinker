@@ -382,7 +382,8 @@ function setupMeshSocket(io, deps) {
     if (sock) {
       return new Promise((resolve) => {
         sock.timeout(timeoutMs).emit('mesh:read', request, (err, res) => {
-          if (err) return resolve({ ok: false, reason: 'That server did not answer in time.' });
+          // timeout: true says "no answer", which is not "no": a caller must not read it as a refusal.
+          if (err) return resolve({ ok: false, timeout: true, reason: 'That server did not answer in time.' });
           resolve(res || { ok: false, reason: 'That server returned nothing.' });
         });
       });

@@ -18,7 +18,7 @@
  * A local counter would be a second source of truth that disagrees with reality exactly when it
  * matters, which is after the crash.
  */
-import { getAuthHeaders } from '../api.js';
+import { uploadContext } from '../api.js';
 
 const STORE_KEY = 'st_upload_sessions';
 /* A resumable session is worth offering for a day; the server collects them on the same clock. */
@@ -117,9 +117,9 @@ async function fetchPatiently(make, signal, sleep = wait) {
 }
 
 /** Ask the server where an existing session got to. Returns null when it is gone or foreign. */
-async function describe(id) {
+async function describe(id, headers) {
   try {
-    const res = await fetch(`/api/content/uploads/${encodeURIComponent(id)}`, { headers: getAuthHeaders() });
+    const res = await fetch(`/api/content/uploads/${encodeURIComponent(id)}`, { headers });
     if (!res.ok) return null;
     return await res.json();
   } catch (_) {
@@ -137,11 +137,35 @@ async function describe(id) {
  * @param {(info:{offset:number,total:number})=>Promise<boolean>|boolean} opts.onResumeOffer
  *        asked before reusing a session from a previous visit; false starts over
  * @param {AbortSignal} [opts.signal]
+ * @param {object} [opts.binding]  uploadContext.bind() from when the file was queued; default: now
  * @returns {Promise<object>} the created content row
+ *
+ * ⚠️ Every request of the file goes to the workspace it was bound to (api.js uploadContext). A switch
+ * to another workspace in another tab used to send the next file there, and a switch in the middle
+ * of a file failed it as "no such upload". Now it stops with an error whose code is
+ * 'workspace_changed' and that says so, and the half-sent session is given up.
  */
 export async function uploadFileResumable(file, opts = {}) {
+  const bound = opts.binding || uploadContext.bind();
+  const fp = fingerprint(file, opts.folderId || null);
+  try {
+    return await sendFile(file, opts, bound, fp);
+  } catch (err) {
+    if (err && err.code === 'workspace_changed' && err.sessionId && bound.startToken) {
+      // Give the half-sent bytes back with the token that opened the session (best effort; the
+      // sweeper collects it otherwise). Never with the new token: that is another workspace.
+      try {
+        await fetch(`/api/content/uploads/${encodeURIComponent(err.sessionId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${bound.startToken}` } });
+      } catch (_) { /* the sweeper will get it */ }
+      forget(fp);
+    }
+    throw err;
+  }
+}
+
+async function sendFile(file, opts, bound, fp) {
   const { folderId = null, onProgress = () => {}, onResumeOffer = null, signal } = opts;
-  const fp = fingerprint(file, folderId);
+  const headers = () => bound.headers();
 
   let session = null;
   let offset = 0;
@@ -149,7 +173,7 @@ export async function uploadFileResumable(file, opts = {}) {
   // 1. Is there a session from a previous attempt, and does the server still have it?
   const remembered = readStore()[fp];
   if (remembered && remembered.id) {
-    const info = await describe(remembered.id);
+    const info = await describe(remembered.id, headers());
     if (info && info.declared_size === file.size && info.offset < file.size) {
       const accept = onResumeOffer ? await onResumeOffer({ offset: info.offset, total: file.size }) : true;
       if (accept) {
@@ -158,7 +182,7 @@ export async function uploadFileResumable(file, opts = {}) {
       } else {
         // They chose to start over: drop the server's bytes rather than leaving them to the sweeper.
         try {
-          await fetch(`/api/content/uploads/${encodeURIComponent(info.id)}`, { method: 'DELETE', headers: getAuthHeaders() });
+          await fetch(`/api/content/uploads/${encodeURIComponent(info.id)}`, { method: 'DELETE', headers: headers() });
         } catch (_) { /* the sweeper will get it */ }
         forget(fp);
       }
@@ -171,7 +195,7 @@ export async function uploadFileResumable(file, opts = {}) {
   if (!session) {
     const created = await jsonOrThrow(await fetchPatiently(() => fetch('/api/content/uploads', {
       method: 'POST',
-      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      headers: { ...headers(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ filename: file.name, size: file.size, folder_id: folderId }),
     }), signal, opts.sleep));
     session = { id: created.id, chunk_size: created.chunk_size };
@@ -180,6 +204,10 @@ export async function uploadFileResumable(file, opts = {}) {
   }
 
   onProgress(offset, file.size);
+  // Once a session is open, a stop names it so uploadFileResumable can give it up.
+  const headersFor = (s) => {
+    try { return headers(); } catch (err) { err.sessionId = s.id; throw err; }
+  };
 
   // 3. Send the rest, one chunk at a time.
   /*
@@ -195,7 +223,7 @@ export async function uploadFileResumable(file, opts = {}) {
     const at = offset;
     const res = await fetchPatiently(() => fetch(`/api/content/uploads/${encodeURIComponent(session.id)}`, {
       method: 'PATCH',
-      headers: { ...getAuthHeaders(), 'Content-Type': 'application/octet-stream', 'Upload-Offset': String(at) },
+      headers: { ...headersFor(session), 'Content-Type': 'application/octet-stream', 'Upload-Offset': String(at) },
       body: file.slice(at, end),
       signal,
     }), signal, opts.sleep);
@@ -218,7 +246,7 @@ export async function uploadFileResumable(file, opts = {}) {
   // 4. Assemble and ingest.
   const content = await jsonOrThrow(await fetchPatiently(() => fetch(`/api/content/uploads/${encodeURIComponent(session.id)}/finalize`, {
     method: 'POST',
-    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    headers: { ...headersFor(session), 'Content-Type': 'application/json' },
     body: '{}',
   }), signal, opts.sleep));
   forget(fp);

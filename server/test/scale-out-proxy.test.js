@@ -159,3 +159,30 @@ test('a non-JSON body (multipart-shaped) is streamed through unchanged', async (
     assert.deepEqual(await res.json(), { len: 5000, ct: 'multipart/form-data; boundary=abc' });
   } finally { r.close(); p.close(); }
 });
+
+test('M-3: a proxied file keeps its Content-Length (the native player only caches a file whose length it was told)', async () => {
+  const bytes = Buffer.alloc(70_000, 7);
+  const p = await fakePrimary((rec, res) => {
+    res.setHeader('content-type', 'image/png');
+    res.setHeader('content-length', String(bytes.length));
+    res.setHeader('etag', '"v1"');
+    res.end(rec.method === 'HEAD' ? undefined : bytes);
+  });
+  const r = await replicaApp({ primaryUrl: p.url });
+  try {
+    // A raw request, so nothing on the client side adds or hides a length.
+    const got = await new Promise((resolve, reject) => {
+      http.get(`${r.url}/api/content/abc/file`, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+      }).on('error', reject);
+    });
+    assert.equal(got.status, 200);
+    assert.equal(got.headers['x-st-served-by'], 'primary');
+    assert.equal(got.headers['content-length'], String(bytes.length), `content-length kept: ${JSON.stringify(got.headers)}`);
+    assert.equal(got.headers['transfer-encoding'], undefined, 'not re-chunked');
+    assert.equal(got.body.length, bytes.length);
+    assert.equal(got.headers.etag, '"v1"');
+  } finally { r.close(); p.close(); }
+});

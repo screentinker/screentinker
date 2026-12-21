@@ -11994,6 +11994,7 @@ export default {
   'activity.ev.ai_settings_update': "heeft de AI-instellingen gewijzigd",
   'activity.ev.alert_device_offline': "scherm ging offline (melding verstuurd)",
   'activity.ev.approval_reviewers_changed': "heeft de beoordelaars gewijzigd",
+  'activity.ev.approval_no_reviewer': "liet goedkeuring zonder beoordelaar achter",
   'activity.ev.approval_submitted': "heeft ter beoordeling ingediend",
   'activity.ev.approval_withdrawn': "heeft een beoordelingsverzoek ingetrokken",
   'activity.ev.audience_settings_updated': "heeft de publieksinstellingen gewijzigd",

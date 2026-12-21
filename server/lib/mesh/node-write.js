@@ -511,6 +511,17 @@ function applyPlayerOp(db, edge, req, { writeGrant, writeScope, now }) {
       }
       const r = deviceSocket.applyPlayerEvent(kind, deviceId, payload, ctx);
       if (!r.ok) throw Object.assign(new Error(r.reason), { status: 400 });
+      /*
+       * ⚠️ AN OFFLINE BATCH IS DONE ONLY WHEN IT IS ALL SETTLED (verifier V-4). The replica told the
+       * player the batch was settled once it sat in the replica's outbox, so the outbox row is the
+       * only copy left. If this node's database stopped part way (`retry`), or the applier gave no
+       * answer at all, the op is NOT recorded as done: it is indeterminate, the replica keeps the
+       * row and sends the same op again later, and the plays already stored are ignored by id.
+       */
+      if (kind === 'play-event' && payload.event === 'play_offline') {
+        const ack = replies.find((x) => x.event === 'device:play-offline-ack');
+        if (!ack || (ack.payload && ack.payload.retry)) throw new Error('the offline plays were only partly stored; the replica keeps them and retries');
+      }
       return { replies };
     };
   }
