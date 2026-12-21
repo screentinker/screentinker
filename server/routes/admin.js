@@ -472,6 +472,7 @@ router.put('/users/:id/workspace', requirePlatformAdmin, (req, res) => {
   require('../lib/user-deletion').pushMovedScreens(req.app.get('io'), released, target.id);
   // A move leaves the old workspace's socket room behind on any open dashboard; drop it.
   for (const m of memberships) if (m.workspace_id !== ws.id) try { require('../ws/dashboardSocket').dropUserFromWorkspace(target.id, m.workspace_id); } catch (_) { /* best-effort: writes are re-checked live anyway */ }
+  require('../lib/resource-scope').membershipChanged(target.id);   // #1192: the new role may be limited by a member group
 
   logActivity(req.user.id, 'admin_set_user_workspace', `target: ${personRef(target.id, target.email)}, workspace: ${ws.id}`, null, getClientIp(req), ws.id);
 
@@ -577,6 +578,7 @@ router.post('/users/:id/workspaces', requirePlatformAdmin, (req, res) => {
   } else {
     db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, invited_by) VALUES (?, ?, ?, ?)').run(ws.id, target.id, role, req.user.id);
   }
+  require('../lib/resource-scope').membershipChanged(target.id);   // #1192
   logActivity(req.user.id, 'admin_add_user_workspace', `target: ${personRef(target.id, target.email)}, workspace: ${ws.id}, role: ${role}`, null, getClientIp(req), ws.id);
   const org = db.prepare('SELECT name FROM organizations WHERE id = ?').get(ws.organization_id);
   res.status(existing ? 200 : 201).json({ workspace_id: ws.id, workspace_name: ws.name, organization_name: org?.name || null, role });
@@ -592,6 +594,7 @@ router.put('/users/:id/workspaces/:workspaceId', requirePlatformAdmin, (req, res
   if (!member) return res.status(404).json({ error: 'Membership not found' });
   db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?').run(role, req.params.workspaceId, req.params.id);
   req.workspaceId = req.params.workspaceId;
+  require('../lib/resource-scope').membershipChanged(req.params.id);   // #1192: a demoted admin may be limited now
   const target = db.prepare('SELECT email FROM users WHERE id = ?').get(req.params.id);
   logActivity(req.user.id, 'admin_set_user_workspace_role', `target: ${personRef(req.params.id, target?.email)}, workspace: ${req.params.workspaceId}, role: ${role}`, null, getClientIp(req), req.params.workspaceId);
   res.json({ workspace_id: req.params.workspaceId, role });
@@ -610,6 +613,7 @@ router.delete('/users/:id/workspaces/:workspaceId', requirePlatformAdmin, (req, 
   require('../lib/user-deletion').pushMovedScreens(req.app.get('io'), released, req.params.id);
   // Their open dashboards joined this workspace's socket room at connect; take them out of it.
   try { require('../ws/dashboardSocket').dropUserFromWorkspace(req.params.id, req.params.workspaceId); } catch (_) { /* best-effort: writes are re-checked live anyway */ }
+  require('../lib/resource-scope').membershipChanged(req.params.id);   // #1192
   req.workspaceId = req.params.workspaceId;
   const target = db.prepare('SELECT email FROM users WHERE id = ?').get(req.params.id);
   logActivity(req.user.id, 'admin_remove_user_workspace', `target: ${personRef(req.params.id, target?.email)}, workspace: ${req.params.workspaceId}`, null, getClientIp(req), req.params.workspaceId);

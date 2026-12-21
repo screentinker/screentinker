@@ -68,6 +68,11 @@ code, also run the end-to-end tests that start a server (`*-e2e.test.js`) for th
 - **Cross-tenant access.** An id from another organization or workspace answers **404**, exactly
   like an id that does not exist; never 403, never a different message. Load the row, then check
   its workspace with `resourceAccess()` from `server/lib/tenancy.js`.
+- **Scoped roles (#1192).** A new API router is classified in `ROUTERS` (or an inline route in
+  `APP_ROUTES`) of `server/lib/resource-scope.js`: `refused` unless every one of its handlers filters
+  rows by the person's scope. A new handler on content, folders or playlists goes into
+  `SCOPE_HANDLERS` in `server/test/scoped-roles-classification.test.js` with the check it uses
+  ([docs/scoped-roles.md](docs/scoped-roles.md)).
 - **Scale-out.** Every tenant route runs behind `resolveTenancy` (`server/lib/tenancy.js`). A new
   mutating route outside it fails `server/test/scale-out-guards.test.js` unless you add it there
   with a written reason.

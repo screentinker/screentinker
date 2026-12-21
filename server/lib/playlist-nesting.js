@@ -22,7 +22,7 @@ function nestingError(db, parentId, childId, workspaceId, req) {
   const child = db.prepare('SELECT id, name, workspace_id FROM playlists WHERE id = ?').get(childId);
   const notFound = { status: 404, error: 'Child playlist not found' };
   // A child in no workspace is reachable by nobody, so it is not found either.
-  if (!child || (child.workspace_id !== workspaceId && !require('./tenancy').workspaceReachable(req, child.workspace_id))) {
+  if (!child || (child.workspace_id !== workspaceId && !require('./tenancy').foreignWorkspaceReachable(req, child.workspace_id))) {
     return notFound;
   }
   // A corporate playlist is assigned to stores, never nested: as a child it would be editable

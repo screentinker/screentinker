@@ -935,7 +935,9 @@ function notifyReviewers(form, { ref, title, label, origin }) {
   try {
     let to;
     if (policy.approvalRequired(db, form.workspace_id)) to = approvals.reviewers(db, form.workspace_id).filter((r) => r.eligible).map((r) => r.email);
-    else to = db.prepare("SELECT u.email FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND m.role IN ('workspace_admin','workspace_editor')").all(form.workspace_id).map((r) => r.email);
+    // #1192: not a person limited to some folders and playlists here (content requests are refused to them).
+    else to = db.prepare("SELECT u.id, u.email FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND m.role IN ('workspace_admin','workspace_editor')").all(form.workspace_id)
+      .filter((r) => !require('./resource-scope').scopeForUserId(db, r.id, form.workspace_id)).map((r) => r.email);
     const link = `${linkOrigin(origin)}/app#/requests`;
     for (const addr of [...new Set(to.filter(Boolean))].slice(0, 20)) {
       mail(addr, `New content request ${ref}: ${title}`, `${label} sent a request through "${form.title}".\n\nReview it: ${link}\n`);

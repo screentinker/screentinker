@@ -11649,6 +11649,7 @@ export default {
   'activity.ev.org_member_left': "a quitté l’organisation",
   'activity.ev.org_ownership_transferred': "a transféré la propriété de l’organisation",
   'activity.ev.org_renamed': "a renommé l’organisation",
+  'activity.ev.member_group_scope_changed': "a modifié ce à quoi un groupe de membres a accès",
   'activity.ev.org_live_field_patch_setting_changed': "a modifié le paramètre de mise à jour des champs en direct",
   'activity.ev.org_pdf_resolution_setting_changed': "a modifié le paramètre de résolution PDF",
   'activity.ev.org_sso_created': "a ajouté un fournisseur d’authentification unique",

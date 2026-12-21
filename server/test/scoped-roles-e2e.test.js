@@ -1,0 +1,514 @@
+'use strict';
+
+/*
+ * #1192 scoped roles end to end (docs/scoped-roles.md, lib/resource-scope.js): the real server.js, real
+ * sessions, real API tokens and the MCP endpoint.
+ *
+ * Workspace A has folders Lobby (with Lobby/Sub inside) and Cafe, content in each plus one item at the
+ * root, and playlists Lobby and Cafe. The group "Info desk" limits its members to the Lobby folder and
+ * the Lobby playlist. Its members: a scoped editor, a scoped viewer and a workspace admin (whom the
+ * scope never limits). An unscoped editor and the owner see everything, exactly as before.
+ *
+ * Every out-of-scope id must answer exactly like an id that does not exist, through every path: list,
+ * search, paging, by id, batches, folders, playlists and their items, the public file routes, an API
+ * token, MCP, and the X-Workspace-Id header of another workspace the person is not limited in.
+ */
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const Database = require('better-sqlite3');
+const { freePort } = require('./helpers/free-port');
+
+const ROOT = path.join(__dirname, '..');
+const DATA_DIR = path.join(os.tmpdir(), 'st-scoped-' + crypto.randomBytes(4).toString('hex'));
+const DBPATH = path.join(DATA_DIR, 'db', 'remote_display.db');
+const LOG = DATA_DIR + '.log';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PW = 'ScopedRolesPassw0rd!';
+
+let proc, BASE, db;
+const U = {};
+const F = {};   // folders
+const C = {};   // content
+const P = {};   // playlists
+let groupId;
+
+const api = (method, url, body, token, ws) => fetch(BASE + url, {
+  method,
+  headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(ws ? { 'X-Workspace-Id': ws } : {}) },
+  ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+}).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+
+let rpcId = 0;
+const mcpTool = (token, name, args) => fetch(BASE + '/mcp', {
+  method: 'POST',
+  headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name, arguments: args || {} } }),
+}).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+const mcpText = (r) => r.body && r.body.result && r.body.result.content && r.body.result.content[0] && r.body.result.content[0].text;
+
+let ipN = 10;
+async function register(name) {
+  const r = await fetch(BASE + '/api/auth/register', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `203.0.113.${ipN++}` },
+    body: JSON.stringify({ email: `${name}-${crypto.randomBytes(3).toString('hex')}@test.local`, password: PW, name }),
+  }).then((x) => x.json());
+  assert.ok(r.token, JSON.stringify(r));
+  return { jwt: r.token, id: r.user.id, ws: r.current_workspace_id };
+}
+
+function addContent(name, folderId, extra = {}) {
+  const id = crypto.randomUUID();
+  db.prepare(`INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, remote_url, folder_id, tags)
+              VALUES (?, ?, ?, ?, '', 'image/png', 'https://example.com/x.png', ?, ?)`)
+    .run(id, U.owner.id, U.owner.ws, name, folderId, JSON.stringify(extra.tags || []));
+  return id;
+}
+
+const NOT_FOUND = { error: 'Content not found' };
+
+before(async () => {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const PORT = await freePort();
+  BASE = `http://127.0.0.1:${PORT}`;
+  const logFd = fs.openSync(LOG, 'w');
+  proc = spawn(process.execPath, ['server.js'], {
+    cwd: ROOT, stdio: ['ignore', logFd, logFd],
+    env: { ...process.env, DATA_DIR, SELF_HOSTED: 'true', PORT: String(PORT), NODE_ENV: 'test', GO2RTC_URL: '', JWT_SECRET: 'e2e-scoped-roles', ST_SKIP_DEP_PREFLIGHT: '1' },
+  });
+  let up = false;
+  for (let i = 0; i < 150 && !up; i++) {
+    try { up = (await fetch(BASE + '/api/status')).ok; } catch { /* booting */ }
+    if (!up) await sleep(200);
+  }
+  if (!up) throw new Error('server did not boot:\n' + fs.readFileSync(LOG, 'utf8').slice(-3000));
+  U.owner = await register('owner');
+  U.editor = await register('scoped-editor');
+  U.viewer = await register('scoped-viewer');
+  U.admin = await register('ws-admin');
+  U.free = await register('free-editor');
+  U.empty = await register('empty-editor');
+  db = new Database(DBPATH);
+  const A = U.owner.ws;
+  const join = db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?)');
+  join.run(A, U.editor.id, 'workspace_editor');
+  join.run(A, U.viewer.id, 'workspace_viewer');
+  join.run(A, U.admin.id, 'workspace_admin');
+  join.run(A, U.free.id, 'workspace_editor');
+  join.run(A, U.empty.id, 'workspace_editor');
+
+  const folder = async (name, parent_id) => {
+    const r = await api('POST', '/api/folders', { name, parent_id }, U.owner.jwt, A);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body.id;
+  };
+  F.lobby = await folder('Lobby');
+  F.sub = await folder('Sub', F.lobby);
+  F.cafe = await folder('Cafe');
+  F.gone = await folder('Gone soon');
+  C.lobby = addContent('shared lobby.png', F.lobby, { tags: ['lobbytag'] });
+  C.sub = addContent('shared sub.png', F.sub);
+  C.cafe = addContent('shared cafe.png', F.cafe, { tags: ['cafetag'] });
+  C.root = addContent('shared root.png', null);
+  C.gone = addContent('in gone.png', F.gone);
+
+  const playlist = async (name) => {
+    const r = await api('POST', '/api/playlists', { name }, U.owner.jwt, A);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body.id;
+  };
+  P.lobby = await playlist('Lobby loop');
+  P.cafe = await playlist('Cafe loop');
+  assert.equal((await api('POST', `/api/playlists/${P.lobby}/items`, { content_id: C.lobby }, U.owner.jwt, A)).status, 201);
+  assert.equal((await api('POST', `/api/playlists/${P.cafe}/items`, { content_id: C.cafe }, U.owner.jwt, A)).status, 201);
+
+  // A screen in A, for the refused routers and the header trick.
+  U.device = crypto.randomUUID();
+  db.prepare(`INSERT INTO devices (id, name, status, workspace_id, user_id, device_token, client_type, platform, created_at)
+              VALUES (?, 'Lobby screen', 'offline', ?, ?, ?, 'pi', 'Linux/Debian 12', strftime('%s','now'))`)
+    .run(U.device, A, U.owner.id, crypto.randomBytes(32).toString('hex'));
+
+  // Tokens minted BEFORE the scope exists: the scope must still apply to them, at request time.
+  const tok = await api('POST', '/api/tokens', { name: 'editor-tok', scope: 'write' }, U.editor.jwt, A);
+  assert.equal(tok.status, 201, JSON.stringify(tok.body));
+  U.editor.token = tok.body.token;
+
+  const g = await api('POST', '/api/member-groups', {
+    name: 'Info desk', member_ids: [U.editor.id, U.viewer.id, U.admin.id],
+    scope: { mode: 'limited', content_folders: [F.lobby], playlists: [P.lobby] },
+  }, U.owner.jwt, A);
+  assert.equal(g.status, 201, JSON.stringify(g.body));
+  groupId = g.body.id;
+  const e = await api('POST', '/api/member-groups', {
+    name: 'Nothing yet', member_ids: [U.empty.id], scope: { mode: 'limited', content_folders: [F.gone], playlists: [] },
+  }, U.owner.jwt, A);
+  assert.equal(e.status, 201, JSON.stringify(e.body));
+});
+
+after(async () => {
+  try { db && db.close(); } catch { /* closed */ }
+  if (proc) proc.kill('SIGKILL');
+  await sleep(200);
+  try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); fs.rmSync(LOG, { force: true }); } catch { /* */ }
+});
+
+const A = () => U.owner.ws;
+const ids = (list) => (Array.isArray(list) ? list : list.items).map((c) => c.id).sort();
+
+/* -------------------------------------------------------------------------------- the group API */
+
+test('the group API stores the scope, names it, and says who it does not limit', async () => {
+  const r = await api('GET', '/api/member-groups', undefined, U.owner.jwt, A());
+  assert.equal(r.status, 200);
+  const g = r.body.groups.find((x) => x.id === groupId);
+  assert.equal(g.scope.mode, 'limited');
+  assert.deepEqual(g.scope.content_folders.map((f) => f.name), ['Lobby']);
+  assert.deepEqual(g.scope.playlists.map((p) => p.name), ['Lobby loop']);
+  assert.deepEqual(g.scope.not_limited, [U.admin.id], 'the workspace admin in the group is not limited');
+  assert.ok(r.body.scope_options.content_folders.some((f) => f.id === F.cafe));
+  // A folder of another workspace is refused like an unknown one.
+  const other = db.prepare('INSERT INTO content_folders (id, user_id, workspace_id, name) VALUES (?, ?, ?, ?)');
+  const foreign = crypto.randomUUID();
+  other.run(foreign, U.editor.id, U.editor.ws, 'Elsewhere');
+  const bad = await api('PUT', `/api/member-groups/${groupId}`, { scope: { mode: 'limited', content_folders: [foreign] } }, U.owner.jwt, A());
+  assert.equal(bad.status, 400);
+  const bad2 = await api('PUT', `/api/member-groups/${groupId}`, { scope: { mode: 'sometimes' } }, U.owner.jwt, A());
+  assert.equal(bad2.status, 400);
+  // An editor cannot change groups at all.
+  assert.equal((await api('PUT', `/api/member-groups/${groupId}`, { scope: { mode: 'all' } }, U.free.jwt, A())).status, 403);
+  // The change is in the activity log.
+  const logged = db.prepare("SELECT details FROM activity_log WHERE action = 'member_group_scope_changed' AND workspace_id = ?").all(A());
+  assert.ok(logged.some((l) => /Info desk: limited to folders Lobby; playlists Lobby loop/.test(l.details)), JSON.stringify(logged));
+});
+
+test('/me carries the scope and hides every page but Content and Playlists', async () => {
+  const me = await api('GET', '/api/auth/me', undefined, U.editor.jwt, A());
+  assert.equal(me.status, 200);
+  assert.deepEqual(me.body.scope.content_folders.map((f) => f.id), [F.lobby]);
+  assert.deepEqual(me.body.scope.playlists.map((p) => p.id), [P.lobby]);
+  assert.ok(me.body.hidden_pages.includes('dashboard') && me.body.hidden_pages.includes('reviews'));
+  assert.ok(!me.body.hidden_pages.includes('content') && !me.body.hidden_pages.includes('playlists'));
+  const free = await api('GET', '/api/auth/me', undefined, U.free.jwt, A());
+  assert.equal(free.body.scope, null);
+  assert.ok(!free.body.hidden_pages.includes('dashboard'));
+  const admin = await api('GET', '/api/auth/me', undefined, U.admin.jwt, A());
+  assert.equal(admin.body.scope, null, 'a workspace admin in a limited group is not limited');
+});
+
+/* -------------------------------------------------------------------------------- content */
+
+test('list, search, tag search, paging and counts cover the scope only (subfolders included, root never)', async () => {
+  const all = await api('GET', '/api/content', undefined, U.editor.jwt, A());
+  assert.equal(all.status, 200);
+  assert.deepEqual(ids(all.body), [C.lobby, C.sub].sort());
+  const env = await api('GET', '/api/content?envelope=1&q=shared', undefined, U.editor.jwt, A());
+  assert.deepEqual(ids(env.body), [C.lobby, C.sub].sort());
+  assert.equal(env.body.total, 2);
+  assert.deepEqual(ids((await api('GET', '/api/content?q=%23cafetag', undefined, U.editor.jwt, A())).body), []);
+  assert.deepEqual(ids((await api('GET', `/api/content?folder_id=${F.cafe}`, undefined, U.editor.jwt, A())).body), []);
+  assert.deepEqual(ids((await api('GET', '/api/content?folder_id=root', undefined, U.editor.jwt, A())).body), []);
+  const focus = await api('GET', `/api/content?envelope=1&limit=1&focus_id=${C.cafe}`, undefined, U.editor.jwt, A());
+  assert.equal(focus.body.offset, 0);
+  assert.ok(!ids(focus.body).includes(C.cafe));
+  const sum = await api('GET', '/api/content/library-summary', undefined, U.editor.jwt, A());
+  assert.equal(sum.body.all, 2);
+  const legacy = await api('GET', '/api/content/folders', undefined, U.editor.jwt, A());
+  assert.equal(legacy.status, 200);
+  // The viewer in the same group: the same view.
+  assert.deepEqual(ids((await api('GET', '/api/content', undefined, U.viewer.jwt, A())).body), [C.lobby, C.sub].sort());
+});
+
+test('unscoped members and admins are unchanged', async () => {
+  for (const who of [U.free, U.admin, U.owner]) {
+    const r = await api('GET', '/api/content', undefined, who.jwt, A());
+    assert.deepEqual(ids(r.body), [C.lobby, C.sub, C.cafe, C.root, C.gone].sort());
+    assert.equal((await api('GET', `/api/content/${C.cafe}`, undefined, who.jwt, A())).status, 200);
+    assert.equal((await api('GET', '/api/devices', undefined, who.jwt, A())).status, 200);
+    const pls = await api('GET', '/api/playlists', undefined, who.jwt, A());
+    assert.deepEqual(pls.body.map((p) => p.id).sort(), [P.lobby, P.cafe].sort());
+  }
+});
+
+test('every by-id content route answers an out-of-scope id exactly like an unknown one', async () => {
+  const unknown = crypto.randomUUID();
+  const routes = [
+    ['GET', (id) => `/api/content/${id}`],
+    ['GET', (id) => `/api/content/${id}/usage`],
+    ['GET', (id) => `/api/content/${id}/tv-copies`],
+    ['GET', (id) => `/api/content/${id}/image-as-video-status`],
+    ['GET', (id) => `/api/content/${id}/audio-tracks`],
+    ['GET', (id) => `/api/content/${id}/locations`],
+    ['POST', (id) => `/api/content/${id}/tv-copies/retry`],
+    ['POST', (id) => `/api/content/${id}/image-as-video/retry`],
+    ['POST', (id) => `/api/content/${id}/bundle-preview`],
+    ['PUT', (id) => `/api/content/${id}`, { filename: 'HIJACKED.png' }],
+    ['DELETE', (id) => `/api/content/${id}`],
+  ];
+  for (const [method, url, body] of routes) {
+    const ref = await api(method, url(unknown), body, U.editor.jwt, A());
+    for (const id of [C.cafe, C.root]) {
+      const r = await api(method, url(id), body, U.editor.jwt, A());
+      assert.equal(r.status, 404, `${method} ${url(id)} ${JSON.stringify(r.body)}`);
+      assert.deepEqual(r.body, ref.body, `${method} ${url('<id>')} answers like an unknown id`);
+    }
+  }
+  assert.equal(db.prepare('SELECT filename FROM content WHERE id = ?').get(C.cafe).filename, 'shared cafe.png');
+  assert.ok(db.prepare('SELECT 1 FROM content WHERE id = ?').get(C.root));
+  // In scope (a subfolder too): fine.
+  assert.equal((await api('GET', `/api/content/${C.sub}`, undefined, U.editor.jwt, A())).status, 200);
+  const usage = await api('GET', `/api/content/${C.lobby}/usage`, undefined, U.editor.jwt, A());
+  assert.deepEqual(usage.body.playlists.map((p) => p.id), [P.lobby]);
+  // The viewer reads but cannot write.
+  assert.equal((await api('GET', `/api/content/${C.lobby}`, undefined, U.viewer.jwt, A())).status, 200);
+  assert.equal((await api('PUT', `/api/content/${C.lobby}`, { filename: 'x.png' }, U.viewer.jwt, A())).status, 403);
+  assert.equal((await api('GET', `/api/content/${C.cafe}`, undefined, U.viewer.jwt, A())).status, 404);
+});
+
+test('batch delete, move and tag refuse the whole batch when one id is out of scope', async () => {
+  const del = await api('POST', '/api/content/batch/delete', { ids: [C.sub, C.cafe] }, U.editor.jwt, A());
+  assert.equal(del.status, 404);
+  assert.ok(db.prepare('SELECT 1 FROM content WHERE id = ?').get(C.sub), 'nothing was deleted');
+  const tag = await api('POST', '/api/content/batch/tags', { ids: [C.lobby, C.root], add: ['x'] }, U.editor.jwt, A());
+  assert.equal(tag.status, 404);
+  assert.equal(db.prepare('SELECT tags FROM content WHERE id = ?').get(C.lobby).tags, '["lobbytag"]');
+  const intoCafe = await api('POST', '/api/content/batch/move', { ids: [C.lobby], folder_id: F.cafe }, U.editor.jwt, A());
+  assert.equal(intoCafe.status, 403);
+  const toRoot = await api('POST', '/api/content/batch/move', { ids: [C.lobby], folder_id: null }, U.editor.jwt, A());
+  assert.equal(toRoot.status, 403);
+  assert.equal(toRoot.body.code, 'scope_folder_required');
+  assert.equal(db.prepare('SELECT folder_id FROM content WHERE id = ?').get(C.lobby).folder_id, F.lobby);
+  const ok = await api('POST', '/api/content/batch/move', { ids: [C.sub], folder_id: F.lobby }, U.editor.jwt, A());
+  assert.equal(ok.status, 200);
+  assert.equal((await api('POST', '/api/content/batch/move', { ids: [C.sub], folder_id: F.sub }, U.editor.jwt, A())).status, 200);
+  const tagOk = await api('POST', '/api/content/batch/tags', { ids: [C.lobby], add: ['fresh'] }, U.editor.jwt, A());
+  assert.equal(tagOk.status, 200);
+  // A tag rename rewrites the whole workspace: refused.
+  const rename = await api('POST', '/api/content/tags/rename', { from: 'lobbytag', to: 'other' }, U.editor.jwt, A());
+  assert.equal(rename.status, 403);
+  assert.equal(rename.body.code, 'scope_restricted');
+  // Moving through PUT /:id: only inside the scope.
+  assert.equal((await api('PUT', `/api/content/${C.sub}`, { folder_id: F.cafe }, U.editor.jwt, A())).status, 403);
+  assert.equal((await api('PUT', `/api/content/${C.sub}`, { folder_id: null }, U.editor.jwt, A())).status, 403);
+});
+
+test('new content goes into an in-scope folder only', async () => {
+  const root = await api('POST', '/api/content/hold', { name: 'Hold', mode: 'blank' }, U.editor.jwt, A());
+  assert.equal(root.status, 403);
+  assert.equal(root.body.code, 'scope_folder_required');
+  const cafe = await api('POST', '/api/content/hold', { name: 'Hold', mode: 'blank', folder_id: F.cafe }, U.editor.jwt, A());
+  assert.equal(cafe.status, 403);
+  const ok = await api('POST', '/api/content/hold', { name: 'Hold', mode: 'blank', folder_id: F.sub }, U.editor.jwt, A());
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  db.prepare('DELETE FROM content WHERE id = ?').run(ok.body.id);
+  const session = await api('POST', '/api/content/uploads', { filename: 'a.png', size: 10 }, U.editor.jwt, A());
+  assert.equal(session.status, 403);
+  assert.equal(session.body.code, 'scope_folder_required');
+  // The unscoped editor still adds at the root.
+  const free = await api('POST', '/api/content/hold', { name: 'Hold', mode: 'blank' }, U.free.jwt, A());
+  assert.equal(free.status, 201);
+  db.prepare('DELETE FROM content WHERE id = ?').run(free.body.id);
+});
+
+/* -------------------------------------------------------------------------------- folders */
+
+test('the folder tree shows the granted folders as roots; anchors and the root are not theirs to change', async () => {
+  const tree = await api('GET', '/api/folders', undefined, U.editor.jwt, A());
+  assert.deepEqual(tree.body.map((f) => f.id).sort(), [F.lobby, F.sub].sort());
+  const lobby = tree.body.find((f) => f.id === F.lobby);
+  assert.equal(lobby.parent_id, null);
+  assert.equal(lobby.scope_root, true);
+  assert.equal((await api('POST', '/api/folders', { name: 'At root' }, U.editor.jwt, A())).status, 403);
+  assert.equal((await api('POST', '/api/folders', { name: 'In cafe', parent_id: F.cafe }, U.editor.jwt, A())).status, 400);
+  const made = await api('POST', '/api/folders', { name: 'Mine', parent_id: F.lobby }, U.editor.jwt, A());
+  assert.equal(made.status, 201);
+  assert.equal((await api('PUT', `/api/folders/${F.lobby}`, { name: 'Renamed' }, U.editor.jwt, A())).status, 403);
+  assert.equal((await api('DELETE', `/api/folders/${F.lobby}`, undefined, U.editor.jwt, A())).status, 403);
+  assert.equal((await api('PUT', `/api/folders/${made.body.id}`, { parent_id: null }, U.editor.jwt, A())).status, 403);
+  assert.equal((await api('PUT', `/api/folders/${made.body.id}`, { parent_id: F.cafe }, U.editor.jwt, A())).status, 400);
+  assert.equal((await api('PUT', `/api/folders/${F.cafe}`, { name: 'x' }, U.editor.jwt, A())).status, 404);
+  assert.equal((await api('DELETE', `/api/folders/${F.cafe}`, undefined, U.editor.jwt, A())).status, 404);
+  assert.equal((await api('PUT', `/api/folders/${made.body.id}`, { name: 'Mine 2', parent_id: F.sub }, U.editor.jwt, A())).status, 200);
+  assert.equal((await api('DELETE', `/api/folders/${made.body.id}`, undefined, U.editor.jwt, A())).status, 200);
+  assert.ok(db.prepare('SELECT 1 FROM content_folders WHERE id = ?').get(F.cafe));
+});
+
+/* -------------------------------------------------------------------------------- playlists */
+
+test('playlists: only the granted one, and its writes cannot reach outside the scope', async () => {
+  const list = await api('GET', '/api/playlists', undefined, U.editor.jwt, A());
+  assert.deepEqual(list.body.map((p) => p.id), [P.lobby]);
+  const unknown = crypto.randomUUID();
+  const byId = [
+    ['GET', (id) => `/api/playlists/${id}`],
+    ['GET', (id) => `/api/playlists/${id}/items`],
+    ['GET', (id) => `/api/playlists/${id}/preview-payload`],
+    ['GET', (id) => `/api/playlists/${id}/layout-zone-map`],
+    ['PUT', (id) => `/api/playlists/${id}`, { name: 'HIJACKED' }],
+    ['POST', (id) => `/api/playlists/${id}/items`, { content_id: C.lobby }],
+    ['POST', (id) => `/api/playlists/${id}/items/bulk`, { content_ids: [C.lobby] }],
+    ['POST', (id) => `/api/playlists/${id}/publish`],
+    ['POST', (id) => `/api/playlists/${id}/discard`],
+    ['DELETE', (id) => `/api/playlists/${id}`],
+  ];
+  for (const [method, url, body] of byId) {
+    const ref = await api(method, url(unknown), body, U.editor.jwt, A());
+    const r = await api(method, url(P.cafe), body, U.editor.jwt, A());
+    assert.equal(r.status, 404, `${method} ${url(P.cafe)} ${JSON.stringify(r.body)}`);
+    assert.deepEqual(r.body, ref.body);
+  }
+  assert.equal(db.prepare('SELECT name FROM playlists WHERE id = ?').get(P.cafe).name, 'Cafe loop');
+
+  assert.equal((await api('GET', `/api/playlists/${P.lobby}`, undefined, U.editor.jwt, A())).status, 200);
+  assert.equal((await api('PUT', `/api/playlists/${P.lobby}`, { name: 'Lobby loop 2' }, U.editor.jwt, A())).status, 200);
+  const add = await api('POST', `/api/playlists/${P.lobby}/items`, { content_id: C.sub }, U.editor.jwt, A());
+  assert.equal(add.status, 201, JSON.stringify(add.body));
+  const outside = await api('POST', `/api/playlists/${P.lobby}/items`, { content_id: C.cafe }, U.editor.jwt, A());
+  assert.equal(outside.status, 404);
+  assert.deepEqual(outside.body, NOT_FOUND);
+  const bulk = await api('POST', `/api/playlists/${P.lobby}/items/bulk`, { content_ids: [C.lobby, C.root] }, U.editor.jwt, A());
+  assert.equal(bulk.status, 404);
+  const paste = await api('POST', `/api/playlists/${P.lobby}/items/selection`, { action: 'paste', items: [{ content_id: C.cafe, duration_sec: 5 }] }, U.editor.jwt, A());
+  assert.equal(paste.status, 404);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM playlist_items WHERE playlist_id = ? AND content_id IN (?, ?)').get(P.lobby, C.cafe, C.root).n, 0);
+  for (const body of [{ widget_id: crypto.randomUUID() }, { child_playlist_id: P.cafe }, { layout_ref_id: crypto.randomUUID() }]) {
+    const r = await api('POST', `/api/playlists/${P.lobby}/items`, body, U.editor.jwt, A());
+    assert.equal(r.status, 403, JSON.stringify(body));
+    assert.equal(r.body.code, 'scope_restricted');
+  }
+  for (const body of [{ smart_rules: null }, { layout_id: null }]) {
+    assert.equal((await api('PUT', `/api/playlists/${P.lobby}`, body, U.editor.jwt, A())).status, 403, JSON.stringify(body));
+  }
+  assert.equal((await api('POST', '/api/playlists/smart-preview', { smart_rules: { match: 'all', rules: [{ field: 'tag', op: 'has', value: 'cafetag' }] } }, U.editor.jwt, A())).status, 403);
+  assert.equal((await api('POST', '/api/playlists', { name: 'New' }, U.editor.jwt, A())).status, 403);
+  assert.equal((await api('DELETE', `/api/playlists/${P.lobby}`, undefined, U.editor.jwt, A())).status, 403);
+  assert.equal((await api('POST', `/api/playlists/${P.lobby}/assign`, { device_id: U.device }, U.editor.jwt, A())).status, 403);
+  const items = await api('GET', `/api/playlists/${P.lobby}/items`, undefined, U.editor.jwt, A());
+  assert.equal(items.status, 200);
+  const pub = await api('POST', `/api/playlists/${P.lobby}/publish`, undefined, U.editor.jwt, A());
+  assert.equal(pub.status, 200, JSON.stringify(pub.body));
+  // The viewer: reads only.
+  assert.equal((await api('GET', `/api/playlists/${P.lobby}`, undefined, U.viewer.jwt, A())).status, 200);
+  assert.equal((await api('PUT', `/api/playlists/${P.lobby}`, { name: 'v' }, U.viewer.jwt, A())).status, 403);
+});
+
+test('in a workspace that requires review a scoped editor is told publishing is not available yet', async () => {
+  db.prepare('UPDATE workspaces SET require_approval = 1 WHERE id = ?').run(A());
+  try {
+    const r = await api('POST', `/api/playlists/${P.lobby}/publish`, undefined, U.editor.jwt, A());
+    assert.equal(r.status, 403);
+    assert.equal(r.body.code, 'scope_review_unavailable');
+    const sub = await api('POST', '/api/approvals/submit', { resource_type: 'playlist', resource_id: P.lobby }, U.editor.jwt, A());
+    assert.equal(sub.status, 403);
+    assert.equal(sub.body.code, 'scope_restricted');
+  } finally {
+    db.prepare('UPDATE workspaces SET require_approval = 0 WHERE id = ?').run(A());
+  }
+});
+
+/* -------------------------------------------------------------------------------- refused routers */
+
+test('every other router answers 403 scope_restricted, reads included', async () => {
+  const urls = ['/api/devices', '/api/schedules', '/api/reports/plays', '/api/activity', '/api/slide-decks', '/api/widgets',
+    '/api/approvals/queue', '/api/revisions/playlist/' + P.lobby, '/api/library-folders/playlist', '/api/tokens', '/api/groups',
+    '/api/layouts', '/api/content-requests/forms', '/api/plugin-pages', `/api/devices/${U.device}/screenshot`];
+  for (const url of urls) {
+    const r = await api('GET', url, undefined, U.editor.jwt, A());
+    assert.equal(r.status, 403, `${url} ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.code, 'scope_restricted', url);
+  }
+  const exp = await api('GET', '/api/status/export', undefined, U.editor.jwt);
+  assert.equal(exp.status, 403);
+  assert.equal(exp.body.code, 'scope_restricted');
+  // Not for the unscoped editor.
+  assert.equal((await api('GET', '/api/schedules', undefined, U.free.jwt, A())).status, 200);
+});
+
+test('another workspace in the header does not open the scoped workspace\'s rows', async () => {
+  const E = U.editor.ws;   // the editor's own workspace: not limited there
+  assert.equal((await api('GET', '/api/devices', undefined, U.editor.jwt, E)).status, 200);
+  assert.equal((await api('GET', `/api/devices/${U.device}`, undefined, U.editor.jwt, E)).status, 404);
+  assert.equal((await api('PUT', `/api/devices/${U.device}`, { name: 'x' }, U.editor.jwt, E)).status, 404);
+  assert.equal((await api('GET', `/api/content/${C.cafe}`, undefined, U.editor.jwt, E)).status, 404);
+  assert.equal((await api('GET', `/api/playlists/${P.cafe}`, undefined, U.editor.jwt, E)).status, 404);
+  assert.equal((await api('GET', `/api/content/${C.lobby}`, undefined, U.editor.jwt, E)).status, 200, 'in scope stays reachable by id');
+  const mv = await api('POST', '/api/content/batch/delete', { ids: [C.cafe] }, U.editor.jwt, E);
+  assert.equal(mv.status, 404);
+  assert.equal(db.prepare('SELECT name FROM devices WHERE id = ?').get(U.device).name, 'Lobby screen');
+});
+
+test('the public file routes follow the scope for a signed-in person and a token', async () => {
+  // C.root is in no playlist, so only a reader of its workspace may fetch it; C.sub is in scope.
+  const file = (id, tok) => fetch(`${BASE}/api/content/${id}/file`, { headers: { Authorization: 'Bearer ' + tok } }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  assert.deepEqual((await file(C.root, U.editor.jwt)).body, NOT_FOUND);
+  assert.deepEqual((await file(C.root, U.editor.token)).body, NOT_FOUND);
+  assert.deepEqual((await file(C.root, U.free.jwt)).body, { error: 'No file (remote URL content)' });
+  assert.deepEqual((await file(C.gone, U.editor.jwt)).body, NOT_FOUND);
+  assert.deepEqual((await file(C.gone, U.owner.jwt)).body, { error: 'No file (remote URL content)' });
+});
+
+/* -------------------------------------------------------------------------------- tokens and MCP */
+
+test('an API token minted before the scope follows it, and a scope change applies at once', async () => {
+  const tok = U.editor.token;
+  assert.deepEqual(ids((await api('GET', '/api/content', undefined, tok)).body), [C.lobby, C.sub].sort());
+  assert.equal((await api('GET', `/api/content/${C.cafe}`, undefined, tok)).status, 404);
+  assert.equal((await api('GET', '/api/devices', undefined, tok)).status, 403);
+  assert.deepEqual((await api('GET', '/api/playlists', undefined, tok)).body.map((p) => p.id), [P.lobby]);
+  assert.equal((await api('PUT', `/api/content/${C.cafe}`, { filename: 'tok.png' }, tok)).status, 404);
+  // The admin widens the scope: the same token sees Cafe at once; narrowing again takes it away.
+  assert.equal((await api('PUT', `/api/member-groups/${groupId}`, { scope: { mode: 'limited', content_folders: [F.lobby, F.cafe], playlists: [P.lobby] } }, U.owner.jwt, A())).status, 200);
+  assert.equal((await api('GET', `/api/content/${C.cafe}`, undefined, tok)).status, 200);
+  assert.equal((await api('PUT', `/api/member-groups/${groupId}`, { scope: { mode: 'limited', content_folders: [F.lobby], playlists: [P.lobby] } }, U.owner.jwt, A())).status, 200);
+  assert.equal((await api('GET', `/api/content/${C.cafe}`, undefined, tok)).status, 404);
+});
+
+test('MCP tools through a scoped person\'s token see and change only the scope', async () => {
+  const tok = U.editor.token;
+  const content = await mcpTool(tok, 'list_content', {});
+  assert.equal(content.body.result.isError, false, mcpText(content));
+  const listed = JSON.parse(mcpText(content));
+  const listedIds = (Array.isArray(listed) ? listed : listed.items || listed.content || []).map((c) => c.id).sort();
+  assert.deepEqual(listedIds, [C.lobby, C.sub].sort());
+  const pls = JSON.parse(mcpText(await mcpTool(tok, 'list_playlists', {})));
+  assert.deepEqual((Array.isArray(pls) ? pls : pls.items || pls.playlists).map((p) => p.id), [P.lobby]);
+  const cafe = await mcpTool(tok, 'get_playlist', { playlist_id: P.cafe });
+  assert.equal(cafe.body.result.isError, true);
+  assert.match(mcpText(cafe), /404/);
+  const addOut = await mcpTool(tok, 'add_to_playlist', { playlist_id: P.lobby, content_id: C.cafe });
+  assert.equal(addOut.body.result.isError, true);
+  assert.match(mcpText(addOut), /404/);
+  const screens = await mcpTool(tok, 'list_displays', {});
+  assert.equal(screens.body.result.isError, true);
+  assert.match(mcpText(screens), /403/);
+  const create = await mcpTool(tok, 'create_playlist', { name: 'via mcp' });
+  assert.equal(create.body.result.isError, true);
+});
+
+/* -------------------------------------------------------------------------------- fail closed */
+
+test('losing every grant reaches nothing, and the limit stays', async () => {
+  // "Nothing yet" grants only the folder "Gone soon"; the owner deletes it.
+  assert.deepEqual(ids((await api('GET', '/api/content', undefined, U.empty.jwt, A())).body), [C.gone]);
+  assert.equal((await api('DELETE', `/api/folders/${F.gone}`, undefined, U.owner.jwt, A())).status, 200);
+  assert.deepEqual(ids((await api('GET', '/api/content', undefined, U.empty.jwt, A())).body), []);
+  assert.deepEqual((await api('GET', '/api/folders', undefined, U.empty.jwt, A())).body, []);
+  assert.deepEqual((await api('GET', '/api/playlists', undefined, U.empty.jwt, A())).body, []);
+  assert.equal((await api('GET', `/api/content/${C.gone}`, undefined, U.empty.jwt, A())).status, 404);
+  assert.equal((await api('GET', '/api/devices', undefined, U.empty.jwt, A())).status, 403, 'still limited, not unlimited');
+  // The group's own scope lists nothing now, and is still limited.
+  const g = (await api('GET', '/api/member-groups', undefined, U.owner.jwt, A())).body.groups.find((x) => x.name === 'Nothing yet');
+  assert.equal(g.scope.mode, 'limited');
+  assert.deepEqual(g.scope.content_folders, []);
+});
+
+test('setting the group back to the whole workspace lifts the limit', async () => {
+  const g = (await api('GET', '/api/member-groups', undefined, U.owner.jwt, A())).body.groups.find((x) => x.name === 'Nothing yet');
+  assert.equal((await api('PUT', `/api/member-groups/${g.id}`, { scope: { mode: 'all' } }, U.owner.jwt, A())).status, 200);
+  assert.equal((await api('GET', '/api/devices', undefined, U.empty.jwt, A())).status, 200);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM member_group_scopes WHERE group_id = ?').get(g.id).n, 0);
+});

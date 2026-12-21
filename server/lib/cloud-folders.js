@@ -388,12 +388,17 @@ function cannotSync(db, folder) {
   if (ws.organization_id !== folder.organization_id || !db.prepare('SELECT 1 FROM organizations WHERE id = ?').get(folder.organization_id)) {
     return 'This folder\'s workspace is no longer in the organization it was set up in. The sync is paused.';
   }
-  const owner = folder.user_id && db.prepare('SELECT id FROM users WHERE id = ?').get(folder.user_id);
+  const owner = folder.user_id && db.prepare('SELECT id, role FROM users WHERE id = ?').get(folder.user_id);
   if (!owner) return 'The person who set up this folder no longer has an account. The sync is paused: remove it and have an organization admin add it again.';
   const wsRole = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(folder.workspace_id, folder.user_id);
   const orgRole = db.prepare('SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?').get(folder.organization_id, folder.user_id);
   const canWrite = (wsRole && wsRole.role !== 'workspace_viewer') || (orgRole && (orgRole.role === 'org_owner' || orgRole.role === 'org_admin'));
   if (!canWrite) return 'The person who set up this folder can no longer edit this workspace. The sync is paused: remove it and have an organization admin add it again.';
+  // #1192: a sync writes content and a playlist of its own; a person limited to some folders and
+  // playlists of this workspace may not set one up (/api/m365 is refused to them), so theirs stops too.
+  if (require('./resource-scope').scopeForUser(db, owner.id, owner.role, folder.workspace_id)) {
+    return 'The person who set up this folder can now reach only some folders and playlists of this workspace. The sync is paused: remove it and have an organization admin add it again.';
+  }
   return null;
 }
 

@@ -11731,6 +11731,7 @@ export default {
   'activity.ev.org_member_left': "ha lasciato l'organizzazione",
   'activity.ev.org_ownership_transferred': "ha trasferito la proprietà dell'organizzazione",
   'activity.ev.org_renamed': "ha rinominato l'organizzazione",
+  'activity.ev.member_group_scope_changed': "ha cambiato a cosa può accedere un gruppo di membri",
   'activity.ev.org_live_field_patch_setting_changed': "ha modificato l'impostazione di aggiornamento dei campi in tempo reale",
   'activity.ev.org_pdf_resolution_setting_changed': "ha modificato l'impostazione della risoluzione PDF",
   'activity.ev.org_sso_created': "ha aggiunto un provider single sign-on",

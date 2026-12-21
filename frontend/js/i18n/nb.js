@@ -11616,6 +11616,7 @@ export default {
   'activity.ev.org_member_left': "forlot organisasjonen",
   'activity.ev.org_ownership_transferred': "overførte eierskapet til organisasjonen",
   'activity.ev.org_renamed': "ga organisasjonen nytt navn",
+  'activity.ev.member_group_scope_changed': "endret hva en medlemsgruppe har tilgang til",
   'activity.ev.org_live_field_patch_setting_changed': "endret innstillingen for direkte feltoppdateringer",
   'activity.ev.org_pdf_resolution_setting_changed': "endret innstillingen for PDF-oppløsning",
   'activity.ev.org_sso_created': "la til en leverandør av single sign-on",

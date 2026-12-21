@@ -24,6 +24,7 @@ import { t, tn } from '../../i18n.js';
 import { showToast } from '../toast.js';
 import { openDialog, confirmDialog } from './dialog.js';
 import { mountStockPicker, stockStatus } from '../stock-picker.js';
+import { addSourceAllowed } from '../../lib/scope-limits.js';
 
 const ICONS = {
   upload: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M16 16l-4-4-4 4"/><path d="M12 12v9"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>',
@@ -205,7 +206,11 @@ export function openAddContent(opts) {
     // 3.0 switch to ScreenTinker: the whole library (and playlists, schedules, screens) from another
     // CMS. Not a form in this modal — it is a wizard with a background job — so the tile leaves for it.
     list.push({ key: 'migrate', icon: ICONS.migrate, title: t('library.add.src_migrate'), desc: t('library.add.src_migrate_desc') });
-    return list;
+    // #1192: a person limited to some folders and playlists is refused cameras, HDMI inputs, document
+    // folders, stock, Canva and imports from other systems (lib/scope-limits.js).
+    let me = null;
+    try { me = JSON.parse(localStorage.getItem('user') || 'null'); } catch { /* none */ }
+    return list.filter((s) => addSourceAllowed(me, s.key));
   }
 
   function destFooter() {

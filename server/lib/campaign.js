@@ -207,7 +207,7 @@ function zoneSourceRefusal(db, campaignPlaylistId, sourceId, workspaceId, req) {
   if (sourceId === campaignPlaylistId) return { status: 400, error: 'a playlist cannot play inside its own layout item' };
   const p = db.prepare('SELECT id, name, workspace_id, corporate FROM playlists WHERE id = ?').get(sourceId);
   // Another tenant's playlist (or one in no workspace) answers like an id that does not exist.
-  if (!p || (p.workspace_id !== workspaceId && !require('./tenancy').workspaceReachable(req, p.workspace_id))) {
+  if (!p || (p.workspace_id !== workspaceId && !require('./tenancy').foreignWorkspaceReachable(req, p.workspace_id))) {
     return { status: 404, error: 'Zone playlist not found' };
   }
   if (p.workspace_id !== workspaceId) return { status: 403, error: 'Zone playlist is not in this playlist\'s workspace' };

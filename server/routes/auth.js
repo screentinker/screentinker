@@ -1145,10 +1145,17 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
     // Plus the core pages this person's member groups hide in the active workspace (lib/page-access.js).
     // Hidden plugin pages are left out of GET /api/plugin-pages instead.
     // #1153 step 3: readonly_pages, the core pages they may see but not change (never one hidden).
+    // #1192: a person limited to some folders and playlists (lib/resource-scope.js) gets `scope` (the
+    // folders and playlists they reach) and every page but Content and Playlists hidden: the other
+    // pages' APIs answer them 403 scope_restricted.
     ...(() => {
-      const access = require('../lib/page-access').accessForReq(db, req);
-      const hidden = [...new Set([...hiddenPages(), ...access.core])];
-      return { hidden_pages: hidden, readonly_pages: [...access.readonly].filter((p) => !hidden.includes(p)) };
+      const pa = require('../lib/page-access');
+      const rscope = require('../lib/resource-scope');
+      const access = pa.accessForReq(db, req);
+      const scope = req.workspaceId ? rscope.describeScope(db, req, req.workspaceId) : null;
+      const byScope = scope ? rscope.pagesHiddenByScope(Object.keys(pa.CORE_PAGES)) : [];
+      const hidden = [...new Set([...hiddenPages(), ...access.core, ...byScope])];
+      return { hidden_pages: hidden, readonly_pages: [...access.readonly].filter((p) => !hidden.includes(p)), scope };
     })(),
     // 3.0: everything the app shell needs to pick a menu, a first-run route and a trial banner,
     // without a second request. See accountSummary().
@@ -1911,6 +1918,7 @@ router.post('/accept-invite/:inviteId', requireAuth, (req, res) => {
     db.prepare("UPDATE users SET onboarded_at = COALESCE(onboarded_at, strftime('%s','now')) WHERE id = ?").run(req.user.id);
   });
   txn();
+  require('../lib/resource-scope').membershipChanged(req.user.id);   // #1192: a new membership may be limited by a group
 
   // Stamp workspaceId so activityLogger captures tenant attribution.
   req.workspaceId = ws.id;
@@ -2816,6 +2824,7 @@ function addSsoMember(orgId, user, tag) {
       console.warn(`[${tag}] org ${orgId} has no workspace; ${personRef(user.id, user.email)} has no place to land`);
     }
   })();
+  require('../lib/resource-scope').membershipChanged(user.id);   // #1192
 }
 
 /** Does this organization take its members from SCIM provisioning? */

@@ -11815,6 +11815,7 @@ export default {
   'activity.ev.org_member_left': "abandonó la organización",
   'activity.ev.org_ownership_transferred': "transfirió la propiedad de la organización",
   'activity.ev.org_renamed': "cambió el nombre de la organización",
+  'activity.ev.member_group_scope_changed': "cambió a qué puede acceder un grupo de miembros",
   'activity.ev.org_live_field_patch_setting_changed': "cambió el ajuste de actualización de campos en directo",
   'activity.ev.org_pdf_resolution_setting_changed': "cambió el ajuste de resolución de PDF",
   'activity.ev.org_sso_created': "añadió un proveedor de inicio de sesión único",

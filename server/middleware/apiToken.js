@@ -115,7 +115,8 @@ function tokenReadsWorkspace(raw, workspaceId) {
     const member = db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(workspaceId, row.user_id);
     if (!member) return false;
     touchLastUsed(row.id);
-    return true;
+    // Truthy: who the token answers for (#1192: their scope decides which content it reads).
+    return { user_id: row.user_id };
   } catch { return false; }
 }
 

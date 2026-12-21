@@ -63,7 +63,7 @@ function pushDevices(reqOrIo, deviceIds) {
  * text from a data source). A system draft of a feed picture had no reviewer and stranded the
  * change: the next conditional fetch answered 304 and the screens kept the old picture (#1000).
  */
-async function replaceContentBytes({ content, file, actor, writer = null, reqOrIo = null, keepHistory = true, approval = true }) {
+async function replaceContentBytes({ content, file, actor, writer = null, reqOrIo = null, keepHistory = true, approval = true, scopeUser = null }) {
   if (writer) {
     const guard = require('./corporate/guard');
     try { guard.assertMediaWritable(writer, 'content', content.id); } catch (e) {
@@ -132,6 +132,36 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   //   - both left width/height NULL for video, which is what the orientation-aware paths read.
   const { width, height, durationSec, thumbnailPath, takenAt, videoCodec } = await deriveMediaMetadata(abs, filepath, mime);
 
+  /*
+   * #1192 scoped roles: new bytes can change the item's type and capture date, which smart rules
+   * select by. A person limited to some folders and playlists may not put the item into, or take it
+   * out of, a smart playlist they cannot reach that way (lib/smart-playlist.js ungrantedContentChange).
+   * The person is the request's (writer.user) or, for a background sync, the one it runs for
+   * (scopeUser: lib/canva.js). Judged on the row as it is NOW: checked here, and again in the same
+   * synchronous stretch as each write below, after the last await, so a concurrent edit (new tags
+   * while the bytes were being measured) is judged together with the new type.
+   */
+  const rscope = require('./resource-scope');
+  const scope = !content.workspace_id ? null
+    : (writer && writer.user) ? rscope.scopeFor(db, writer, content.workspace_id)
+    : (scopeUser && scopeUser.id) ? rscope.scopeForUser(db, scopeUser.id, scopeUser.role, content.workspace_id)
+    : null;
+  const scopeRefused = () => {
+    if (!scope) return false;
+    const now = db.prepare('SELECT * FROM content WHERE id = ?').get(content.id) || content;
+    // Under review the new bytes go to the draft, otherwise to the live row; both views are judged
+    // either way (lib/smart-playlist.js ungrantedContentChange).
+    const fields = { mime_type: mime, taken_at: takenAt || '', bundle_entry: bundleEntry };
+    return require('./smart-playlist').ungrantedContentChange(db, scope, [approvalOn ? { row: now, draft: fields } : { row: now, live: fields }]);
+  };
+  const discardStaged = () => {
+    for (const f of [filepath, thumbnailPath]) {
+      const staged = f && resolveWithin(config.contentDir, f);
+      if (staged) { try { fs.unlinkSync(staged); } catch (_) { /* best effort */ } }
+    }
+  };
+  if (scopeRefused()) { discardStaged(); return reply(403, rscope.smartPlaylistBody()); }
+
   // Bump the revision: this is the ONLY operation in the product that changes an asset's bytes
   // without changing its id, so it is the only thing that can make a player's cached copy wrong.
   // Players key their media cache on the revision, so this is what evicts it.
@@ -155,6 +185,8 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   try { newDigest = await digestFile(path.join(config.contentDir, filepath)); } catch (e) { newDigest = null; }
 
   if (approvalOn) {
+    // #1192: again after the last await, in the same synchronous stretch as the write.
+    if (scopeRefused()) { discardStaged(); return reply(403, rscope.smartPlaylistBody()); }
     const prevDraft = revisions.parseJson(content.draft_json, null) || {};
     revisions.disposeDraftFiles(db, content.id, prevDraft, content);
     const { filepath: _f, thumbnail_path: _t, ...prevFields } = prevDraft;   // keep pending URL/caption edits, drop the old bytes
@@ -194,6 +226,13 @@ async function replaceContentBytes({ content, file, actor, writer = null, reqOrI
   } catch (e) {
     for (const f of placedFiles) { try { fs.unlinkSync(f.abs); } catch (_) { /* already gone */ } }
     return reply(502, { error: `The file could not be stored: ${e && /Storage/.test(e.name || '') ? e.message : 'the storage backend refused it.'}`, code: 'STORAGE_WRITE_FAILED' });
+  }
+  // #1192: the last await is behind us. Judged again on the row as it is now, in the same synchronous
+  // stretch as the UPDATE below; a refusal releases what was just placed (nothing references it yet).
+  if (scopeRefused()) {
+    storageLocations.queueRelease(storagePlan.placed.map((p) => ({ ...p, owned: 1 })));
+    discardStaged();
+    return reply(403, rscope.smartPlaylistBody());
   }
 
   const prev = revisions.latest(db, 'content', content.id);

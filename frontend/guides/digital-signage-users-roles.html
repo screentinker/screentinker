@@ -156,6 +156,19 @@
       <li>Hiding a page is about what people see. What they may change is still decided by their role (viewer, editor or admin).</li>
     </ul>
 
+    <h2 id="scoped">Limit someone to some folders and playlists</h2>
+    <p>The information desk should change the Lobby playlist and the pictures in the Lobby folder, and nothing else. In the member group, under <strong>What they can reach</strong>, choose <strong>Only these folders and playlists</strong> and tick the Lobby folder and the Lobby playlist. For the people in that group:</p>
+    <ul>
+      <li>Content shows only those folders and the folders inside them. Search, filters and counts cover only them, and new uploads go into one of them. Content at the top level, outside any folder, is never included.</li>
+      <li>Playlists shows only the ticked playlists. They can rename them, change their items and publish them, but cannot create, delete or assign playlists to screens, change smart playlist rules, or add widgets, slides or other playlists as items.</li>
+      <li>Every other page is hidden for them, and anything outside their folders and playlists answers as if it did not exist, also through their API tokens and the MCP connection.</li>
+      <li>Someone in several limited groups reaches what any of them allows. A group left on <strong>All of the workspace</strong> does not widen it.</li>
+      <li>Ticking nothing means they reach nothing. If a ticked folder or playlist is deleted, it is simply gone from what they reach; the limit stays.</li>
+      <li>Workspace admins, and the organization's owners and admins, are never limited, even when they are in the group.</li>
+      <li>In a workspace that requires review, they cannot publish yet: an admin publishes for them.</li>
+      <li>A file that plays on a screen can still be opened by anyone who has its exact link, because screens fetch it that way.</li>
+    </ul>
+
     <h2 id="organization">See the whole organization</h2>
     <p>Organization owners and admins get two tabs at the top of the members page. <strong>Whole organization</strong> lists everyone in the organization, their <strong>Organization role</strong>, and which workspaces they can reach with which role. Type in <strong>Search people or workspaces…</strong> to find someone.</p>
     <figure>
@@ -215,7 +228,7 @@
     <h3>It says "Only an organization owner or admin can create a workspace".</h3>
     <p>Creating a workspace is for the organization's owner and org admins. Ask one of them to open <strong>Members</strong>, choose the <strong>Whole organization</strong> tab and set your <strong>Organization role</strong> to <strong>Org admin</strong>.</p>
     <h3>How do I give someone access to only one site?</h3>
-    <p>Keep each site in its own workspace and invite them to that workspace only. They will not see the other workspaces at all.</p>
+    <p>Keep each site in its own workspace and invite them to that workspace only. They will not see the other workspaces at all. To limit someone to part of one workspace instead, see <a href="#scoped">Limit someone to some folders and playlists</a>.</p>
     <h3>Can someone watch a screen without an account?</h3>
     <p>Yes. An Admin can open the screen's page and turn on <strong>Allow view-only access</strong> in the <strong>View-only access</strong> card. Anyone with the <strong>Share link</strong> can then watch what that screen shows from a browser, with no control over it.</p>
 

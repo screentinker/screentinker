@@ -10550,6 +10550,7 @@ export default {
   'activity.ev.org_member_left': "离开了组织",
   'activity.ev.org_ownership_transferred': "转让了组织的所有权",
   'activity.ev.org_renamed': "重命名了组织",
+  'activity.ev.member_group_scope_changed': "更改了成员组可以访问的内容",
   'activity.ev.org_live_field_patch_setting_changed': "更改了实时字段更新设置",
   'activity.ev.org_pdf_resolution_setting_changed': "更改了 PDF 分辨率设置",
   'activity.ev.org_sso_created': "添加了单点登录提供商",

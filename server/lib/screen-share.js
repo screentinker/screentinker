@@ -963,6 +963,8 @@ function userCanEdit(userId, deviceId) {
     const ws = d && d.workspace_id ? db.prepare('SELECT * FROM workspaces WHERE id = ?').get(d.workspace_id) : null;
     if (!u || !ws) return false;
     const ctx = require('./tenancy').accessContext(u.id, u.role, ws);
+    // #1192: a person limited to some folders and playlists does not control the workspace's screens.
+    if (ctx && require('./resource-scope').scopeForUser(db, u.id, u.role, ws.id)) return false;
     return !!(ctx && (ctx.actingAs || ctx.workspaceRole === 'workspace_admin' || ctx.workspaceRole === 'workspace_editor'));
   } catch (_) { return false; }
 }

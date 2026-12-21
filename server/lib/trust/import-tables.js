@@ -161,6 +161,7 @@ const ORG_IMPORT_SKIPS = {
   workspace_reviewers: 'Reviewers are people: once your members accept their invites, choose the reviewers again (Settings → Approvals).',
   member_groups: 'Member groups are about people: once your members accept their invites, set the groups up again (Members, Member groups).',
   member_group_members: 'Follows the member groups above.',
+  member_group_scopes: 'Follows the member groups above: when you set a group up again, choose its folders and playlists again.',
   scim_users: 'People provisioned by SCIM are provisioned again by your identity provider once you give it this server\'s SCIM address and a new token.',
   scim_group_members: 'Follows the SCIM people above: your identity provider sends the group members again.',
   scim_workspace_grants: 'Follows the SCIM people above.',
@@ -248,6 +249,8 @@ const REFS = {
   request_forms: { folder_id: 'content_folders' },
   // #796: item_id names a widget, playlist, schedule or slide deck depending on `kind` (folder ids are declared FKs).
   library_folder_items: { item_id: '*' },
+  // #1192: resource_id names a content folder or a playlist depending on `kind`.
+  member_group_scopes: { resource_id: '*' },
   playlists: { default_zone_id: 'layout_zones' },
   playlist_items: { experiment_id: 'experiments' },
   corporate_mandates: { target_id: '*' },

@@ -106,10 +106,17 @@ function tokenCreatorReaches(creatorId, workspace) {
 // but the route acts on the resource's workspace. A write whose area is view only (or hidden) for the
 // person in the RESOURCE's workspace answers null here, so a view-only editor cannot get round the
 // restriction by sending the id of another workspace they belong to in X-Workspace-Id.
+//
+// ⚠️ Scoped roles (#1192, lib/resource-scope.js): a person limited to some folders and playlists in
+// `workspace` reaches its rows only through a scope-aware router (content, folders, playlists), which
+// then checks each row against the scope. On any other router (or a request that never passed the
+// scope gate) the workspace answers null here, whatever the X-Workspace-Id header says.
 function reachableContext(req, workspace) {
   if (!req || !req.user || !workspace) return null;
   if (req.viaToken && (!req.apiToken || workspace.id !== req.apiToken.workspace_id)) return null;
-  return accessContext(req.user.id, req.user.role, workspace);
+  const ctx = accessContext(req.user.id, req.user.role, workspace);
+  if (ctx && require('./resource-scope').blockedOutsideAware(db, req, workspace)) return null;
+  return ctx;
 }
 
 function resourceAccess(req, workspace) {
@@ -126,6 +133,17 @@ function resourceAccess(req, workspace) {
 // workspace" refusal is safe and more useful. A null id (an unassigned row) is reachable by nobody.
 function workspaceReachable(req, workspaceId) {
   return !!reachableContext(req, loadWorkspace(workspaceId));
+}
+
+// The same, for a row of ANOTHER workspace than the one being written (a content, widget, playlist or
+// layout id in a body, found elsewhere), on any router. #1192: a person limited to some folders and
+// playlists in that workspace gets "not found" for every such row, in scope or not, so the specific
+// "not in this workspace" refusal never tells them that an out-of-scope id exists. (The reference is
+// refused either way: rows are never shared across workspaces.)
+function foreignWorkspaceReachable(req, workspaceId) {
+  const ws = loadWorkspace(workspaceId);
+  if (!reachableContext(req, ws)) return false;
+  return !require('./resource-scope').scopeFor(db, req, ws.id);
 }
 
 function resolveTenancy(req, res, next) {
@@ -278,6 +296,7 @@ module.exports = {
   tokenCreatorReaches,
   resourceAccess,
   workspaceReachable,
+  foreignWorkspaceReachable,
   denyReadOnly,
   membershipOf,
   orgMembershipOf,

@@ -697,6 +697,15 @@ router.get('/export', async (req, res) => {
       return res.status(403).json({ error: 'Only an admin of this workspace can export all of it. "Export my data" exports what you created.', code: 'workspace_admin_required' });
     }
   }
+  /*
+   * #1192: someone limited to some folders and playlists in any workspace would export, as "what you
+   * created", items that may now be outside their scope. Refused until the export can filter by scope.
+   */
+  {
+    const u = db.prepare('SELECT role FROM users WHERE id = ?').get(userId);
+    const rscope = require('../lib/resource-scope');
+    if (u && rscope.scopedAnywhere(db, userId, u.role)) return res.status(403).json(rscope.refusedBody());
+  }
   const exportData = collectExportData({ userId, workspaceId, byWorkspace: wholeWorkspace });
   if (!exportData) return res.status(404).json({ error: 'User not found' });
   const filePrefix = wholeWorkspace ? 'screentinker-workspace-export' : 'screentinker-export';
@@ -915,6 +924,10 @@ function authenticateImport(req, res, next) {
     const ctx = ws && accessContext(userId, sessionRole, ws);
     if (!ctx || (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer')) {
       return res.status(403).json({ error: 'Read-only access' });
+    }
+    // #1192: an import writes every area; a person limited to some folders and playlists may not run one.
+    if (require('../lib/resource-scope').scopeForUser(db, userId, sessionRole, ws.id)) {
+      return res.status(403).json(require('../lib/resource-scope').refusedBody());
     }
     /*
      * View-only areas (#1153): this route is mounted at app level, outside the tenant router loops,

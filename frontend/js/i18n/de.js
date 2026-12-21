@@ -11700,6 +11700,7 @@ export default {
   'activity.ev.org_member_left': "hat die Organisation verlassen",
   'activity.ev.org_ownership_transferred': "hat die Inhaberschaft der Organisation übertragen",
   'activity.ev.org_renamed': "hat die Organisation umbenannt",
+  'activity.ev.member_group_scope_changed': "hat geändert, worauf eine Mitgliedergruppe zugreifen kann",
   'activity.ev.org_live_field_patch_setting_changed': "hat die Einstellung für Live-Feldaktualisierungen geändert",
   'activity.ev.org_pdf_resolution_setting_changed': "hat die Einstellung für die PDF-Auflösung geändert",
   'activity.ev.org_sso_created': "hat einen Single-Sign-On-Anbieter hinzugefügt",
