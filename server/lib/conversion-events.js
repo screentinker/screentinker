@@ -85,4 +85,55 @@ function funnel(db, { days = 30 } = {}) {
   return { days, since, steps: steps.map((e) => ({ event: e, accounts: step(e) })), limit_hits: limitHits };
 }
 
-module.exports = { record, funnel, enabled, EVENTS, CLIENT_EVENTS, cleanMeta };
+/*
+ * The same 30-day signup cohort, split by where each account came from (lib/referral-source.js put
+ * first_src/first_ch and last_src/last_ch on the signup event). For each source: signups, then how
+ * many of those accounts paired a screen, started checkout and paid. Accounts from before
+ * attribution existed, and SSO signups (which carry none), are `unknown`, kept apart from `direct`.
+ */
+function bySource(db, { days = 30, touch = 'first' } = {}) {
+  const since = Math.floor(Date.now() / 1000) - Math.max(1, Math.min(365, days)) * 86400;
+  const t = touch === 'last' ? 'last' : 'first';
+  const rows = db.prepare(`
+    SELECT COALESCE(json_extract(s.meta, ?), 'unknown') AS source,
+           COALESCE(json_extract(s.meta, ?), 'unknown') AS channel,
+           COUNT(DISTINCT s.user_id) AS signups,
+           COUNT(DISTINCT CASE WHEN e.event = 'first_pair' THEN e.user_id END) AS paired,
+           COUNT(DISTINCT CASE WHEN e.event = 'checkout_start' THEN e.user_id END) AS checkout,
+           COUNT(DISTINCT CASE WHEN e.event = 'checkout_complete' THEN e.user_id END) AS paid
+      FROM conversion_events s
+      LEFT JOIN conversion_events e ON e.user_id = s.user_id AND e.event IN ('first_pair', 'checkout_start', 'checkout_complete')
+     WHERE s.event = 'signup' AND s.created_at >= ?
+     GROUP BY source, channel
+     ORDER BY signups DESC, source ASC
+     LIMIT 50`).all(`$.${t}_src`, `$.${t}_ch`, since);
+  return { touch: t, rows };
+}
+
+/*
+ * The same cohort by journey: the first page a new account landed on (first_land), bucketed into
+ * calculator, migration, enterprise, deployment_choice, other or unknown by referral-source.journeyOf.
+ */
+function byJourney(db, { days = 30 } = {}) {
+  const since = Math.floor(Date.now() / 1000) - Math.max(1, Math.min(365, days)) * 86400;
+  const rows = db.prepare(`
+    SELECT json_extract(s.meta, '$.first_land') AS land, s.user_id AS user_id,
+           MAX(CASE WHEN e.event = 'first_pair' THEN 1 ELSE 0 END) AS paired,
+           MAX(CASE WHEN e.event = 'checkout_start' THEN 1 ELSE 0 END) AS checkout,
+           MAX(CASE WHEN e.event = 'checkout_complete' THEN 1 ELSE 0 END) AS paid
+      FROM conversion_events s
+      LEFT JOIN conversion_events e ON e.user_id = s.user_id AND e.event IN ('first_pair', 'checkout_start', 'checkout_complete')
+     WHERE s.event = 'signup' AND s.created_at >= ?
+     GROUP BY s.user_id`).all(since);
+  const { journeyOf } = require('./referral-source');
+  const out = new Map();
+  for (const r of rows) {
+    const j = journeyOf(r.land);
+    const o = out.get(j) || { journey: j, signups: 0, paired: 0, checkout: 0, paid: 0 };
+    o.signups += 1; o.paired += r.paired; o.checkout += r.checkout; o.paid += r.paid;
+    out.set(j, o);
+  }
+  return [...out.values()].sort((a, b) => b.signups - a.signups || a.journey.localeCompare(b.journey));
+}
+
+module.exports = { record, funnel, bySource, byJourney, enabled, EVENTS, CLIENT_EVENTS, cleanMeta };

@@ -611,7 +611,37 @@ async function loadFunnel() {
       <p class="platform-empty" style="margin-bottom:10px">${esc(t('platform.funnel.sub', { days: f.days }))}</p>
       <div class="funnel">${rows}</div>
       ${hits ? `<p class="platform-empty" style="margin-top:8px">${esc(t('platform.funnel.limit_hits'))} ${hits}</p>` : ''}
+      ${sourcesHtml(f)}
     </div>`;
+  host.querySelectorAll('[data-touch]').forEach((b) => b.addEventListener('click', () => {
+    host.querySelectorAll('[data-touch-table]').forEach((tb) => { tb.hidden = tb.dataset.touchTable !== b.dataset.touch; });
+    host.querySelectorAll('[data-touch]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+}
+
+// Signups by source (lib/referral-source.js, conversion-events bySource): first touch, or last touch.
+function sourcesHtml(f) {
+  const table = (rows, touch, hidden) => `<div class="table-wrap" data-touch-table="${touch}"${hidden ? ' hidden' : ''}><table class="corp-table">
+      <thead><tr>${['source', 'channel', 'signups', 'paired', 'checkout', 'paid'].map((c) => `<th scope="col">${esc(t('platform.funnel.col.' + c))}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((r) => `<tr><td>${esc(String(r.source))}</td><td>${esc(String(r.channel))}</td><td>${esc(String(r.signups))}</td><td>${esc(String(r.paired))}</td><td>${esc(String(r.checkout))}</td><td>${esc(String(r.paid))}</td></tr>`).join('')}</tbody>
+    </table></div>`;
+  if (!Array.isArray(f.by_source) || !f.by_source.length) return '';
+  return `<h4 style="margin:16px 0 4px">${esc(t('platform.funnel.sources_title'))}</h4>
+    <p class="platform-empty" style="margin:0 0 8px">${esc(t('platform.funnel.sources_sub'))}</p>
+    <div role="group" style="display:flex;gap:6px;margin-bottom:6px">
+      <button type="button" class="btn btn-secondary btn-sm" data-touch="first" aria-pressed="true">${esc(t('platform.funnel.sources_first'))}</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-touch="last" aria-pressed="false">${esc(t('platform.funnel.sources_last'))}</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-touch="journey" aria-pressed="false">${esc(t('platform.funnel.sources_journey'))}</button>
+    </div>
+    ${table(f.by_source, 'first', false)}${table(f.by_last_source || [], 'last', true)}${journeyTable(f.by_journey || [])}`;
+}
+
+// First landing page bucketed by journey (lib/referral-source.js journeyOf): calculator, migration, ...
+function journeyTable(rows) {
+  return `<div class="table-wrap" data-touch-table="journey" hidden><table class="corp-table">
+      <thead><tr>${['journey', 'signups', 'paired', 'checkout', 'paid'].map((c) => `<th scope="col">${esc(t('platform.funnel.col.' + c))}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((r) => `<tr><td>${esc(t('platform.funnel.journey.' + r.journey))}</td><td>${esc(String(r.signups))}</td><td>${esc(String(r.paired))}</td><td>${esc(String(r.checkout))}</td><td>${esc(String(r.paid))}</td></tr>`).join('')}</tbody>
+    </table></div>`;
 }
 
 /*
