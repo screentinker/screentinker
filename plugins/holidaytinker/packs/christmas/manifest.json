@@ -1,0 +1,50 @@
+{
+  "format": "holidaytinker-pack",
+  "version": 1,
+  "id": "christmas",
+  "name": "Christmas",
+  "edition": "Christmas 2026",
+  "description": "Countdown, tree, fireplace, North Pole Operations, a Christmas morning reveal, family photos and messages, and games for the whole family.",
+  "season": { "from": "11-20T00:00", "to": "01-07T00:00" },
+  "recurrence": "yearly",
+  "target": { "label": "Christmas", "at": "12-25T00:00", "hold_hours": 24 },
+  "default_theme": "classic",
+  "default_scene": "countdown",
+  "themes": "themes/themes.json",
+  "timeline": [
+    { "id": "advent", "label": "December 1 to 23: countdown, photos and messages", "from": "12-01T00:00", "to": "12-24T00:00", "scene": "dashboard", "sections": ["countdown", "photos", "messages", "greeting"] },
+    { "id": "eve-day", "label": "December 24, daytime: fireplace and family activities", "from": "12-24T00:00", "to": "12-24T17:00", "scene": "fireplace" },
+    { "id": "eve-night", "label": "December 24, evening: North Pole Operations", "from": "12-24T17:00", "to": "12-25T06:00", "scene": "northpole" },
+    { "id": "morning", "label": "December 25, morning: delivery confirmed, Christmas morning", "from": "12-25T06:00", "to": "12-25T10:00", "scene": "morning" },
+    { "id": "day", "label": "December 25, daytime: photos, dinner countdown and games", "from": "12-25T10:00", "to": "12-26T00:00", "scene": "dashboard", "sections": ["dinner", "photos", "messages", "activities"] },
+    { "id": "after", "label": "December 26 to 31: Christmas memories", "from": "12-26T00:00", "to": "01-01T00:00", "scene": "memories" }
+  ],
+  "scenes": [
+    { "id": "countdown", "label": "Christmas countdown" },
+    { "id": "dashboard", "label": "Christmas dashboard" },
+    { "id": "fireplace", "label": "Animated fireplace" },
+    { "id": "tree", "label": "Christmas tree" },
+    { "id": "photos", "label": "Family photo wall" },
+    { "id": "messages", "label": "Message wall" },
+    { "id": "dinner", "label": "Dinner countdown" },
+    { "id": "trivia", "label": "Christmas trivia" },
+    { "id": "activities", "label": "Games and activities" },
+    { "id": "memories", "label": "Christmas memories" },
+    { "id": "northpole", "label": "North Pole Operations" },
+    { "id": "morning", "label": "Christmas morning" },
+    { "id": "greeting", "label": "Holiday greeting" }
+  ],
+  "dashboard_sections": ["clock", "countdown", "dinner", "greeting", "messages", "photos", "activities", "qr", "family"],
+  "activities": ["trivia", "polls", "roulette", "bingo", "guesswho", "secretsanta"],
+  "content": {
+    "strings": "strings/en.json",
+    "greetings": "strings/greetings.json",
+    "trivia": "activities/trivia.json",
+    "polls": "activities/polls.json",
+    "bingo": "activities/bingo.json",
+    "morning": "scenes/morning.json",
+    "northpole": "scenes/northpole.json",
+    "demo": "scenes/demo.json"
+  },
+  "assets": "assets/PROVENANCE.md"
+}

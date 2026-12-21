@@ -212,6 +212,7 @@ function serveFromCache(res, key, meta) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', 'sandbox');   // if ever navigated to directly, no script/plugins
   res.setHeader('Access-Control-Allow-Origin', '*');     // canvas/WebGL needs to read the pixels
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, ETag, Content-Length, Last-Modified');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   // short client cache so a stale screen self-corrects within ~a minute; server-side TTL handles upstream
   res.setHeader('Cache-Control', 'public, max-age=60');

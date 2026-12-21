@@ -1006,6 +1006,8 @@ function renderWidgetHtml(type, config, opts = {}) {
       if (plugin) {
         try {
           const html = plugin.render(config, {
+            // The player plays this widget's playlist audio itself (lib/festive-audio.js): stay silent.
+            playerAudio: !!opts.playerAudio,
             escapeHtml,
             safeUrl,
             safeCss,
@@ -1362,6 +1364,7 @@ router.get('/:id/render', (req, res) => {
   if (widget.widget_type === 'text') res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
   res.send(renderWidgetHtml(widget.widget_type, config, {
     iframeSandbox,
+    playerAudio: req.query.device && /^holidaytinker-/.test(widget.widget_type) ? require('../lib/festive-audio').playerOwnsAudio(req.query.device, widget.widget_type) : false,
     // SSSP3's old WebKit does not paint nested documents reliably from the
     // panel's offline file:// cache. Its compatibility renderer is therefore
     // a static-text fallback, not author HTML flattened into the local origin.

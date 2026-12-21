@@ -1,0 +1,19 @@
+{
+  "id": "timetinker",
+  "name": "TimeTinker",
+  "version": "1.2.1-experimental",
+  "description": "Capture today. Discover tomorrow. Digital time capsules: messages and predictions collected now, revealed later on your screens.",
+  "screentinker": ">=3.4.0",
+  "main": "index.js",
+  "capabilities": ["widget", "routes", "kiosk", "hooks"],
+  "settings": {
+    "fields": [
+      { "name": "kiosk_networks", "type": "text", "label": "Networks phones and screens may use when no LAN fence is set (default: private)", "placeholder": "private" }
+    ]
+  },
+  "dashboard": {
+    "pages": [
+      { "id": "home", "title": "TimeTinker", "icon": "clock", "entry": "public/admin.html", "minRole": "viewer" }
+    ]
+  }
+}
