@@ -238,6 +238,11 @@ function renderInviteRow(inv, opts = {}) {
   `;
 }
 
+// The change left approval on with nobody able to approve (routes/workspaces.js approvalGapNotice).
+function warnApprovalBlocked(r) {
+  if (r && Array.isArray(r.approval_blocked) && r.approval_blocked.length) showToast(t('approval.toast.left_without_reviewer'), 'error');
+}
+
 // Wire all mutation handlers after innerHTML write. Each handler: confirm
 // (if destructive), call API, on success toast + re-render, on error toast
 // + re-render (to revert UI state in case the failed mutation was an
@@ -249,8 +254,9 @@ function attachMutationHandlers(container, workspaceId) {
       const userId = sel.dataset.memberId;
       const newRole = sel.value;
       try {
-        await api.updateWorkspaceMemberRole(workspaceId, userId, newRole);
+        const r = await api.updateWorkspaceMemberRole(workspaceId, userId, newRole);
         showToast(t('members.success.role_changed'), 'success');
+        warnApprovalBlocked(r);
         render(container, workspaceId);
       } catch (err) {
         showToast(mapMutationError(err), 'error');
@@ -266,8 +272,9 @@ function attachMutationHandlers(container, workspaceId) {
       const name = btn.dataset.memberName;
       if (!(await confirmDialog({ message: t('members.confirm.remove_member', { name }), danger: true }))) return;
       try {
-        await api.removeWorkspaceMember(workspaceId, userId);
+        const r = await api.removeWorkspaceMember(workspaceId, userId);
         showToast(t('members.success.member_removed', { name }), 'success');
+        warnApprovalBlocked(r);
         render(container, workspaceId);
       } catch (err) {
         showToast(mapMutationError(err), 'error');

@@ -39,6 +39,10 @@ object DeletedDeviceWipe {
     fun dirsUnder(filesDir: File): List<File> =
         listOf(File(filesDir, "content_cache"), File(filesDir, "bundle_render"))
 
+    /** The same plus the media folder on any USB drive or SD card (MediaStorage). */
+    fun dirsFor(context: android.content.Context): List<File> =
+        (dirsUnder(context.filesDir) + MediaStorage.allMediaDirs(context)).distinctBy { it.absolutePath }
+
     /** Every content id a payload's `triggers` array references. */
     fun triggerContentIds(triggers: JSONArray?): Set<String> = try {
         if (triggers == null) emptySet() else CacheJanitor.referencedIds(JSONObject().put("triggers", triggers))

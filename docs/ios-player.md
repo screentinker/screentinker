@@ -73,7 +73,8 @@ open ScreenTinker.xcodeproj           # set your team under Signing, run on a de
 
 ## Distribution (needs an Apple Developer account; no credentials are in this repository)
 
-- **TestFlight**: Product → Archive, upload, invite testers. Builds expire after 90 days.
+- **TestFlight**: the `TestFlight` workflow archives, signs and uploads from CI, no Mac needed:
+  [ios-testflight.md](ios-testflight.md). Builds expire after 90 days.
 - **App Store**: the same archive, submitted for review. The app is a container for the customer's own
   server, so review notes should explain that and supply a test server and pairing.
 - **MDM / Apple Business Manager**: distribute as a custom app to your organisation, then push it with

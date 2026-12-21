@@ -15,8 +15,13 @@
 //
 // The tray lives on <body>, not in the page, so closing the Add content modal, browsing to another
 // folder or another view does not stop anything; it disappears once nothing is left to report.
+//
+// ⚠️ A file goes to the workspace it was queued in (api.js uploadContext), never to whichever one
+// another tab switched to since. Such a file fails with that reason, and so does its Retry until
+// this tab is back in that workspace: the queue itself does not survive the reload a switch does.
 
 import { uploadFileResumable } from '../../lib/chunked-upload.js';
+import { uploadContext } from '../../api.js';
 import { isPdf } from '../pdf-pages.js';
 import { esc } from '../../utils.js';
 import { t } from '../../i18n.js';
@@ -44,8 +49,9 @@ export function activeCount() { return items.filter((i) => ['queued', 'uploading
  * tray says where each file is going.
  */
 export function enqueue(files, { folderId = null, folderLabel = '' } = {}) {
+  const binding = uploadContext.bind();
   for (const file of files) {
-    items.push({ id: ++seq, file, pdf: isPdf(file), folderId, folderLabel, state: 'queued', sent: 0, total: file.size || 0, note: '', error: '', warn: '', controller: null });
+    items.push({ id: ++seq, file, pdf: isPdf(file), folderId, folderLabel, binding, state: 'queued', sent: 0, total: file.size || 0, note: '', error: '', warn: '', controller: null });
   }
   collapsed = false;
   renderTray();
@@ -72,12 +78,14 @@ async function runOne(it) {
   renderTray();
   try {
     let created;
+    it.binding.headers();   // throws 'workspace_changed' before anything is sent for this file
     if (it.pdf) {
       if (!pdfImporter) throw new Error(t('library.upload.pdf_unavailable'));
       created = await pdfImporter(it.file, it.folderId, (pct, note) => { it.sent = pct; it.total = 100; it.note = note || ''; renderTray(); });
     } else {
       created = await uploadFileResumable(it.file, {
         folderId: it.folderId,
+        binding: it.binding,
         signal: it.controller.signal,
         onProgress: (sent, total) => {
           it.sent = sent; it.total = total;

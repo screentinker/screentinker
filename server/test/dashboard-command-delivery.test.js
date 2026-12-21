@@ -46,6 +46,7 @@ const PAYLOADS = {
   set_screen_timeout: { ms: 60000 },
   upload_logs: {},
   os_update: { mode: 'security' },
+  set_media_storage: { location: 'external' },
 };
 
 before(async () => {

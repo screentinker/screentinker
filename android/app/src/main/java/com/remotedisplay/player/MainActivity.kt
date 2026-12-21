@@ -29,6 +29,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.ui.PlayerView
 import com.remotedisplay.player.data.ContentCache
+import com.remotedisplay.player.data.MediaStorage
 import com.remotedisplay.player.data.ServerConfig
 import com.remotedisplay.player.player.MediaKind
 import com.remotedisplay.player.player.MediaPlayerManager
@@ -271,11 +272,25 @@ class MainActivity : AppCompatActivity() {
         // #160: re-apply the persisted per-window brightness so it survives a relaunch.
         try { systemControl.applyPersistedWindowBrightness(window) } catch (_: Throwable) {}
 
-        contentCache = ContentCache(this)
+        // Media goes on internal storage, or on a USB drive / SD card when the operator chose that
+        // (MediaStorage: falls back to internal when no drive is mounted).
+        val media = MediaStorage.resolve(this)
+        MediaStorage.activeDir = media.dir; MediaStorage.activeKind = media.kind
+        contentCache = ContentCache(media.dir, ContentCache.defaultClient())
         // A poster download or scaling cut off by the last shutdown leaves a source or a half-written
         // copy; nothing is in flight yet, so they go now (VideoPoster).
         try { contentCache.removeVideoPosterLeftovers() } catch (_: Throwable) {}
-        cacheJanitor = com.remotedisplay.player.data.CacheJanitor(java.io.File(filesDir, "content_cache"))
+        cacheJanitor = com.remotedisplay.player.data.CacheJanitor(media.dir)
+        // The location not in use is emptied: moving to a drive is how an operator frees the TV's
+        // own storage. Off the main thread: a full cache is thousands of files on slow flash.
+        thread {
+            try {
+                val freed = MediaStorage.emptyOthers(MediaStorage.allMediaDirs(this), media.dir)
+                if (freed > 0) Log.i("MainActivity", "media storage: freed ${freed / (1024 * 1024)} MB outside ${media.kind}")
+                MediaStorage.cacheBytes = MediaStorage.dirBytes(media.dir)
+            } catch (_: Throwable) {}
+        }
+        registerMediaVolumeReceiver()
         bundleCache = com.remotedisplay.player.data.BundleCache(this)
         // #948: a slide's own photos and clips are answered from contentCache, not streamed.
         // #939: and the slide's page and fonts, so a slide plays with the server out of reach.
@@ -1601,6 +1616,13 @@ class MainActivity : AppCompatActivity() {
                         swept.deletedIds.forEach { downloadCoordinator.forget(it) }
                     } catch (e: Exception) { Log.w("MainActivity", "cache sweep failed: ${e.message}") }
                 }
+                // Storage report for the dashboard (MediaStorage): what the cache holds and what the
+                // assigned content adds up to, so "the playlist will never fit on this TV" is visible.
+                // Only from a payload with assignments, for the same reason as the sweep above.
+                try {
+                    if (assignments.length() > 0) MediaStorage.contentBytes = MediaStorage.contentBytesOf(data)
+                    MediaStorage.cacheBytes = MediaStorage.dirBytes(contentCache.dir)
+                } catch (_: Throwable) {}
 
                 // 3.0 campaigns: every zone and full-screen item a campaign can show is downloaded too,
                 // so the next layout's media is on disk before the switch (this player's preload).
@@ -1928,6 +1950,18 @@ class MainActivity : AppCompatActivity() {
                 // #161 device-owner tooling: push + silently install an arbitrary APK from a URL.
                 // Escape hatch for a panel holding a stale/bad staged APK: drop every cached file
                 // so the next check downloads afresh. Only ever deletes caches.
+                /*
+                 * Put downloaded media on a USB drive / SD card, or back on internal storage
+                 * (MediaStorage). Saved, then applied at once: the cache moves, the old location is
+                 * emptied, and the assigned content downloads again into the new one.
+                 */
+                "set_media_storage" -> {
+                    val loc = payload?.optString("location", "") ?: ""
+                    if (loc == MediaStorage.INTERNAL || loc == MediaStorage.EXTERNAL) {
+                        MediaStorage.writePreference(this, loc)
+                        applyMediaStorage("operator: $loc")
+                    }
+                }
                 "clear_update_cache" -> {
                     if (::updateChecker.isInitialized) {
                         val n = updateChecker.clearUpdateCache()
@@ -3273,7 +3307,62 @@ class MainActivity : AppCompatActivity() {
         restoreKioskMode()
     }
 
+    private var mediaVolumeReceiver: android.content.BroadcastReceiver? = null
+
+    /**
+     * A drive plugged in or pulled out re-decides where media lives. Pulled while in use: the player
+     * falls back to internal storage instead of failing every file. Plugged back in with the setting
+     * on "USB or SD card": the media moves there again. Storage broadcasts carry a file: URI, so the
+     * filter needs that scheme or it never matches.
+     */
+    private fun registerMediaVolumeReceiver() {
+        if (mediaVolumeReceiver != null) return
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, i: Intent?) {
+                applyMediaStorage("volume: ${i?.action?.substringAfterLast('.')}")
+            }
+        }
+        val f = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_MEDIA_MOUNTED)
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addAction(Intent.ACTION_MEDIA_EJECT)
+            addAction(Intent.ACTION_MEDIA_REMOVED)
+            addAction(Intent.ACTION_MEDIA_BAD_REMOVAL)
+            addDataScheme("file")
+        }
+        try {
+            // System broadcasts: exported is right, and on 33+ the flag must be stated.
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, android.content.Context.RECEIVER_EXPORTED)
+            else registerReceiver(r, f)
+            mediaVolumeReceiver = r
+        } catch (e: Throwable) { Log.w("MainActivity", "media volume receiver: ${e.message}") }
+    }
+
+    /** Re-resolve the media location and move the cache if it changed. Off the main thread. */
+    private fun applyMediaStorage(reason: String) {
+        if (!::contentCache.isInitialized) return
+        thread {
+            try {
+                val choice = MediaStorage.resolve(this)
+                val old = contentCache.dir
+                if (choice.dir.absoluteFile == old.absoluteFile) return@thread
+                Log.i("MainActivity", "media storage -> ${choice.kind} (${choice.dir}) [$reason]")
+                contentCache.relocate(choice.dir)
+                cacheJanitor.relocate(choice.dir)
+                MediaStorage.activeDir = choice.dir; MediaStorage.activeKind = choice.kind
+                // Nothing is cached in the new place yet: retry everything now, not after a backoff.
+                if (::downloadCoordinator.isInitialized) downloadCoordinator.resetAllBackoff()
+                MediaStorage.emptyOthers(MediaStorage.allMediaDirs(this), choice.dir)
+                MediaStorage.cacheBytes = MediaStorage.dirBytes(choice.dir)
+                // Ask for the playlist so the downloads start now rather than at the next refresh.
+                handler.post { try { wsService?.requestPlaylistRefresh(force = true) } catch (_: Throwable) {} }
+            } catch (e: Throwable) { Log.w("MainActivity", "media storage move failed: ${e.message}") }
+        }
+    }
+
     override fun onDestroy() {
+        try { mediaVolumeReceiver?.let { unregisterReceiver(it) } } catch (_: Throwable) {}
+        mediaVolumeReceiver = null
         // ⚠️ Stop the listeners and the sweep. A bound socket and a self-re-arming Runnable both
         // outlive the Activity otherwise — the socket then holds the port against the next launch,
         // which presents as "triggers stopped working after an app restart".

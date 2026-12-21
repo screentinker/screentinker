@@ -62,7 +62,8 @@ router.get('/', (req, res) => {
   // device secret (device_token and the like) can leave through this route.
   // security-ok(sql-dynamic): only constant text and latestTelemetryIdSql('d.id'), a fixed subquery over a literal column (lib/latest-row.js)
   const devices = db.prepare(`
-    SELECT d.*, t.storage_free_mb, t.storage_total_mb, t.temperature_c
+    SELECT d.*, t.storage_free_mb, t.storage_total_mb, t.temperature_c,
+           t.cache_mb, t.content_mb, t.media_storage, t.media_free_mb
     FROM devices d
     LEFT JOIN device_telemetry t ON t.rowid = ${latestTelemetryIdSql('d.id')}
     WHERE d.workspace_id = ?

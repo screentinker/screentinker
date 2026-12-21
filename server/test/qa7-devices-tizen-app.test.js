@@ -20,6 +20,8 @@ const vm = require('node:vm');
 const TIZEN = path.join(__dirname, '..', '..', 'tizen', 'js');
 const read = (f) => fs.readFileSync(path.join(TIZEN, f), 'utf8');
 const plain = (v) => JSON.parse(JSON.stringify(v));
+// The stored backlog is the queue's compact v2 format (#1252): count it through the queue itself.
+const storedPlays = (text) => { const Q = require('../lib/offline-play-queue'); const q = new Q(); q.restore(text || ''); return q.entries; };
 
 function rec(name, log, over) {
   const props = {};
@@ -167,7 +169,7 @@ test('devices-p7-4: an end that does not match the offline start, or a skipped b
 function queueOfflinePlay(h) {
   h.player.onPlayEvent(Object.assign({}, START));
   h.player.onPlayEvent(Object.assign({}, END));
-  assert.ok(h.store.get('st_offline_plays') && JSON.parse(h.store.get('st_offline_plays')).length === 1, 'one offline play persisted');
+  assert.ok(h.store.get('st_offline_plays') && storedPlays(h.store.get('st_offline_plays')).length === 1, 'one offline play persisted');
 }
 
 test('devices-p7-5: Reset drops the offline backlog; the next registration replays nothing', () => {
@@ -175,7 +177,7 @@ test('devices-p7-5: Reset drops the offline backlog; the next registration repla
   queueOfflinePlay(h);
   h.els.resetBtn.click();
   const left = h.store.get('st_offline_plays');
-  assert.ok(!left || JSON.parse(left).length === 0, 'the persisted backlog is gone');
+  assert.ok(!left || storedPlays(left).length === 0, 'the persisted backlog is gone');
   h.els.serverUrl.value = 'https://other.example';
   h.els.connectBtn.click();
   h.connect();
@@ -195,7 +197,7 @@ test('devices-p7-5: Change server to another URL drops the backlog; the same ser
   h.els.serverUrl.value = 'https://other.example:4661';
   h.els.connectBtn.click();
   const left = h.store.get('st_offline_plays');
-  assert.ok(!left || JSON.parse(left).length === 0, 'the persisted backlog is gone');
+  assert.ok(!left || storedPlays(left).length === 0, 'the persisted backlog is gone');
   h.connect();
   assert.equal(emittedPlays(h).filter((p) => p.event === 'play_offline').length, 0, 'another server never gets the old plays');
 });
@@ -207,5 +209,5 @@ test('devices-p7-5: losing the identity (unpaired) drops the backlog too', () =>
   queueOfflinePlay(h);
   h.socket.handlers['device:unpaired']({ reason: 'not_found' });
   const left = h.store.get('st_offline_plays');
-  assert.ok(!left || JSON.parse(left).length === 0);
+  assert.ok(!left || storedPlays(left).length === 0);
 });

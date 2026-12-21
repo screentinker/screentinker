@@ -1,0 +1,75 @@
+name: TestFlight
+
+# Uploads the iPhone/iPad apps (the player and the Manager) to TestFlight. Xcode signs in the cloud
+# with an App Store Connect API key, so no Mac, certificate or profile file is needed anywhere.
+# One-time setup and how to run it: docs/ios-testflight.md.
+#
+# Run it by hand (Actions > TestFlight > Run workflow). The secrets live in the `testflight`
+# environment, which only main can use. A pull request that changes this pipeline gets an unsigned
+# Release build for a device instead, which needs no secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app to upload
+        type: choice
+        options: [both, player, manager]
+        default: both
+  pull_request:
+    paths:
+      - .github/workflows/testflight.yml
+      - scripts/ios-testflight.sh
+
+permissions:
+  contents: read
+
+jobs:
+  device-build:
+    if: github.event_name == 'pull_request'
+    name: Release device build, unsigned (${{ matrix.app }})
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [player, manager]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Archive for a device (unsigned)
+        env:
+          APP: ${{ matrix.app }}
+        run: scripts/ios-testflight.sh "$APP"
+
+  testflight:
+    if: github.event_name == 'workflow_dispatch'
+    name: TestFlight upload (${{ matrix.app }})
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: testflight
+    concurrency:
+      group: testflight-${{ matrix.app }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(inputs.app == 'both' && '["player","manager"]' || format('["{0}"]', inputs.app)) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Archive, sign in the cloud and upload
+        env:
+          APP: ${{ matrix.app }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            [ -n "${!v}" ] || { echo "::error::Secret $v is missing from the testflight environment (docs/ios-testflight.md)"; exit 1; }
+          done
+          # Every upload needs a new, higher build number; a re-run gets its own.
+          BUILD_NUMBER=$((GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT)) scripts/ios-testflight.sh "$APP"

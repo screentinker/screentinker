@@ -40,13 +40,25 @@ import java.util.concurrent.TimeUnit
  * [Context] convenience constructor is what the app uses.
  */
 class ContentCache internal constructor(
-    private val cacheDir: File,
+    initialDir: File,
     private val client: OkHttpClient
 ) {
     constructor(context: Context) : this(
-        File(context.filesDir, "content_cache").also { it.mkdirs() },
+        MediaStorage.resolve(context).dir,
         defaultClient()
     )
+
+    /**
+     * The media folder: internal storage, or the app's folder on a USB drive or SD card when the
+     * operator chose that (MediaStorage). It can move while the player runs; every method reads it
+     * fresh, so a lookup after the move simply misses and the coordinator downloads into the new
+     * place. A download already running finishes into the old folder, which is emptied after.
+     */
+    @Volatile private var cacheDir: File = initialDir
+
+    val dir: File get() = cacheDir
+
+    fun relocate(newDir: File) { newDir.mkdirs(); cacheDir = newDir }
 
     /**
      * What one download attempt achieved. The distinction that matters is [Partial] vs [Failed]:

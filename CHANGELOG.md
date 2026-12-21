@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Android: see what fills a screen's disk, and keep media on a USB drive or SD card.** The Storage
+  card shows what ScreenTinker's media takes and what the screen's assigned content adds up to, and
+  the Health tab says when that content can never fit ("bigger than the space it can use") instead of
+  only "Low disk space: 0 MB free". A new **Media storage** control (Device Info tab) moves the media to
+  a USB drive or SD card; the player falls back to internal storage when the drive is missing and
+  moves back when it returns. Some TVs do not let apps use USB drives: see
+  docs/android-troubleshooting.md. Needs the updated Android player.
+
 ## 3.4.0
 
 3.4.0 is a security release and the biggest round of fixes so far: **more than 200 bugs** found

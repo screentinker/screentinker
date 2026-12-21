@@ -145,3 +145,80 @@ test('⚠️ the wire shape matches what the server and the Android queue expect
   assert.equal(settled.duration_sec, 20);
   assert.equal(settled.client_event_id, 'e1');
 });
+
+// ---- #1252: about a week of plays, compact storage, throttled writes ----
+
+test('#1252: the cap is about a week and a flush is the server\'s full batch', () => {
+  assert.equal(OfflinePlayQueue.MAX_ENTRIES, 50000);   // 7 days of 12 s items; ~9 days of 16 s ads
+  assert.equal(OfflinePlayQueue.BATCH, require('../lib/play-backfill').MAX_BACKFILL_BATCH);
+  assert.ok(require('../lib/play-backfill').BACKFILL_MAX_AGE_SEC >= 8 * 86400, 'the server keeps a week of backfill');
+});
+
+test('#1252: v2 storage round-trips every field, including old-style ids and nulls', () => {
+  const q = new OfflinePlayQueue();
+  const a = OfflinePlayQueue.makePlay({ client_event_id: q.newId(), content_id: 'c1', content_name: 'ad one.mp4', started_at: 1_800_000_000, ended_at: 1_800_000_016, completed: true });
+  const b = OfflinePlayQueue.makePlay({ client_event_id: q.newId(), widget_id: 'w9', content_name: 'menu', started_at: 1_800_000_016, ended_at: null, completed: false });
+  const c = OfflinePlayQueue.makePlay({ client_event_id: '6f1c2b8e-0000-4000-8000-000000000000', content_id: 'c1', content_name: 'ad one.mp4', started_at: 1_799_999_990, ended_at: 1_800_000_000 });
+  [a, b, c].forEach((p) => q.add(p));
+  const back = new OfflinePlayQueue();
+  back.restore(q.serialize());
+  assert.deepEqual(back.entries, [a, b, c]);
+});
+
+test('#1252: a v1 backlog saved before the upgrade still loads', () => {
+  const back = new OfflinePlayQueue();
+  back.restore(JSON.stringify([play({ client_event_id: 'old-1' }), play({ client_event_id: 'old-2' })]));
+  assert.deepEqual(back.entries.map((p) => p.client_event_id), ['old-1', 'old-2']);
+});
+
+test('#1252: session ids are unique, and two sessions never collide', () => {
+  const a = new OfflinePlayQueue(), b = new OfflinePlayQueue(), ids = new Set();
+  for (let i = 0; i < 5000; i++) { ids.add(a.newId()); ids.add(b.newId()); }
+  assert.equal(ids.size, 10000);
+});
+
+test('#1252: a full week fits a 5 MB localStorage quota with room to spare', () => {
+  const q = new OfflinePlayQueue();
+  let t = 1_800_000_000;
+  for (let i = 0; i < OfflinePlayQueue.MAX_ENTRIES; i++) {
+    q.add(OfflinePlayQueue.makePlay({ client_event_id: q.newId(), content_id: 'c' + (i % 40), content_name: 'ad ' + (i % 40) + '.mp4', started_at: t, ended_at: t + 16, completed: true }));
+    t += 16;
+  }
+  const text = q.serialize();
+  assert.equal(q.dropped, 0);
+  assert.ok(text.length < 1_600_000, `${text.length} chars`);   // UTF-16: ~3 MB of a 5 MB quota at most
+  const back = new OfflinePlayQueue();
+  back.restore(text);
+  assert.equal(back.size(), OfflinePlayQueue.MAX_ENTRIES);
+  assert.deepEqual(back.entries[49999], q.entries[49999]);
+});
+
+test('#1252: a corrupt v2 row costs that row, never the rest of the backlog', () => {
+  const q = new OfflinePlayQueue();
+  q.restore(JSON.stringify({ v: 2, p: ['pre'], s: ['c'], r: [[0, '1', 0, -1, 0, 1_800_000_000, 10, 1], 'junk', [9, 'x', 0, -1, 0, 5, 1, 1], [0, '2', 0, -1, 0, 20, -1, 0]] }));
+  assert.deepEqual(q.entries.map((p) => p.client_event_id), ['pre.1', 'pre.2']);
+  assert.equal(q.entries[1].started_at, 1_800_000_025);
+  assert.equal(q.entries[1].ended_at, null);
+});
+
+test('#1252: writes are eager while small, throttled once large, and a forced write always lands', () => {
+  const q = new OfflinePlayQueue();
+  const writes = [];
+  const write = (t) => writes.push(t);
+  for (let i = 0; i < OfflinePlayQueue.PERSIST_EAGER_MAX; i++) q.add(play({ started_at: 1_800_000_000 + i }));
+  assert.equal(q.save(write), true, 'at the eager size: written');
+  q.add(play({ started_at: 1_800_100_000 }));
+  assert.equal(q.save(write), false, 'past it, inside the window: deferred');
+  assert.equal(writes.length, 1);
+  assert.ok(q.saveTimer, 'a trailing write is scheduled');
+  assert.equal(q.save(write, true), true, 'shutdown/pagehide forces it');
+  assert.equal(q.saveTimer, null, 'and cancels the trailing timer');
+  const back = new OfflinePlayQueue(); back.restore(writes[1]);
+  assert.equal(back.size(), OfflinePlayQueue.PERSIST_EAGER_MAX + 1);
+});
+
+test('#1252: the Tizen and SSSP copy of the queue is byte-identical to the served one', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', '..', 'tizen', 'js', 'offline-play-queue.js'), 'utf8'),
+    fs.readFileSync(path.join(__dirname, '..', 'lib', 'offline-play-queue.js'), 'utf8'));
+});
