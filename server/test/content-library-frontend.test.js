@@ -184,11 +184,16 @@ function fakeDom() {
   return { document: { getElementById: (id) => byId.get(id) || null, createElement: el, body, activeElement: null }, byId };
 }
 
+// api.js uploadContext stand-ins: the workspace the files were queued in is still the current one, or
+// another tab has switched it (headers() then throws, as the real one does).
+const sameWorkspace = { bind: () => ({ workspaceId: 'ws-a', headers: () => ({ Authorization: 'Bearer a' }) }) };
+
 test('upload queue: a failed file is that file’s problem — the rest still upload, into the destination', async () => {
   const calls = [];
   const { document } = fakeDom();
   const q = load('components/library/upload-queue.js', ['enqueue', 'onUploaded', 'activeCount', 'setPdfImporter'], {
     document, t: tStub, esc: String, setTimeout, clearTimeout, AbortController, isHeic: meta.isHeic, convertedCodecHint: meta.convertedCodecHint,
+    uploadContext: sameWorkspace,
     isPdf: (f) => /\.pdf$/.test(f.name),
     confirmDialog: async () => true,
     uploadFileResumable: async (file, o) => {
@@ -213,6 +218,31 @@ test('upload queue: "processing" is a state of its own, between the last byte an
   assert.match(src, /if \(total && sent >= total\) it\.state = 'processing'/);
   assert.match(src, /uploadFileResumable\(it\.file/, 'per file, not uploadFilesResumable (which stops at the first failure)');
   assert.doesNotMatch(src, /import \{[^}]*uploadFilesResumable|await uploadFilesResumable\(/);
+});
+
+test('upload queue: a file queued in one workspace is not sent after another tab switched workspace; it says why', async () => {
+  const calls = [];
+  const { document, byId } = fakeDom();
+  let switched = false;
+  const binding = { workspaceId: 'ws-a', headers() { if (switched) throw Object.assign(new Error('switched in another tab: ws-a'), { code: 'workspace_changed' }); return {}; } };
+  const q = load('components/library/upload-queue.js', ['enqueue', 'activeCount'], {
+    document, t: tStub, esc: String, setTimeout, clearTimeout, AbortController, isHeic: meta.isHeic, convertedCodecHint: meta.convertedCodecHint,
+    uploadContext: { bind: () => binding },
+    isPdf: () => false, confirmDialog: async () => true,
+    uploadFileResumable: async (file, o) => {
+      calls.push([file.name, o.binding === binding]);
+      o.onProgress(file.size, file.size);
+      switched = true;              // another tab switches while the first file finishes
+      return { id: 'id-' + file.name };
+    },
+  });
+  q.enqueue([{ name: 'a.png', size: 10 }, { name: 'b.png', size: 10 }]);
+  for (let i = 0; i < 50 && q.activeCount(); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(calls, [['a.png', true]], 'the first file used the binding from when it was queued; the second was never sent');
+  const html = byId.get('libUploadTray').innerHTML;
+  assert.match(html, /is-failed/);
+  assert.match(html, /switched in another tab: ws-a/, 'the tray says why');
+  assert.match(read('components/library/upload-queue.js'), /const binding = uploadContext\.bind\(\);/, 'bound when queued, not when sent');
 });
 
 test('HEIC: flagged by the sniffed mime (or the stored extension), never by the name it was given', () => {
@@ -240,6 +270,7 @@ test('upload queue: a HEIC upload succeeds, says it will not play on most screen
   const timers = [];
   const q = load('components/library/upload-queue.js', ['enqueue', 'onUploaded', 'activeCount'], {
     document, t: tStub, esc: String, clearTimeout, AbortController, isHeic: meta.isHeic, convertedCodecHint: meta.convertedCodecHint,
+    uploadContext: sameWorkspace,
     setTimeout: (fn, ms) => { timers.push(ms); return 0; },
     isPdf: () => false, confirmDialog: async () => true,
     uploadFileResumable: async (file, o) => {

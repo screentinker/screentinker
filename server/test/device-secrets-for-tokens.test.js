@@ -160,3 +160,12 @@ test('every dashboard:device-added emit goes through the list sanitiser', () => 
   }
   assert.ok(seen >= 5, `expected at least 5 device-added emits, found ${seen}`);
 });
+
+test('the embedded claim secret never leaves the server, list or detail, session or token', () => {
+  const withClaim = () => Object.assign(row(), { claim_secret: 'c'.repeat(43) });
+  assert.equal(S.stripDeviceSecrets(withClaim()).claim_secret, undefined, 'detail: it redeems for the device token');
+  assert.equal(S.stripDeviceSecretsForList(withClaim()).claim_secret, undefined, 'list');
+  for (const isToken of [true, false]) {
+    assert.equal(S.stripSecretsForTokens(S.stripDeviceSecrets(withClaim()), isToken).claim_secret, undefined);
+  }
+});

@@ -2879,6 +2879,15 @@ const EVENT_APPLIERS = Object.freeze({
         const nowSec = Math.floor(Date.now() / 1000);
         const plays = boundBatch(data.plays);
         /*
+         * The reply names what it settles (#1252 follow-up): `batch_id` echoed, and `ids`, every
+         * client_event_id of this batch that reached a final outcome (stored, already stored, or
+         * refused for good). A player removes exactly those, so a lost reply or a late reply to an
+         * earlier batch cannot cost a play the server never stored. Older players ignore both and
+         * read the counts, which are unchanged.
+         */
+        const batchId = typeof data.batch_id === 'string' && data.batch_id.length <= 100 ? data.batch_id : undefined;
+        const idOf = (raw) => (raw && typeof raw.client_event_id === 'string' && raw.client_event_id ? raw.client_event_id : null);
+        /*
          * ⚠️ AN UNPAIRED DEVICE (no workspace) RECORDS NOTHING (QA pass 7 devices-p7-5). A TV that
          * was reset, or pointed at another server, could still hold the backlog of its OLD pairing
          * and replayed it on its first registration here, before a code was even entered: rows with
@@ -2888,44 +2897,61 @@ const EVENT_APPLIERS = Object.freeze({
          */
         const owner = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(device_id);
         if (!owner || !owner.workspace_id) {
-          ctx.reply('device:play-offline-ack', { received: plays.length, written: 0, rejected: plays.length, unpaired: true });
+          const dropped = { received: plays.length, written: 0, rejected: plays.length, unpaired: true, ids: plays.map(idOf).filter(Boolean) };
+          if (batchId !== undefined) dropped.batch_id = batchId;
+          ctx.reply('device:play-offline-ack', dropped);
           if (plays.length) console.log(`[play] backfill from ${device_id} dropped: ${plays.length} plays from a device with no workspace`);
           return;
         }
         let written = 0;
         let rejected = 0;
         let earliest = null;   // QA devices-p9-3: how far back this flush's evidence reaches
+        const settled = [];
+        let retry = false;
         for (const raw of plays) {
+          const id = idOf(raw);
           const p = normalizeBackfillPlay(raw, nowSec);
-          if (!p) { rejected++; continue; }
+          if (!p) { rejected++; if (id) settled.push(id); continue; }
           if (earliest === null || p.started_at < earliest) earliest = p.started_at;
           // The paused page played offline is not a play either (see the top of this handler).
-          if (pausedCard.isPausedCardId(p.widget_id) || pausedCard.isPausedCardId(p.content_id)) continue;
-
-          const wid = p.widget_id && widgetExists.get(p.widget_id) ? p.widget_id : null;
-          const isContent = (!wid && p.content_id) ? !!contentExists.get(p.content_id) : false;
-          const isWidget = (!wid && !isContent && p.content_id) ? !!widgetExists.get(p.content_id) : false;
+          if (pausedCard.isPausedCardId(p.widget_id) || pausedCard.isPausedCardId(p.content_id)) { if (id) settled.push(id); continue; }
 
           /*
            * INSERT OR IGNORE against the unique client_event_id: a player that flushes, dies
            * before it sees the ack, and flushes again on its next boot must not double-count.
            * An event with no id still stores (the column is nullable, the index partial) — an
            * older player replaying is better than no row at all.
+           *
+           * ⚠️ A FAILED WRITE STOPS THE BATCH AND IS NOT SETTLED. A busy or full database is
+           * transient: the reply names what did land and says `retry`, and the player sends the
+           * rest again. Before, the exception skipped the reply entirely and the player dropped the
+           * whole batch 4 s later anyway. normalizeBackfillPlay hands only strings and numbers to
+           * the statement, so a malformed entry is refused above rather than failing here for ever.
            */
-          const info = _insertBackfillPlay.run(
-            device_id,
-            isContent ? p.content_id : null,
-            wid || (isWidget ? p.content_id : null),
-            p.zone_id,
-            p.content_name,
-            p.started_at,
-            p.ended_at,
-            p.duration_sec,
-            p.completed,
-            p.client_event_id,
-            device_id          // bound again for the workspace-snapshot subquery
-          );
-          written += info.changes;
+          try {
+            const wid = p.widget_id && widgetExists.get(p.widget_id) ? p.widget_id : null;
+            const isContent = (!wid && p.content_id) ? !!contentExists.get(p.content_id) : false;
+            const isWidget = (!wid && !isContent && p.content_id) ? !!widgetExists.get(p.content_id) : false;
+            const info = _insertBackfillPlay.run(
+              device_id,
+              isContent ? p.content_id : null,
+              wid || (isWidget ? p.content_id : null),
+              p.zone_id,
+              p.content_name,
+              p.started_at,
+              p.ended_at,
+              p.duration_sec,
+              p.completed,
+              p.client_event_id,
+              device_id          // bound again for the workspace-snapshot subquery
+            );
+            written += info.changes;
+          } catch (e) {
+            retry = true;
+            console.error(`[play] backfill from ${device_id} stopped after ${settled.length} of ${plays.length}: ${e && e.message} (sent again: by the player, or through a replica by its outbox)`);
+            break;
+          }
+          if (id) settled.push(id);
         }
         /*
          * ⚠️ NOW CLOSE WHAT THE OUTAGE STRANDED. The play that was in flight when the link
@@ -2934,7 +2960,8 @@ const EVENT_APPLIERS = Object.freeze({
          * inserted are the evidence that closes it: the device advancing proves the previous item
          * ran until the next one started.
          */
-        const closed = closeStrandedPlays(db, device_id);
+        let closed = 0;
+        try { closed = closeStrandedPlays(db, device_id); } catch (e) { /* never lose the ack */ }
         /*
          * QA devices-p9-3: and what the maintenance sweep already closed at its ceiling while the
          * player was still away (it came back after clip length + 60 s). The same evidence shortens
@@ -2948,9 +2975,12 @@ const EVENT_APPLIERS = Object.freeze({
          * arrives — a flush that vanished into a dead socket would otherwise be the same data
          * loss by a different route.
          */
-        ctx.reply('device:play-offline-ack', { received: plays.length, written, rejected });
+        const ack = { received: plays.length, written, rejected, ids: settled };
+        if (batchId !== undefined) ack.batch_id = batchId;
+        if (retry) ack.retry = true;
+        ctx.reply('device:play-offline-ack', ack);
         if (plays.length) {
-          console.log(`[play] backfill from ${device_id}: ${plays.length} received, ${written} written, ${rejected} rejected, ${closed} stranded closed${corrected ? `, ${corrected} swept corrected` : ''}`);
+          console.log(`[play] backfill from ${device_id}: ${plays.length} received, ${written} written, ${rejected} rejected, ${closed} stranded closed${corrected ? `, ${corrected} swept corrected` : ''}${retry ? ', stopped early (retry)' : ''}`);
         }
       } else if (event === 'play_end') {
         // A widget play is closed by its widget id. Binding content_id to BOTH columns meant a
@@ -3329,6 +3359,11 @@ module.exports = function setupDeviceSocket(io) {
           const prior = playerTermination.cachedVerdict(db, device_id, hash);
           if (!prior) return wait('primary_unreachable');
           verdict = { verified: true, cached: true, offline: true };
+        } else if (v.refused) {
+          // The primary answered but not about this token (no grant, edge not authorised): wait and
+          // retry this address, keep the pairing. Not "Invalid device token" (M-1, release review).
+          console.warn(`[replica] could not verify ${device_id} with ${edge.peer_node_id}: ${v.reason}`);
+          return wait('primary_unverified');
         } else if (!v.verified) {
           playerTermination.forgetVerdict(db, device_id);
           console.warn(`Invalid device token for ${device_id} (via ${edge.peer_node_id}) from ${getClientIp(socket)}`);

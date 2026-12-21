@@ -11634,6 +11634,7 @@ export default {
   'activity.ev.ai_settings_update': "hat die KI-Einstellungen geändert",
   'activity.ev.alert_device_offline': "Bildschirm ist offline gegangen (Warnung gesendet)",
   'activity.ev.approval_reviewers_changed': "hat die Prüfer geändert",
+  'activity.ev.approval_no_reviewer': "Freigabe ohne Prüfer hinterlassen",
   'activity.ev.approval_submitted': "hat zur Prüfung eingereicht",
   'activity.ev.approval_withdrawn': "hat eine Prüfungsanfrage zurückgezogen",
   'activity.ev.audience_settings_updated': "hat die Publikumseinstellungen geändert",

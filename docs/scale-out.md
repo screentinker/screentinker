@@ -228,6 +228,14 @@ replica's proxies to the primary — and the screen is told through the link. Fr
   not honoured and the screen waits. Rotating a token on the primary during an outage therefore
   cannot take effect on the replica until the primary is back — plan a rotation for a time when
   it is.
+
+  **Only a definite *no* turns a screen away.** A verify that times out (the primary is connected
+  but stalled, for example on a busy database), fails on the primary, or finds no connection counts
+  as *unreachable*: a remembered verdict still serves the screen, and a screen without one waits.
+  Any other refusal from the primary (no `player-events` grant, the edge no longer authorised) also
+  makes the screen wait (`device:throttled`, reason `primary_unverified`) and keep its pairing.
+  Before 3.4.1 every one of these was answered "Invalid device token", and players forget their
+  pairing on that answer.
 - **Assignments, playlists and media** come from the replica's mirror. A publish on the primary
   reaches the screen when the change replicates (the ~1 s notice, 30 s at worst). Media is fetched
   through from the primary per request (no cache yet).
