@@ -12021,6 +12021,7 @@ export default {
   'activity.ev.ai_settings_update': "изменил(а) настройки ИИ",
   'activity.ev.alert_device_offline': "экран перешёл в офлайн (оповещение отправлено)",
   'activity.ev.approval_reviewers_changed': "изменил(а) проверяющих",
+  'activity.ev.approval_no_reviewer': "оставил согласование без рецензента",
   'activity.ev.approval_submitted': "отправил(а) на проверку",
   'activity.ev.approval_withdrawn': "отозвал(а) запрос на проверку",
   'activity.ev.audience_settings_updated': "изменил(а) настройки аудитории",

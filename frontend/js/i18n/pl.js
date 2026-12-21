@@ -11889,6 +11889,7 @@ export default {
   'activity.ev.ai_settings_update': "zmieniono ustawienia AI",
   'activity.ev.alert_device_offline': "ekran przeszedł w tryb offline (wysłano alert)",
   'activity.ev.approval_reviewers_changed': "zmieniono recenzentów",
+  'activity.ev.approval_no_reviewer': "pozostawił zatwierdzanie bez recenzenta",
   'activity.ev.approval_submitted': "przesłano do recenzji",
   'activity.ev.approval_withdrawn': "wycofano prośbę o recenzję",
   'activity.ev.audience_settings_updated': "zmieniono ustawienia widowni",

@@ -1332,7 +1332,35 @@ async function refreshReviewsBadge() {
     const n = s && s.require_approval ? Number(s.pending_submissions || 0) : 0;
     badge.textContent = String(n);
     badge.style.display = n > 0 ? '' : 'none';
+    updateApprovalBlockedBanner(s);
   } catch { badge.style.display = 'none'; }
+}
+
+/*
+ * Approval on, nobody able to approve (server/lib/approvals.js approvalGap: the last reviewer was
+ * demoted or left). Admins see it on every page until it is fixed, because the editors waiting on a
+ * review cannot fix it and nothing else would tell the admin. Text only; it changes nothing.
+ */
+function updateApprovalBlockedBanner(s) {
+  const existing = document.getElementById('approvalBlockedBanner');
+  const show = !!(s && s.can_admin && s.require_approval && Array.isArray(s.blocked_reasons) && s.blocked_reasons.length);
+  if (!show) { if (existing) existing.remove(); return; }
+  if (existing) return;
+  const bannersEl = document.getElementById('banners');
+  if (!bannersEl) return;
+  const b = document.createElement('div');
+  b.id = 'approvalBlockedBanner';
+  b.setAttribute('role', 'alert');
+  b.style.cssText = 'background:var(--warning,#f59e0b);color:#1a1200;padding:9px 16px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap';
+  const text = document.createElement('span');
+  text.textContent = t('approval.banner.blocked');
+  const link = document.createElement('a');
+  link.href = '#/members';
+  link.textContent = t('approval.banner.open');
+  link.style.cssText = 'color:#1a1200;text-decoration:underline;font-weight:700';
+  b.appendChild(text);
+  b.appendChild(link);
+  bannersEl.appendChild(b);
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/reviews' || location.hash === '#/members') refreshReviewsBadge(); });
 
