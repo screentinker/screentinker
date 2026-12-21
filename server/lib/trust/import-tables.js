@@ -192,6 +192,7 @@ const NOT_RESTORED = {
   automation_events: 'The old server\'s outgoing webhook queue.',
   api_tokens: 'API tokens are credentials; create new ones and update the systems that used them.',
   api_token_targets: 'Follows the API tokens.',
+  enrollment_keys: 'Enrollment keys are credentials and only their hash is kept, so they cannot be carried; create new ones and give them to the images and MDM profiles that used the old ones.',
   ai_credit_ledger: 'AI credits are bought on, and billed by, the old server.',
   ai_credit_reservations: 'AI credits are bought on, and billed by, the old server.',
   agency_notifications: 'The old server\'s notification queue for API tokens.',

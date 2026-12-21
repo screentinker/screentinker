@@ -17,7 +17,7 @@ info:
     - `write`: resource changes (`POST` / `PUT` / `PATCH` / `DELETE`), including `POST`s that only
       compute something (for example a smart playlist preview).
     - `full`: fleet-affecting operations: device and group commands, pairing a screen
-      (`POST /provision/pair`), creating a web player, triggers, emergency (CAP) feeds,
+      (`POST /provision/pair`), creating a web player, enrollment keys, triggers, emergency (CAP) feeds,
       picture-in-picture, display power schedules, device endpoints, local API secrets, copying
       screen settings, the mixer's scenes and takes, and the Zapier emergency, playlist and trigger
       actions. Reading those resources still needs only `read`.
@@ -743,6 +743,71 @@ components:
       description: >-
         A trigger renders fullscreen. `position` (other than `center`), `width`, `height`, `opacity` and
         `border_radius` are reserved: sending any of them answers 400.
+    EnrollmentKey:
+      type: object
+      description: A zero-touch enrollment key, without the key itself (docs/zero-touch-enrollment.md).
+      properties:
+        id:
+          type: string
+        prefix:
+          type: string
+          description: The first 12 characters of the key, for telling keys apart. Display only.
+        name:
+          type: string
+        workspace_id:
+          type: string
+        created_by:
+          type:
+            - string
+            - 'null'
+        default_group_id:
+          type:
+            - string
+            - 'null'
+        default_group_name:
+          type:
+            - string
+            - 'null'
+        default_playlist_id:
+          type:
+            - string
+            - 'null'
+        default_playlist_name:
+          type:
+            - string
+            - 'null'
+        name_prefix:
+          type:
+            - string
+            - 'null'
+        max_uses:
+          type:
+            - integer
+            - 'null'
+        use_count:
+          type: integer
+        expires_at:
+          type:
+            - integer
+            - 'null'
+          description: Unix seconds.
+        revoked_at:
+          type:
+            - integer
+            - 'null'
+        last_used_at:
+          type:
+            - integer
+            - 'null'
+        created_at:
+          type: integer
+        state:
+          type: string
+          enum:
+            - active
+            - revoked
+            - expired
+            - used_up
     Device:
       type: object
       description: >-
@@ -12313,6 +12378,181 @@ paths:
                         type: integer
         '404':
           description: No such device in this workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /enrollment-keys:
+    get:
+      tags:
+        - devices
+      summary: List the workspace's enrollment keys
+      description: >-
+        Zero-touch enrollment keys of the token's workspace, newest first, revoked ones included (their
+        `state` says so). Never the key itself or its hash, only its display `prefix`. Workspace admins (and
+        organization owners and admins) only. See docs/zero-touch-enrollment.md. Requires scope: full.
+      x-required-scope: full
+      responses:
+        '200':
+          description: The keys.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EnrollmentKey'
+        '401':
+          description: Missing, invalid or revoked credential.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Token scope below full, or not a workspace admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+        - devices
+      summary: Create an enrollment key
+      description: >-
+        Mints a zero-touch enrollment key for the token's workspace. A player started with the key adds
+        itself to the workspace on first boot (POST /api/enroll, docs/zero-touch-enrollment.md), with no
+        pairing code. The full key is in this response and never again: the server keeps only its SHA-256.
+        Optional limits: `max_uses` (how many screens it may enroll) and `expires_in_days`. Optional defaults
+        for every enrolled screen: a group (not a rules-based one), a playlist set on the screen itself, and
+        a name prefix (screens are named "<prefix> <n>"). The key works only while its creator administers
+        the workspace. At most 200 unrevoked keys per workspace (429). The creation is written to the
+        activity log, without the key. Workspace admins only. Requires scope: full.
+      x-required-scope: full
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                  description: A label for the key (up to 100 characters).
+                max_uses:
+                  type:
+                    - integer
+                    - 'null'
+                  description: 1 to 100000 screens; null or absent for no limit.
+                expires_in_days:
+                  type:
+                    - integer
+                    - 'null'
+                  description: 1 to 730 days from now; null or absent for no expiry.
+                default_group_id:
+                  type:
+                    - string
+                    - 'null'
+                  description: A group in this workspace that each enrolled screen joins. A rules-based group is refused (409).
+                default_playlist_id:
+                  type:
+                    - string
+                    - 'null'
+                  description: A playlist in this workspace set on each enrolled screen.
+                name_prefix:
+                  type:
+                    - string
+                    - 'null'
+                  description: Enrolled screens are named "<name_prefix> <n>" (n counts the key's uses), unless the player suggests a name.
+      responses:
+        '201':
+          description: Created. `key` is shown only here.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnrollmentKey'
+                  - type: object
+                    properties:
+                      key:
+                        type: string
+                        description: The enrollment key, `ste_` and 43 base64url characters. Shown once.
+        '400':
+          description: A field is missing or out of range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing, invalid or revoked credential.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Token scope below full, or not a workspace admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The default group or playlist is not in this workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The default group fills itself from rules (code DYNAMIC_GROUP).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The workspace already has 200 unrevoked keys, or too many requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /enrollment-keys/{id}:
+    delete:
+      tags:
+        - devices
+      summary: Revoke an enrollment key
+      description: >-
+        Revokes the key: the next enrollment with it is refused. Screens it already enrolled stay. The row is
+        kept (state `revoked`) for the record, and the revocation is written to the activity log. A key of
+        another workspace answers 404, like an unknown id. Workspace admins only. Requires scope: full.
+      x-required-scope: full
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Revoked (or already revoked).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+        '401':
+          description: Missing, invalid or revoked credential.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Token scope below full, or not a workspace admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such key in a workspace the caller can reach.
           content:
             application/json:
               schema:

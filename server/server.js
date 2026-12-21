@@ -1916,6 +1916,17 @@ const PAIR_PER_MINUTE = 20;
 // matches both /api/provision and /api/provision/pair.
 app.use('/api/provision', provisionLimiter());
 /*
+ * #1194 zero-touch enrollment: a player exchanges an enrollment key for a new screen's credentials
+ * (routes/enroll.js). Unauthenticated, so it is limited per client NETWORK here (IPv6 folded to its
+ * /64, like pairing). Generous because a site switching on a rack of screens at once shares one NAT
+ * address, and every player backs off on 429; routes/enroll.js adds a per-key limit and a pause for
+ * a network that keeps presenting wrong keys.
+ */
+{
+  const { netKey: enrollNetKey } = require('./lib/pair-lockout');
+  app.use('/api/enroll', rateLimit(60000, 60, null, (req) => enrollNetKey(getClientIp(req)) || 'net:unknown'), require('./routes/enroll'));
+}
+/*
  * #827: an API token may pair a screen (POST /api/provision/pair only; the bare POST /api/provision
  * router stays JWT-only). A token request skips the PER-IP budget, which an installer pairing a
  * batch from one site network or NAT address would share with everyone else there, and gets the same

@@ -152,6 +152,10 @@ const NOT_WORKSPACE_SCOPED = Object.freeze({
   // 3.0 site cache: the cache BOX's own door, authenticated by its token. Its one write is that cache
   // row's status columns (disk, hits, last seen), which are display only and never replicated.
   'site-cache-node.js': 'site cache box status report, authenticated by the box token; writes only its own site_caches status columns',
+  // #1194: the player's zero-touch enrollment door, authenticated by an enrollment key. Keys are
+  // node-local (enrollment_keys is never replicated) and routes/enroll.js refuses a key whose
+  // workspace is a copy from another node, so this door never writes a copied workspace.
+  'enroll.js': 'player zero-touch enrollment, authenticated by a node-local enrollment key; a key whose workspace is a copy is refused (routes/enroll.js isCopiedWorkspace)',
   'screen-share-guest.js': '3.0 meeting-room screen share join: spends an in-memory code and mints an in-memory session on the node the screen is connected to; writes no workspace row (only the activity_log audit line)',
 });
 
