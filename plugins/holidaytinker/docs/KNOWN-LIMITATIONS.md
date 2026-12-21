@@ -53,7 +53,8 @@
 ## The Christmas cabin (0.11)
 
 - **Page size.** Cabin pages (fireplace, countdown, whole experience, demo) carry the two
-  illustrations as data: URLs, about 0.85 MB of HTML. It is cached by players (the render is
+  illustrations as data: URLs, about 1.0 MB of HTML (about 0.7 MB on the wire when the proxy
+  compresses it, as nginx on alpha does). It is cached by players (the render is
   immutable), so this is once per widget per screen, but the first load on a slow link takes longer.
 - **Memory.** While the cabin shows, the page holds about 20 MB of decoded artwork and canvases
   (13 MB on Low power), shared by every cabin scene and released when the page closes. Start
