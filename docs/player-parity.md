@@ -188,11 +188,19 @@ the same payload either way.
 | | Android | Web player (browser, webOS) | Tizen | Pi / Windows |
 |---|---|---|---|---|
 | The clip coming in, during a transition | The default Crossfade (no dip to black) fades the held outgoing frame out over the clip, which is already playing. Any other effect wipes into the clip's first frame (extracted from the file), and the clip starts when the wipe lands, covered by that same frame until it renders (it used to show the outgoing frame again for a moment). A wipe that never draws hard-cuts after its length plus 1.5 s. | Plays through the wipe: the wipe draws its current frame each time (`runGlWipe` `live`). A device too slow to copy a frame in 30 ms holds that frame for the rest of the wipe. Where a video frame cannot be read (a hardware plane) a video change hard-cuts, as before. | Where the clip's picture can be read, it plays through the wipe. On the Tizen 4.0 and 7.0 emulators `<video>` is on a hardware plane and gives no picture, so a video change cuts as soon as the clip can show (about 200 to 300 ms) instead of about 800 ms of black | ✅ live snapshots of both slots (`TransitionRunner`) |
-| The wait before the change | Standard: the clip is prepared at the change, the outgoing frame is held meanwhile. "Images and videos": prepared ahead on the second player. | Standard: loaded at the change (the outgoing frame stays up). "Images and videos": loaded ahead in a hidden `<video>` (this was broken: every cached clip warmed that way failed and was skipped). | loaded at the change | Standard: loaded into the back slot at the change; "Images and videos": ahead |
+| The wait before the change | Standard: the clip is prepared at the change, the outgoing frame is held meanwhile. "Images and videos": prepared ahead on the second player. | Standard: a clip a transition leads into loads in the last 3 s of the clip before it (full screen and in a zone), where the browser reports at least 4 GB; otherwise loaded at the change (the outgoing frame stays up). "Images and videos": loaded ahead in a hidden `<video>` (this was broken: every cached clip warmed that way failed and was skipped). | loaded at the change | Standard: loaded into the back slot at the change; "Images and videos": ahead |
 | What the transition leaves uncovered (a clip that does not fill the screen) | The screen's background colour (it was black during a wipe). The outgoing clip keeps the fit it was shown with, in the wipe and in the held frame (a cover clip used to get bars for the length of the change). | The screen's background colour (it was black during a wipe). | The screen's background colour (it was black during a wipe) | ❓ not checked |
 
 A letterbox that is the item's fit (contain on a screen of another shape) is expected, before,
 during and after the change; what changed is that the change itself adds nothing to it.
+
+Loading the clip a transition goes into near the end of the clip before it, on Standard
+(docs/player-preload.md, "A transition into a clip, on Standard"), is in the web player only,
+where the browser reports at least 4 GB of memory (in practice Chrome or Edge on a PC or mini PC;
+Safari and Firefox do not report it, and TV engines usually report less or nothing). Android,
+Tizen and the Pi / Windows players still prepare it at the change on Standard; on Android and the
+native players "Images and videos" prepares it ahead. A layout zone on the web player gets it too;
+"Images and videos" did not load a zone's next clip ahead before.
 
 `playback.bundle` is an uploaded HTML bundle (`.wgt` / `.zip`) played as a playlist item. It means
 the player can **mount** one — today that is the server's flattened single-document render at
