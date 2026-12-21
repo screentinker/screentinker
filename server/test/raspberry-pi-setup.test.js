@@ -522,3 +522,45 @@ test('the clock is set BEFORE the native player starts, and on the kiosk paths t
   }
   assert.ok(SRC.lastIndexOf('st_setup_clock "$SERVER_URL"') > SRC.indexOf('# 8. Kiosk launcher supervision'), 'kiosk installs set it too');
 });
+
+/*
+ * #1194 zero-touch enrollment: `--enroll KEY` (with --native) reaches `screentinker-pi setup`, which
+ * writes the key to /etc/screentinker-pi/enroll.key (native/tests/test_enrollment.py covers that side).
+ * Runs the installer's REAL argument parser, key check and setup-argument block.
+ */
+function runEnrollArgs(args) {
+  const start = SRC.indexOf('while [[ $# -gt 0 ]]; do');
+  const parse = SRC.slice(start, SRC.indexOf('\ndone\n', start) + 6);
+  const check = SRC.match(/ {4}if \[ -n "\$ENROLL_KEY" \] && [^\n]*\n[^\n]*\n {4}fi\n/);
+  const tz = SRC.match(/ {4}TZ_ARGS=\(\)\n[\s\S]*?TZ_ARGS\+=\(--enroll "\$ENROLL_KEY"\)\n/);
+  assert.ok(start > 0 && check && tz, 'the --enroll blocks are where this test expects them');
+  const script = [
+    'set -euo pipefail',
+    'PLAYER_ONLY=false; NATIVE=false; NATIVE_MODE=""; SERVER_URL=""; AUDIENCE=""; TIMEZONE=""; ENROLL_KEY=""',
+    'err() { echo "ERR $1"; exit 3; }',
+    parse, check[0], tz[0],
+    'screentinker-pi() { echo "setup-args: $*"; }',
+    'screentinker-pi setup "$SERVER_URL" --mode lite "${TZ_ARGS[@]}"',
+  ].join('\n');
+  try {
+    return execFileSync('bash', ['-c', script, 'installer', ...args], { encoding: 'utf8' }).trim();
+  } catch (e) {
+    return String(e.stdout || '').trim();
+  }
+}
+
+test('#1194: --enroll KEY is passed to screentinker-pi setup; no key, no flag', () => {
+  const key = 'ste_' + 'Ab-_'.repeat(10) + 'xyz';
+  assert.equal(runEnrollArgs(['--native', 'https://st.example', '--enroll', key, '--timezone', 'America/Chicago']),
+    `setup-args: setup https://st.example --mode lite --timezone America/Chicago --enroll ${key}`);
+  assert.equal(runEnrollArgs(['--native', 'https://st.example']), 'setup-args: setup https://st.example --mode lite');
+});
+
+test('#1194: a value that is not an enrollment key is refused before anything is installed', () => {
+  for (const bad of ['hunter2', 'st_' + 'a'.repeat(44), 'ste_' + 'a'.repeat(42) + ';', '']) {
+    const out = runEnrollArgs(['--native', 'https://st.example', '--enroll', bad]);
+    if (bad === '') assert.match(out, /^setup-args: /, 'an empty value is no key at all');
+    else assert.match(out, /^ERR --enroll takes an enrollment key/, bad);
+  }
+  assert.match(SRC, /--enroll KEY {9}with --native: a zero-touch enrollment key/, 'documented in --help');
+});

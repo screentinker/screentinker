@@ -3,6 +3,7 @@
 
   screentinker-pi setup URL [--name NAME] [--mode lite|desktop] [--user USER]      (mode: detected)
                             [--allow-package-install] [--state-dir DIR]     (as root)
+                            [--enroll KEY]   zero-touch: the panel adds itself to the key's workspace
   screentinker-pi run                  start the player in the foreground (what the service runs)
   screentinker-pi status               show configuration and service state
   screentinker-pi unpair               forget this panel's pairing (as root, or as the player user)
@@ -27,6 +28,7 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import shutil
 import struct
 import subprocess
@@ -37,6 +39,10 @@ import zipfile
 
 LIB = "/usr/lib/screentinker-pi"
 SYSTEM_CONFIG = "/etc/screentinker-pi/config.json"
+# #1194: the zero-touch enrollment key, beside config.json but NOT in it: config.json is world
+# readable (0644) and `status` prints it; this file is root:screentinker 0640, so only the player reads it.
+ENROLL_KEY_FILE = "/etc/screentinker-pi/enroll.key"
+ENROLL_KEY_RE = re.compile(r"^ste_[A-Za-z0-9_-]{43}$")
 SERVICE = "screentinker-pi"
 # Root-owned on purpose: the player imports code from here, so the player user (and with it the
 # dashboard's remote shell) must not be able to write it — nor any directory above it, which is why
@@ -264,6 +270,9 @@ def cmd_setup(args):
     cfg["mode"] = mode
     setup_clock(cfg["server_url"], args.timezone)
     cfg["allow_package_install"] = bool(args.allow_package_install)
+    enroll = getattr(args, "enroll", None)
+    if enroll:
+        write_enroll_key(enroll)
     if mode == "desktop":
         user = args.user or desktop_login_user()
         if not user:
@@ -283,7 +292,33 @@ def cmd_setup(args):
         print("Lite mode: the player runs as a system service on the display (screentinker-pi.service).")
     save_cfg(cfg)
     print("Server: %s" % cfg["server_url"])
-    print("A pairing code will appear on screen; enter it in the dashboard (Displays → Add display).")
+    if enroll:
+        print("Enrollment key set: the display adds itself to the key's workspace when the player starts.")
+    else:
+        print("A pairing code will appear on screen; enter it in the dashboard (Displays → Add display).")
+
+
+def write_enroll_key(key, path=None, chown=os.chown, group=None):
+    """#1194: store the enrollment key for the player, readable by root and the player's group only.
+    Refused when it is not shaped like a key, so a typo fails here and not silently on the panel."""
+    key = (key or "").strip()
+    if not ENROLL_KEY_RE.match(key):
+        sys.exit("--enroll takes an enrollment key (ste_ followed by 43 characters), from the dashboard: "
+                 "Settings > Zero-touch enrollment")
+    path = path or ENROLL_KEY_FILE
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+    with os.fdopen(fd, "w") as f:
+        f.write(key + "\n")
+    os.chmod(tmp, 0o640)
+    try:
+        import grp
+        gid = grp.getgrnam(group or "screentinker").gr_gid
+        chown(tmp, 0, gid)
+    except (KeyError, ImportError, OSError):
+        pass   # no screentinker group (a dev box): root-only, which a root-run player still reads
+    os.replace(tmp, path)
 
 
 def cmd_autostart(args):
@@ -311,6 +346,10 @@ def cmd_autostart(args):
 
 def cmd_status(args):
     cfg = load_cfg()
+    if cfg.get("enrollment_key"):
+        cfg["enrollment_key"] = str(cfg["enrollment_key"])[:12] + "... (hidden)"
+    if os.path.exists(ENROLL_KEY_FILE):
+        cfg["enroll_key_file"] = ENROLL_KEY_FILE
     print(json.dumps(cfg, indent=1) if cfg else "not configured (sudo screentinker-pi setup URL)")
     sh("systemctl", "--no-pager", "status", SERVICE)
 
@@ -321,7 +360,9 @@ def cmd_unpair(args):
         if os.path.exists(p):
             with open(p) as f:
                 st = json.load(f)
-            for k in ("device_id", "device_token", "paired", "pairing_code", "cached_payload"):
+            # enrollment_key_used too (#1194): an operator who unpairs on purpose wants a panel that
+            # still has a valid enrollment key to add itself again.
+            for k in ("device_id", "device_token", "paired", "pairing_code", "cached_payload", "enrollment_key_used"):
                 st.pop(k, None)
             with open(p, "w") as f:
                 json.dump(st, f)
@@ -601,6 +642,9 @@ def main():
     s.add_argument("--timezone", help="IANA zone, e.g. America/Chicago (default: kept, or detected if it is still the image default)")
     s.add_argument("--allow-package-install", action="store_true",
                    help="let the dashboard install ANY .deb (maintainer scripts run as root)")
+    s.add_argument("--enroll", metavar="KEY",
+                   help="zero-touch enrollment key from the dashboard (Settings > Zero-touch enrollment): "
+                        "the panel adds itself to that workspace instead of showing a pairing code")
     sub.add_parser("run", help="start the player; any further options (--server, -v, --windowed) pass through")
     sub.add_parser("autostart")
     sub.add_parser("status")

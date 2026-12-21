@@ -836,6 +836,9 @@ class App:
                 self.show_status("config.json has a mistake", problem)
             else:
                 self.show_status("No server configured", ops.no_server_hint())
+        elif what == "enrolling":
+            # #1194: an enrollment key from the installer is being exchanged for this panel's identity.
+            self.show_status("Adding this display to its workspace", "Using the enrollment key from the installer")
         elif what == "pairing":
             self.stage.set("pairingCode", str(detail or ""))
             if not self.engine.playing or not self.engine.controller.has_content_on_screen:

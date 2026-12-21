@@ -16,8 +16,10 @@ except here the fix is to point ST_STATE_DIR at a persistent partition, which th
 --state-dir option does.
 """
 
+import hashlib
 import json
 import os
+import re
 import tempfile
 import threading
 
@@ -67,6 +69,18 @@ def configured_display(cfg, instance=""):
         d = str(d).strip() if d is not None else ""
         return d or None
     return None
+
+
+ENROLL_KEY_RE = re.compile(r"^ste_[A-Za-z0-9_-]{43}$")
+
+
+def enroll_key_path():
+    """The installer's enrollment key file, beside config.json (see Config.enrollment_key)."""
+    return os.path.join(os.path.dirname(SYSTEM_CONFIG) or ".", "enroll.key")
+
+
+def enrollment_key_digest(key):
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
 def system_config():
@@ -171,6 +185,34 @@ class Config:
     @property
     def is_paired(self):
         return bool(self.get("paired")) and bool(self.device_id)
+
+    # --- #1194 zero-touch enrollment ----------------------------------------------------------
+    @property
+    def enrollment_key(self):
+        """The enrollment key this panel may add itself with, or "" (docs/zero-touch-enrollment.md).
+
+        From the installer's side only, never the player's own state: `enroll.key` beside config.json
+        (what `screentinker-pi setup --enroll KEY` writes, readable by the player's group only), or
+        "enrollment_key" in config.json (what a Windows or macOS admin, or an MDM profile, drops in).
+        A key this panel has already presented (enrollment_key_used holds its SHA-256) is "", so a
+        screen deleted from the dashboard does not add itself back on the next start; `screentinker-pi
+        unpair` forgets that, for an operator who wants it to enroll again."""
+        key = ""
+        try:
+            with open(enroll_key_path(), encoding="utf-8-sig") as f:
+                key = f.read().strip()
+        except OSError:
+            key = ""
+        if not key:
+            key = str(self._system.get("enrollment_key") or "").strip()
+        if not ENROLL_KEY_RE.match(key):
+            return ""
+        if self.get("enrollment_key_used") == enrollment_key_digest(key):
+            return ""
+        return key
+
+    def mark_enrollment_key_used(self, key):
+        self.set("enrollment_key_used", enrollment_key_digest(key))
 
     def clear_identity(self):
         """Server rejected us (unpaired / auth-error): forget the credentials, keep everything else."""
