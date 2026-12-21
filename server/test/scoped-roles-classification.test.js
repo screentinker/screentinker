@@ -37,6 +37,7 @@ const FILE_MOUNTS = Object.freeze({
   'routes/mesh.js': '/api/mesh',
   'routes/mesh-enroll.js': '/api/mesh',
   'routes/media.js': '/media',
+  'routes/enroll.js': '/api/enroll',
 });
 
 function mountOfFile(rel) {

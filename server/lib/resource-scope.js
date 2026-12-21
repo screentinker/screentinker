@@ -96,6 +96,7 @@ const ROUTERS = Object.freeze({
   '/api/zapier': { mode: 'refused', why: 'its actions switch screens and playlists' },
   '/api/display-power-schedules': { mode: 'refused', why: 'screen power schedules' },
   '/api/device-endpoints': { mode: 'refused', why: 'screen endpoints' },
+  '/api/enrollment-keys': { mode: 'refused', why: 'enrollment keys add screens (and their group and playlist) to the workspace; workspace admins only, and an admin is never scoped' },
   // JWT_ONLY_ROUTERS with tenancy
   '/api/stream-out': { mode: 'refused', why: 'stream out plays content and playlists' },
   '/api/ai/hosted': { mode: 'refused', why: 'AI generation saves into content and slides' },
@@ -187,6 +188,7 @@ const APP_ROUTES = Object.freeze({
   '/api/device': { mode: 'device', why: 'player exit and audio guide' },
   '/api/pair-qr.png': { mode: 'device', why: 'a pairing QR picture' },
   '/api/trigger': { mode: 'device', why: 'trigger ingress to screens on the LAN' },
+  '/api/enroll': { mode: 'device', why: 'a player exchanges an enrollment key for a new screen, authenticated by the key, never a member session (routes/enroll.js); the key\'s creator must still administer the workspace (lib/enrollment-keys.js creatorMayEnroll), and admins are never scoped' },
   '/api/mesh': { mode: 'untenanted', why: 'mesh hub and enrollment: platform staff and MSP client grants, not workspace members' },
   '/api/status': { mode: 'account', why: 'server status and the platform backup' },
   '/api/status/export': { mode: 'refused', why: 'Export my data and the workspace export', check: 'routes/status.js' },
