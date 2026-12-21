@@ -325,15 +325,72 @@ function scopedWorkspaceIds(db, userId, role) {
 }
 
 /*
- * Do playlists outside this scope use any of these content rows (of the scope's workspace)? As an
- * item, in a published version (which holds what nested and smart playlists put there), or by their
- * smart rules (lib/smart-playlist.js ungrantedSmartChange with the rows gone). For deleting content.
+ * Every column of the schema that holds a content id (a foreign key to content, or a column named
+ * *content_id or *_content), and what deleting the content does to it for a scoped person.
+ *   use  something the person cannot reach uses the item (screens, schedules, walls, corporate slots,
+ *        stream outputs, the brand kit, syncs and data sources, content requests: kinds refused to
+ *        them), so the delete is refused. 'scan' marks a column of JSON text, scanned for the id.
+ *   own  the item's own records (history, metrics, caches, its storage copies, its own link to a
+ *        source), which go or stay with it and change nothing anyone else plays.
+ * playlist_items is judged apart: granted playlists may lose the item, others may not.
+ * test/scoped-roles-bypass.test.js fails on a column that is in the schema and not here.
+ */
+const CONTENT_REFERENCES = Object.freeze({
+  'playlist_items.content_id': 'playlists',
+  'assignments.content_id': 'use',
+  'schedules.content_id': 'use',
+  'devices.default_content_id': 'use',
+  'device_settings.default_content_id': 'use',
+  'video_walls.content_id': 'use',
+  'corporate_slots.fallback_content_id': 'use',
+  'stream_outputs.audio_content_id': 'use',
+  'brand_kits.logo_content_id': 'use',
+  'cloud_folder_items.content_id': 'use',
+  'cloud_folder_playlists.frozen_content': 'scan',
+  'data_source_images.content_id': 'use',
+  'data_source_image_fields.content_id': 'use',
+  'content_requests.content_id': 'use',
+  'play_logs.content_id': 'own',
+  'play_log_hourly.content_id': 'own',
+  'agency_notifications.content_id': 'own',
+  'mesh_content_provenance.origin_content_id': 'own',
+  'mesh_content_provenance.local_content_id': 'own',
+  'mesh_content_cache.content_id': 'own',
+  'ai_credit_reservations.content_id': 'own',
+  'content_locations.content_id': 'own',
+  'a11y_media_checks.content_id': 'own',
+  'content_video_variants.content_id': 'own',
+  'content_image_as_video_variants.content_id': 'own',
+  'sssp3_fit_renditions.content_id': 'own',
+  'content_video_posters.content_id': 'own',
+  'content_audio_tracks.content_id': 'own',
+  'canva_links.content_id': 'own',
+  'cloud_folder_removed.content_id': 'own',
+});
+/*
+ * JSON text that names content ids in kinds a scoped person cannot reach: published playlist versions
+ * (judged apart, granted ones excepted), widgets and their drafts, slide decks, stream output sound
+ * pads, and the content a removed cloud folder froze. Each is read once and scanned for the ids.
+ */
+const CONTENT_TEXT_SOURCES = Object.freeze([
+  { sql: 'SELECT config AS a, draft_config AS b FROM widgets WHERE workspace_id = ? OR workspace_id IS NULL' },
+  { sql: 'SELECT doc AS a, NULL AS b FROM slide_decks WHERE workspace_id = ?' },
+  { sql: 'SELECT audio_mix AS a, NULL AS b FROM stream_outputs WHERE workspace_id = ?' },
+  { sql: 'SELECT p.frozen_content AS a, NULL AS b FROM cloud_folder_playlists p JOIN cloud_folders f ON f.id = p.folder_id WHERE f.workspace_id = ?' },
+]);
+
+/*
+ * Is any of these content rows (of the scope's workspace) used by something outside this scope? As an
+ * item of a playlist that is not granted, in such a playlist's published version or composition
+ * (which hold what nested and smart playlists put there), by its smart rules (lib/smart-playlist.js
+ * ungrantedSmartChange with the rows gone), or by any kind CONTENT_REFERENCES marks 'use' or the
+ * text sources name. For deleting content: every one of those would be deleted, cleared or left
+ * dangling by the delete (routes/content.js purgeContentRow and the foreign keys).
  *
  * ⚠️ A FIXED NUMBER OF STATEMENTS FOR THE WHOLE BATCH. A delete of 500 items used to scan every
  * playlist's published version once per item (seconds of blocked event loop with large snapshots):
- * here the ids go in as one JSON list, every ungranted published version is read once and scanned
- * once for ids, and the smart rules are judged once for all rows. test/scoped-roles-inprocess.test.js
- * holds the statement count.
+ * here the ids go in as one JSON list, each text source is read once and scanned once for ids, and
+ * the smart rules are judged once for all rows. test/scoped-roles-inprocess.test.js holds the count.
  */
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 function contentUsedOutside(db, scope, rows) {
@@ -341,14 +398,36 @@ function contentUsedOutside(db, scope, rows) {
   const ids = rows.map((r) => r.id);
   const idList = JSON.stringify(ids);
   const granted = JSON.stringify([...scope.playlists]);
+  const want = new Set(ids.map((id) => String(id).toLowerCase()));
+  const names = (text) => { const found = text ? String(text).match(UUID_IN_TEXT) : null; return !!found && found.some((x) => want.has(x.toLowerCase())); };
+
   if (db.prepare(`SELECT 1 FROM playlist_items WHERE content_id IN (SELECT value FROM json_each(?))
                    AND playlist_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(idList, granted)) return true;
-  const want = new Set(ids.map((id) => String(id).toLowerCase()));
+  // Every 'use' column of a table this database has, in one statement.
+  const have = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
+  const uses = Object.entries(CONTENT_REFERENCES).filter(([, k]) => k === 'use').map(([tc]) => tc.split('.')).filter(([t]) => have.has(t));
+  if (uses.length) {
+    const sql = uses.map(([t, c]) => `EXISTS (SELECT 1 FROM ${t} WHERE ${c} IN (SELECT value FROM json_each(?)))`).join(' OR ');
+    // security-ok(sql-dynamic): table and column names come only from the frozen CONTENT_REFERENCES keys; the ids are bound
+    if (db.prepare(`SELECT (${sql}) AS used`).get(...uses.map(() => idList)).used) return true;
+  }
   // The workspace's own playlists: the ones a delete scrubs (routes/content.js purgeContentRow).
-  for (const p of db.prepare(`SELECT published_snapshot FROM playlists WHERE workspace_id = ? AND published_snapshot IS NOT NULL
-                               AND id NOT IN (SELECT value FROM json_each(?))`).iterate(scope.workspaceId, granted)) {
-    const found = String(p.published_snapshot).match(UUID_IN_TEXT);
-    if (found && found.some((x) => want.has(x.toLowerCase()))) return true;
+  let pl;
+  try {
+    pl = db.prepare(`SELECT published_snapshot AS a, published_composable AS b FROM playlists WHERE workspace_id = ?
+                      AND (published_snapshot IS NOT NULL OR published_composable IS NOT NULL)
+                      AND id NOT IN (SELECT value FROM json_each(?))`);
+  } catch (e) {
+    if (!missingSchema(e)) throw e;
+    pl = db.prepare(`SELECT published_snapshot AS a, NULL AS b FROM playlists WHERE workspace_id = ? AND published_snapshot IS NOT NULL
+                      AND id NOT IN (SELECT value FROM json_each(?))`);
+  }
+  for (const r of pl.iterate(scope.workspaceId, granted)) if (names(r.a) || names(r.b)) return true;
+  for (const src of CONTENT_TEXT_SOURCES) {
+    let stmt;
+    // security-ok(sql-dynamic): src.sql is one of the fixed strings of the frozen CONTENT_TEXT_SOURCES
+    try { stmt = db.prepare(src.sql); } catch (e) { if (missingSchema(e)) continue; throw e; }
+    for (const r of stmt.iterate(scope.workspaceId)) if (names(r.a) || names(r.b)) return true;
   }
   return require('./smart-playlist').ungrantedSmartChange(db, scope, rows.map((r) => ({ before: r, after: null })));
 }
@@ -528,7 +607,7 @@ function pagesHiddenByScope(corePageIds) { return corePageIds.filter((p) => !SCO
 module.exports = {
   SCOPE_MODES, GRANT_KINDS, MAX_GRANTS, SCOPE_PAGES, ROUTERS, APP_ROUTES, AWARE, REFUSED,
   refusedBody, folderRequiredBody, reviewUnavailableBody, smartPlaylistBody,
-  scopeForUser, scopeForUserId, scopeFor, isScoped, scopedAnywhere, scopedWorkspaceIds, membershipChanged, scopesChangedIn, contentUsedOutside, hasLimitedGroups,
+  scopeForUser, scopeForUserId, scopeFor, isScoped, scopedAnywhere, scopedWorkspaceIds, membershipChanged, scopesChangedIn, contentUsedOutside, hasLimitedGroups, CONTENT_REFERENCES,
   contentInScope, folderInScope, playlistInScope, contentAllowed, playlistAllowed, folderAllowed,
   contentSql, playlistSql, folderSql,
   classify, scopeGate, blockedOutsideAware,

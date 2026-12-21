@@ -521,6 +521,76 @@ test('SORT/LIMIT: renaming an item a NON-granted smart playlist sorts by name is
   }
 });
 
+function insertRow(table, values) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  const row = {};
+  for (const c of cols) {
+    if (values[c.name] !== undefined) row[c.name] = values[c.name];
+    else if (c.notnull && c.dflt_value == null && !c.pk) row[c.name] = /INT|REAL/i.test(c.type) ? 0 : 'x';
+    else if (c.pk && /TEXT/i.test(c.type)) row[c.name] = crypto.randomUUID();
+  }
+  const keys = Object.keys(row);
+  db.prepare(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => row[k]));
+}
+
+test('DELETE-CASCADE: content a schedule, assignment, standby, wall or widget uses is not deleted by a scoped person', async () => {
+  const A = U.owner.ws;
+  const dev = crypto.randomUUID();
+  db.prepare(`INSERT INTO devices (id, name, status, workspace_id, user_id, device_token, client_type, platform, created_at)
+              VALUES (?, 'SECRET screen', 'offline', ?, ?, ?, 'pi', 'Linux/Debian 12', strftime('%s','now'))`).run(dev, A, U.owner.id, crypto.randomBytes(32).toString('hex'));
+  const schedCols = db.prepare('PRAGMA table_info(schedules)').all().map((c) => c.name);
+  const uses = {
+    schedule: (id) => insertRow('schedules', { device_id: dev, content_id: id, user_id: U.owner.id, ...(schedCols.includes('workspace_id') ? { workspace_id: A } : {}), start_time: '00:00', end_time: '23:59' }),
+    assignment: (id) => insertRow('assignments', { device_id: dev, content_id: id }),
+    standby: (id) => db.prepare('UPDATE devices SET default_content_id = ? WHERE id = ?').run(id, dev),
+    wall: (id) => insertRow('video_walls', { id: crypto.randomUUID(), user_id: U.owner.id, workspace_id: A, name: 'SECRET wall', content_id: id }),
+    widget: (id) => insertRow('widgets', { id: crypto.randomUUID(), user_id: U.owner.id, workspace_id: A, widget_type: 'slide', name: 'SECRET slide', config: JSON.stringify({ background_content_id: id }) }),
+  };
+  const kept = [];
+  for (const [kind, use] of Object.entries(uses)) {
+    const item = addContent(`${kind}.txt`, F.lobby);
+    db.prepare("UPDATE content SET mime_type = 'application/pdf' WHERE id = ?").run(item);   // no smart rule reads it
+    use(item);
+    const del = await api('DELETE', `/api/content/${item}`, undefined, U.editor.jwt, A);
+    assert.equal(del.status, 409, `${kind}: ${JSON.stringify(del.body)}`);
+    assert.equal(del.body.code, 'scope_content_in_use');
+    assert.ok(!JSON.stringify(del.body).includes('SECRET'));
+    assert.ok(db.prepare('SELECT 1 FROM content WHERE id = ?').get(item), `${kind}: the item stays`);
+    kept.push(item);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schedules WHERE content_id = ?').get(kept[0]).n, 1, 'the schedule stays');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM assignments WHERE content_id = ?').get(kept[1]).n, 1, 'the assignment stays');
+  assert.equal(db.prepare('SELECT default_content_id FROM devices WHERE id = ?').get(dev).default_content_id, kept[2]);
+  // A batch holding one of them is refused as a whole.
+  const free = addContent('free.txt', F.lobby);
+  db.prepare("UPDATE content SET mime_type = 'application/pdf' WHERE id = ?").run(free);
+  assert.equal((await api('POST', '/api/content/batch/delete', { ids: [free, kept[0]] }, U.editor.jwt, A)).status, 409);
+  assert.ok(db.prepare('SELECT 1 FROM content WHERE id = ?').get(free));
+  // Control: in-scope content nothing else uses still deletes.
+  assert.equal((await api('DELETE', `/api/content/${free}`, undefined, U.editor.jwt, A)).status, 200);
+  // An unscoped editor is not affected.
+  assert.equal((await api('DELETE', `/api/content/${kept[0]}`, undefined, U.hq.jwt, A)).status, 200);
+});
+
+test('DRAFT: in a review workspace a scoped person\'s draft cannot carry a change an ungranted smart playlist would see', async () => {
+  const A = U.owner.ws;
+  const item = addContent('draft-me.png', F.lobby);
+  const sp = await smartPlaylist('SECRET smart video', [{ field: 'type', op: 'is', value: 'video' }]);
+  db.prepare('UPDATE workspaces SET require_approval = 1 WHERE id = ?').run(A);
+  try {
+    const r = await api('PUT', `/api/content/${item}`, { mime_type: 'video/mp4' }, U.editor.jwt, A);
+    assert.equal(r.status, 403, JSON.stringify(r.body));
+    assert.equal(r.body.code, 'scope_smart_playlist');
+    assert.equal(db.prepare('SELECT draft_json FROM content WHERE id = ?').get(item).draft_json, null, 'no draft was written');
+    // A playback change no smart rule reads still lands in the draft.
+    const ok = await api('PUT', `/api/content/${item}`, { captions_enabled: true }, U.editor.jwt, A);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  } finally {
+    db.prepare('UPDATE workspaces SET require_approval = 0 WHERE id = ?').run(A);
+  }
+  assert.equal((await api('DELETE', `/api/playlists/${sp}`, undefined, U.owner.jwt, A)).status, 200);
+});
+
 async function dashboardSocket(jwt) {
   const io = require('socket.io-client');
   const sw = await api('POST', '/api/auth/switch-workspace', { workspace_id: U.owner.ws }, jwt);
@@ -731,4 +801,24 @@ test('audit: every writer of workspace or organization memberships re-applies th
   }
   for (const k of Object.keys(ROLE_WRITERS_EXEMPT)) if (!seen.has(k)) problems.push(`${k}: exempt but writes no membership now (remove it)`);
   assert.deepEqual(problems, [], 'Call require(\'../lib/resource-scope\').membershipChanged(userId) after the write (or exempt the handler with a reason).');
+});
+
+/*
+ * Every column of the schema that holds a content id is classified in lib/resource-scope.js
+ * CONTENT_REFERENCES: something a scoped person's delete must not take away ('use', 'scan',
+ * 'playlists'), or the item's own records ('own'). A new table referencing content fails here until
+ * someone has decided which.
+ */
+test('audit: every column that references content is classified for a scoped person\'s delete', () => {
+  const rscope = require('../lib/resource-scope');
+  const found = [];
+  for (const { name: t } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'mesh_cl_%'").all()) {
+    const cols = new Set(db.prepare(`PRAGMA foreign_key_list("${t}")`).all().filter((f) => f.table === 'content').map((f) => f.from));
+    for (const c of db.prepare(`PRAGMA table_info("${t}")`).all()) if (/content_id$|_content$/.test(c.name)) cols.add(c.name);
+    for (const c of cols) found.push(`${t}.${c}`);
+  }
+  const missing = found.filter((k) => !rscope.CONTENT_REFERENCES[k]);
+  assert.deepEqual(missing, [], 'Classify each in CONTENT_REFERENCES (lib/resource-scope.js) and docs/scoped-roles.md');
+  const gone = Object.keys(rscope.CONTENT_REFERENCES).filter((k) => !found.includes(k));
+  assert.deepEqual(gone, [], 'CONTENT_REFERENCES names a column the schema no longer has');
 });

@@ -1676,9 +1676,17 @@ router.put('/:id', (req, res) => {
     if (v !== Number(content.video_prerotated || 0)) { updates.push('video_prerotated = ?'); values.push(v); prerotatedChanged = true; }
   }
 
-  if (updates.length > 0) {
-    // #1192: the row as it would be, compared against the smart playlists the person cannot reach.
-    const after = { ...content };
+  /*
+   * #1192: the row as it would be, compared against the smart playlists the person cannot reach. The
+   * draft counts too: under review, a playback field (the type, the URL) lands in draft_json and an
+   * admin's later publish makes it live, so it is judged now, as part of the item once that draft
+   * is published (lib/releases.js releaseContentDraft does not judge it again).
+   */
+  if (updates.length > 0 || Object.keys(draftPatch).length) {
+    let pending = {};
+    try { pending = (content.draft_json && JSON.parse(content.draft_json)) || {}; } catch (_) { pending = {}; }
+    const before = { ...content, ...(pending && typeof pending === 'object' ? pending : {}) };
+    const after = { ...before };
     let vi = 0;
     for (const u of updates) {
       const [col, rhs] = u.split(' = ').map((x) => x.trim());
@@ -1686,7 +1694,10 @@ router.put('/:id', (req, res) => {
       else if (/^-?\d+$/.test(rhs)) after[col] = Number(rhs);   // a literal, e.g. is_active = 1
       else after[col] = undefined;
     }
-    if (scopedSmartChangeRefused(req, [{ before: content, after }])) return res.status(403).json(rscope.smartPlaylistBody());
+    Object.assign(after, draftPatch);
+    if (scopedSmartChangeRefused(req, [{ before, after }])) return res.status(403).json(rscope.smartPlaylistBody());
+  }
+  if (updates.length > 0) {
     values.push(req.params.id);
     db.prepare(`UPDATE content SET ${updates.join(', ')} WHERE id = ?`).run(...values);
   }
