@@ -3173,6 +3173,7 @@
         state.timer = setTimeout(failed, 20000);
       };
       syncFestiveBed(playlist[currentIndex]);
+      // security-ok(url-sink): url is one of the two preset https station URLs or this server's /uploads/content/<file>, both checked in acceptFestiveSound
       el.src = url;
       el.onwaiting();
       const p = el.play();
