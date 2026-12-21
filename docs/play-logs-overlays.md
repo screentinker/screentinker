@@ -53,7 +53,9 @@ covered item is closed as cut short at `at`, and the cover gets a row: `trigger_
 `content_name` and `overlay_name` = `name`, `overlay_id` = `ref`, `content_id` NULL. A `cover_start`
 for something else while covered (the next scan) closes the first cover's row and opens a new one; the
 same `name` and `ref` again only extends it. A cover ended by `max_sec` is closed with `completed = 0`.
-`GET /api/status` shows the open cover, if any.
+`GET /api/status` shows the open cover, if any, with its `name` and `ref` (behind the local API secret).
+A cover's end is never logged before the start of the item it cut short: the player clamps its moment, and the
+server clamps every close (`ended_at >= started_at`, `duration_sec >= 0`).
 
 `cover_start` / `cover_end` are not device commands: no dashboard sends them, and they change nothing
 on screen. They are a list of their own on the panel (`LOCAL_API_PLAY_COMMANDS`), outside the
