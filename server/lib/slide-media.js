@@ -21,8 +21,10 @@ const { normalizeSlide } = require('./slide-render');
 // Element kinds whose content_id the renderer turns into a URL. 'video' is listed ahead of the kind
 // itself landing: an element normalised as something else never carries a rendered reference.
 const MEDIA_KINDS = new Set(['image', 'lettering', 'video']);
-// A slide holds at most 40 elements (MAX_ELEMENTS); this bounds the payload whatever the config says.
-const MAX_REFS = 48;
+// Bounds the payload whatever the config says. The ceiling from lib/slide-limits.js (#1277), like
+// the renderer's element bound: the instance limit is checked on write, so a slide published under
+// a higher SLIDE_MAX_ELEMENTS keeps every picture cached offline after the limit is lowered.
+const MAX_REFS = require('./slide-limits').CEILING.refs;
 
 function slideContentIds(rawConfig) {
   let slide;
@@ -93,4 +95,4 @@ function mediaRevSalt(media) {
   return newest;
 }
 
-module.exports = { slideContentIds, slideMediaFor, mediaRevSalt, MEDIA_KINDS };
+module.exports = { slideContentIds, slideMediaFor, mediaRevSalt, MEDIA_KINDS, MAX_REFS };

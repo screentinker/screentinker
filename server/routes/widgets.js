@@ -222,6 +222,21 @@ function rssFeedCredentialsError(type, config) {
 }
 
 // Create widget in the caller's current workspace.
+/*
+ * #1277: a slide widget written through this API is held to the server's per-slide limit
+ * (SLIDE_MAX_ELEMENTS, lib/slide-limits.js), like a deck save. Refused with 422, never cut down:
+ * the renderer bounds a slide only at the much larger ceiling, so storing it as sent and drawing
+ * fewer elements would be the silent loss #1277 is about.
+ */
+function oversizedSlide(res, widgetType, config) {
+  if (widgetType !== 'slide' || !config || typeof config !== 'object' || Array.isArray(config)) return false;
+  const limits = require('../lib/slide-limits');
+  const problem = limits.checkSlide(config.template, config.fields);
+  if (!problem) return false;
+  res.status(422).json(limits.errorBody(problem));
+  return true;
+}
+
 router.post('/', (req, res) => {
   if (!req.workspaceId) return res.status(403).json({ error: 'No workspace context. Switch to a workspace before creating widgets.' });
   if (denyReadOnly(req, res)) return;   // a read-only member cannot create (PUT/DELETE use checkWidgetWrite)
@@ -247,6 +262,7 @@ router.post('/', (req, res) => {
   if (widget_type === 'cap_alert') {
     return res.status(400).json({ error: 'Create emergency alert cards from Emergency feeds' });
   }
+  if (oversizedSlide(res, widget_type, config)) return;
   const tzErr = validateTimezone(config);
   if (tzErr) return res.status(400).json({ error: tzErr });
   const feedErr = rssFeedCredentialsError(widget_type, config);
@@ -449,6 +465,7 @@ router.put('/:id', (req, res) => {
       return res.status(e.status || 400).json({ error: e.message, param: e.param });
     }
   }
+  if (config && oversizedSlide(res, widget.widget_type, config)) return;
   const tzErr = validateTimezone(config);
   if (tzErr) return res.status(400).json({ error: tzErr });
   const feedErr = rssFeedCredentialsError(widget.widget_type, config);

@@ -62,7 +62,8 @@ test('Insert Variable lists the keys the source has, not a fixed calendar list',
 
 test('the toolbar Add keeps the same element cap as paste', () => {
   const add = slidesSrc.slice(slidesSrc.indexOf("closest('[data-add]')"), slidesSrc.indexOf("closest('[data-add]')") + 600);
-  assert.match(add, /MAX_ELEMENTS/);
+  // #1277: the cap is the server's (deck.limits), read through maxElements() by both.
+  assert.match(add, /maxElements\(\)/);
 });
 
 test('A.I. Generate records an undo step', () => {

@@ -290,6 +290,39 @@ so changing **Shape** and saving changes nothing on screens until you publish.
 Deleting a deck but keeping its playlist keeps the main layout playing everywhere; screens that
 played an extra shape switch to the main layout.
 
+## How much a slide holds
+
+A slide holds up to **40 elements** by default, with up to 60 text fields and 48 different
+pictures or clips: what every player, down to a 2 GB stick or an old TV, draws smoothly. A server
+administrator can raise it with `SLIDE_MAX_ELEMENTS` (#1277), to one of three presets:
+
+| `SLIDE_MAX_ELEMENTS` | Elements | Text fields | Pictures and clips | For |
+| --- | --- | --- | --- | --- |
+| `40` (default) | 40 | 60 | 48 | every player |
+| `120` | 120 | 180 | 144 | capable players: x86 mini PCs, recent Android boxes, Raspberry Pi 4 and 5 |
+| `400` | 400 | 600 | 480 | very large: only for strong players; test on your slowest screen |
+
+Any other value is logged at boot (`[slides] SLIDE_MAX_ELEMENTS=... is not one of 40, 120, 400`)
+and the server uses 40. A raised limit is logged once at boot too. It is the same rule on the
+hosted service and on a self-hosted server: 40 unless the operator sets the variable. With
+scale-out, set the same value on every node.
+
+The editor reads the limit from the server (the deck it opens carries `limits`), so it never
+disagrees with it:
+
+- Past 40 elements it warns that large slides can stutter on low-power players, once when an
+  add or paste crosses the line and in the warnings box above the slide while it stays large.
+- At the limit, **Add** and **Paste** stop and say the number.
+- The server checks again on every save, publish and slide widget write (`/api/widgets`), and
+  refuses a slide over the limit with `422` and `code: "SLIDE_TOO_LARGE"` (with `what`, `count`,
+  `max` and `slide_index`). Nothing is cut down: before this, elements, words past the 60th and
+  pictures past the 48th were dropped on save without a word.
+
+Lowering the limit never changes a saved deck or a published slide: the renderer and the stored
+deck are bounded by the largest preset (400), not by the setting. A deck built under a higher
+limit still opens and keeps playing; saving or publishing it is refused, naming the slide, until
+that slide is trimmed to the new limit (renaming the deck still works).
+
 ## Not included
 
 - **Rotation.** The renderer's entrance animations move elements with CSS transforms, so a
@@ -300,7 +333,7 @@ played an extra shape switch to the main layout.
 
 ## For administrators
 
-Nothing to configure. What a screen plays is unchanged. The deck format is unchanged, apart
+Nothing to configure, apart from the optional `SLIDE_MAX_ELEMENTS` above. What a screen plays is unchanged. The deck format is unchanged, apart
 from one optional key: a slide with **Transparent background** stores `"transparent_bg": true` in
 its `template` (only the boolean `true` is kept; anything else is dropped on save). A slide
 without it stores and renders exactly as before, so no screen reloads for it. When it is on, the

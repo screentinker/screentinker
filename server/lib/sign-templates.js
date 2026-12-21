@@ -1036,7 +1036,7 @@ function buildSign(templateId, rawValues, { aspect = '16:9', brand = null, sampl
   const slide = {
     name: String(titleish).slice(0, 120),
     dwell_sec: DEFAULT_DWELL,
-    template: { background: theme.bg, aspect: asp, elements: st.elements.slice(0, slideRender.MAX_ELEMENTS) },
+    template: { background: theme.bg, aspect: asp, elements: st.elements.slice(0, require('./slide-limits').BASE.elements) },
     fields: st.fields,
   };
   return { slide, aspect: asp, name: String(titleish).slice(0, 120), values, errors };
