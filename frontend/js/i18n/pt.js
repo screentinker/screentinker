@@ -12106,4 +12106,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "Para dar um novo nome à tag, use \"Renomear uma tag em todos os lugares\": as playlists inteligentes acompanham.",
   'library.tag.smart_remove': "Remover mesmo assim",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "criou uma chave de inscrição",
+  'activity.ev.enrollment_key_revoked': "revogou uma chave de inscrição",
+  'activity.ev.device_enrolled': "adicionou uma tela com uma chave de inscrição",
+  'activity.ev.enrollment_refused': "chave de inscrição recusada",
 };

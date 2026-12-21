@@ -11857,4 +11857,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "Pour plutôt donner un nouveau nom à l’étiquette, utilisez « Renommer une étiquette partout » : les listes de lecture intelligentes suivent.",
   'library.tag.smart_remove': "Retirer quand même",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "a créé une clé d’enrôlement",
+  'activity.ev.enrollment_key_revoked': "a révoqué une clé d’enrôlement",
+  'activity.ev.device_enrolled': "a ajouté un écran avec une clé d’enrôlement",
+  'activity.ev.enrollment_refused': "clé d’enrôlement refusée",
 };

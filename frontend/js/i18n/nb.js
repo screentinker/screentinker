@@ -11812,4 +11812,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "Hvis du heller vil gi taggen et nytt navn, bruk “Gi en tagg nytt navn overalt”: de smarte spillelistene følger med.",
   'library.tag.smart_remove': "Fjern likevel",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "opprettet en registreringsnøkkel",
+  'activity.ev.enrollment_key_revoked': "tilbakekalte en registreringsnøkkel",
+  'activity.ev.device_enrolled': "la til en skjerm med en registreringsnøkkel",
+  'activity.ev.enrollment_refused': "registreringsnøkkel avvist",
 };

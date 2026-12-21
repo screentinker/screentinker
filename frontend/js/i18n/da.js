@@ -11832,4 +11832,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "Vil du hellere give tagget et nyt navn, så brug \"Omdøb et tag overalt\": de smarte playlister følger med.",
   'library.tag.smart_remove': "Fjern alligevel",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "oprettede en tilmeldingsnøgle",
+  'activity.ev.enrollment_key_revoked': "tilbagekaldte en tilmeldingsnøgle",
+  'activity.ev.device_enrolled': "tilføjede en skærm med en tilmeldingsnøgle",
+  'activity.ev.enrollment_refused': "tilmeldingsnøgle afvist",
 };

@@ -11857,4 +11857,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "代わりにタグの名前を変更するには、「タグの名前をすべての場所で変更」を使ってください。スマートプレイリストも追従します。",
   'library.tag.smart_remove': "それでも削除",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "登録キーを作成しました",
+  'activity.ev.enrollment_key_revoked': "登録キーを取り消しました",
+  'activity.ev.device_enrolled': "登録キーで画面を追加しました",
+  'activity.ev.enrollment_refused': "登録キーが拒否されました",
 };

@@ -12023,4 +12023,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "Para darle un nuevo nombre a la etiqueta, usa «Renombrar una etiqueta en todas partes»: las listas inteligentes lo siguen.",
   'library.tag.smart_remove': "Quitar de todos modos",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "creó una clave de inscripción",
+  'activity.ev.enrollment_key_revoked': "revocó una clave de inscripción",
+  'activity.ev.device_enrolled': "añadió una pantalla con una clave de inscripción",
+  'activity.ev.enrollment_refused': "clave de inscripción rechazada",
 };

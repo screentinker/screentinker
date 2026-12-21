@@ -12268,4 +12268,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "Wil je het label liever een nieuwe naam geven, gebruik dan \"Een label overal hernoemen\": de slimme afspeellijsten volgen die.",
   'library.tag.smart_remove': "Toch verwijderen",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "registratiesleutel aangemaakt",
+  'activity.ev.enrollment_key_revoked': "registratiesleutel ingetrokken",
+  'activity.ev.device_enrolled': "scherm toegevoegd met een registratiesleutel",
+  'activity.ev.enrollment_refused': "registratiesleutel geweigerd",
 };

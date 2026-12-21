@@ -11879,4 +11879,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "इसके बजाय टैग को नया नाम देने के लिए \"टैग का नाम हर जगह बदलें\" का उपयोग करें: स्मार्ट प्लेलिस्ट उसका पालन करती हैं।",
   'library.tag.smart_remove': "फिर भी हटाएँ",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "ने एक नामांकन कुंजी बनाई",
+  'activity.ev.enrollment_key_revoked': "ने एक नामांकन कुंजी रद्द की",
+  'activity.ev.device_enrolled': "ने नामांकन कुंजी से एक स्क्रीन जोड़ी",
+  'activity.ev.enrollment_refused': "नामांकन कुंजी अस्वीकार की गई",
 };
