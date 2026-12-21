@@ -47,7 +47,7 @@ test('the things that convert are all still on the page', () => {
     ['the free-trial line',          /14-day Pro trial: up to 15 screens, no credit card\./],
     ['the primary hero CTA',         /class="btn btn-primary" data-cta="home-hero">Start Free Today/],
     ['the GitHub CTA',               /View on GitHub/],
-    ['the compare links',            /href="\/compare\/yodeck-alternative\.html"[^>]*>Yodeck alternative/],
+    ['the compare links',            /href="\/compare\/yodeck-alternative\.html"[^>]*>Yodeck(™)? alternative/],
     ['the certified-hardware link',  /href="\/certified-hardware"/],
     ['the live deployed counter',    /id="deployed-count"/],
     ['the enterprise contact form',  /id="contactModal"/],

@@ -200,6 +200,14 @@ app.use(require('./lib/corporate/actor').httpMarker);
 require('./lib/outbound-ledger').install({ db: require('./db/database').db });
 app.use(require('./lib/outbound-ledger').middleware);
 
+// A first-party test server (alpha) or any server with SEO_NOINDEX set is kept out of search results:
+// every response says noindex. From server config only, never from the request (lib/seo-indexing.js).
+const SITE_INDEXING = require('./lib/seo-indexing').policy({ appUrl: process.env.APP_URL, seoNoindex: process.env.SEO_NOINDEX });
+if (SITE_INDEXING.noindex) {
+  console.log(`[seo] search indexing off for this instance: ${SITE_INDEXING.reason}`);
+  app.use((req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); next(); });
+}
+
 app.use(helmet({
   // The dashboard policy, on every response; the middleware below strips it from the render paths
   // that need inline script and set their own (stripped rather than never set, so a new route is
@@ -630,7 +638,7 @@ app.use((req, res, next) => {
   const alias = Object.prototype.hasOwnProperty.call(SEO_ALIASES, req.path) ? SEO_ALIASES[req.path] : null;
   // security-ok(open-redirect): alias is a fixed path from SEO_ALIASES; only the query string is carried over
   if (alias) return res.redirect(301, alias + (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''));
-  if (NOINDEX_PATH.test(req.path)) res.setHeader('X-Robots-Tag', 'noindex');
+  if (NOINDEX_PATH.test(req.path) && !SITE_INDEXING.noindex) res.setHeader('X-Robots-Tag', 'noindex');
   return next();
 });
 
@@ -643,6 +651,39 @@ app.get('/templates.md', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Link', aiSurface.linkHeader(base));
   res.send(mdRendition.toMarkdown(require('./routes/templates-gallery').build(), { url: `${base}/templates`, origin: base }));
+});
+
+/*
+ * /llms-full.txt: the core pages in one plain-text file, for a reader that wants the facts without
+ * crawling. Built from the same HTML files and the same plan figures as the pages, on request, so it
+ * cannot drift from them (a hand-kept copy would). Deliberately a short list: what ScreenTinker is,
+ * what it costs, how to run it, which hardware, and how it compares. llms.txt indexes everything else.
+ */
+const LLMS_FULL_PAGES = [
+  '/', '/pricing', '/guides/open-source-digital-signage.html', '/guides/self-hosted-digital-signage.html',
+  '/cloud-digital-signage.html', '/guides/digital-signage-without-per-screen-fees.html',
+  '/guides/digital-signage-getting-started.html', '/guides/raspberry-pi-digital-signage.html',
+  '/certified-hardware', '/compare/', '/compare/screentinker-vs-anthias-vs-xibo.html',
+  '/guides/switch-from-yodeck.html', '/guides/reuse-yodeck-raspberry-pi.html',
+  '/guides/digital-signage-troubleshooting.html',
+];
+app.get('/llms-full.txt', (req, res) => {
+  if (config.disableHomepage) return res.status(404).type('text/plain').send('not found');
+  const base = aiSurface.origin(req);
+  const plans = planCopy.currentPlans(require('./db/database').db);
+  const parts = [`# ScreenTinker: core pages in full\n\n> Generated from the published pages at ${base} when requested. Every page is also available on its own as Markdown (append .md to its path). The index of all pages is ${base}/llms.txt.\n`];
+  for (const p of LLMS_FULL_PAGES) {
+    const file = aiSurface.markdownSource(config.frontendDir, p.replace(/\.html$/, ''));
+    if (!file) continue;
+    try {
+      parts.push(`\n---\n\nSource: ${base}${encodeURI(p)}\n\n` + mdRendition.toMarkdown(planCopy.fill(fs.readFileSync(file, 'utf8'), plans), { url: base + encodeURI(p), origin: base }));
+    } catch (e) { /* an unreadable page is left out, not fatal */ }
+  }
+  res.type('text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('X-Robots-Tag', 'noindex'); // a digest of other pages, not a page to rank
+  res.setHeader('Link', aiSurface.linkHeader(base));
+  res.send(parts.join('\n'));
 });
 
 app.get(/\.md$/, (req, res, next) => {
@@ -802,6 +843,8 @@ app.get(['/share', '/share/'], (req, res) => {
 // Sitemap and robots — served explicitly so the Content-Type is guaranteed
 // and these endpoints are immune to any future static-middleware reshuffle.
 app.get('/sitemap.xml', (req, res) => {
+  // An instance that asks not to be indexed advertises nothing (the file lists screentinker.com).
+  if (SITE_INDEXING.noindex) return res.status(404).type('text/plain').send('not found');
   res.type('application/xml');
   res.setHeader('Cache-Control', 'public, max-age=3600'); // 1h, sitemap rarely changes
   res.sendFile(path.join(config.frontendDir, 'sitemap.xml'));
@@ -881,6 +924,11 @@ app.get(['/guides', '/guides/'], (req, res) => {
 app.get(['/solutions', '/solutions/'], (req, res) => {
   if (req.path === '/solutions') return res.redirect(301, '/solutions/');
   sendPage(res, path.join(config.frontendDir, 'solutions', 'index.html'));
+});
+// The comparison and migration hub: same shape (before it existed, breadcrumbs pointed at /#compare).
+app.get(['/compare', '/compare/'], (req, res) => {
+  if (req.path === '/compare') return res.redirect(301, '/compare/');
+  sendPage(res, path.join(config.frontendDir, 'compare', 'index.html'));
 });
 
 // Express 5 (send 1.x) ignores dotfile paths by default: certbot webroot needs this mount.

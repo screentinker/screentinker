@@ -3,23 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Self-Hosted Digital Signage Software | ScreenTinker</title>
-  <meta name="description" content="Why and how to self-host your digital signage CMS. Data privacy, cost control, and no recurring fees. Complete deployment guide.">
-  <meta name="keywords" content="self hosted digital signage, on premise digital signage, self hosted signage cms, open source signage server, deploy signage on premise, private digital signage">
+  <title>Self-Hosted Digital Signage: On-Premises, Offline, Docker</title>
+  <meta name="description" content="Run ScreenTinker digital signage on your own server or LAN: Docker setup, offline playback, outages, SSO and LDAP, backups, and every external dependency.">
+  <meta name="keywords" content="self hosted digital signage, on premise digital signage, on-premises digital signage, offline digital signage, digital signage without cloud, private network digital signage, docker digital signage, self hosted signage cms">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://screentinker.com/guides/self-hosted-digital-signage.html">
   <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/self-hosted-digital-signage.md">
 
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://screentinker.com/guides/self-hosted-digital-signage.html">
-  <meta property="og:title" content="Self-Hosted Digital Signage Software">
-  <meta property="og:description" content="Why and how to self-host your digital signage CMS. Data privacy, cost control, and no recurring fees. Complete deployment guide.">
+  <meta property="og:title" content="Self-Hosted Digital Signage: On-Premises, Offline, Docker">
+  <meta property="og:description" content="Run ScreenTinker digital signage on your own server or LAN: Docker setup, offline playback, outages, SSO and LDAP, backups, and every external dependency.">
   <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
   <meta property="og:site_name" content="ScreenTinker">
 
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Self-Hosted Digital Signage Software">
-  <meta name="twitter:description" content="Why and how to self-host your digital signage CMS. Data privacy, cost control, and no recurring fees. Complete deployment guide.">
+  <meta name="twitter:title" content="Self-Hosted Digital Signage: On-Premises, Offline, Docker">
+  <meta name="twitter:description" content="Run ScreenTinker digital signage on your own server or LAN: Docker setup, offline playback, outages, SSO and LDAP, backups, and every external dependency.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
   <meta name="theme-color" content="#07070d">
@@ -42,7 +42,7 @@
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
         <a href="/pricing">Pricing</a>
-        <a href="/#compare">Compare</a>
+        <a href="/compare/">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
       </div>
@@ -59,55 +59,133 @@
     </nav>
 
     <h1>Self-Hosted Digital Signage Software: Complete Guide (2026)</h1>
-    <p class="lead">Why you might want to self-host your digital signage CMS, what you need to do it well, and how to deploy ScreenTinker on your own server.</p>
+    <p class="lead">How to run ScreenTinker on your own server, on a private network, with screens that keep playing when the server or the internet goes away. Written for IT teams in hospitals, schools, factories, government, enterprises and MSPs.</p>
+
+    <p><strong>The short answer:</strong> ScreenTinker is MIT-licensed and runs as one server (a Docker container or a Node.js service) with a SQLite database and media on its own disk. Your screens connect to that server over your network, keep a local copy of their content, and keep playing during server and internet outages. No license key, account with us or internet connection is needed to run it. Installing it and some optional features (weather, RSS, YouTube, cloud sign-in) do need internet access; the <a href="#dependencies">dependency table</a> below lists each one.</p>
+
+    <p>On this page: <a href="#how-it-works">how it works</a>, <a href="#docker">Docker deployment</a>, <a href="#network">network requirements</a>, <a href="#offline">offline playback</a>, <a href="#outages">outages</a>, <a href="#auth">sign-in options</a>, <a href="#dependencies">external dependencies</a>, <a href="#backups">backups</a>, <a href="#updates">updates</a>, <a href="#faq">FAQ</a>.</p>
+
+    <h2 id="how-it-works">How self-hosted ScreenTinker works</h2>
+    <p>There are three parts, and you run all of them:</p>
+    <ul>
+      <li><strong>The server.</strong> One Node.js process serves the dashboard (in a web browser, nothing to install), the REST API, the web player and the files players download. It keeps its data in a single SQLite database file and stores uploaded media on its own disk. The Docker image puts all of that state under one volume, <code>/data</code>.</li>
+      <li><strong>The players.</strong> The Android and Fire TV app, the Raspberry Pi and Windows apps, the Samsung Tizen and LG webOS apps, BrightSign, Roku, or any browser opened at <code>/player</code> on your server. Each one pairs with your server using a 6-digit code it shows on screen, then holds a connection to it.</li>
+      <li><strong>The connection between them.</strong> Players and dashboards keep a WebSocket (Socket.IO) connection open to the server on the same port as the website. The server pushes playlist changes and commands over it; players send heartbeats, screenshots and proof-of-play over it, and download media from the server over HTTP(S).</li>
+    </ul>
+    <p>With <code>SELF_HOSTED=true</code> (the Docker image's default), the first account is the platform administrator, there is no billing, and accounts created after it get the enterprise plan, which has no screen or storage limit. Every feature is included; nothing is held back for a paid tier.</p>
+
+    <h3>Architecture diagram</h3>
+    <figure>
+      <svg role="img" aria-labelledby="arch-title arch-desc" viewBox="0 0 760 470" width="100%" style="max-width:760px;height:auto" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+        <title id="arch-title">Self-hosted ScreenTinker architecture</title>
+        <desc id="arch-desc">Inside your network, administrators' browsers connect to the ScreenTinker server over HTTPS and WebSocket. The server stores data in a SQLite database and media on local storage. Players on the LAN keep a WebSocket connection to the server and download media from it, optionally through a site cache. Outside your network, optional internet services such as weather, RSS, YouTube, cloud sign-in, email, the update check and opt-in install statistics are reached by outbound connections only, and only when you use them.</desc>
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+          </marker>
+        </defs>
+        <rect x="190" y="8" width="380" height="64" rx="8" fill="#0f0f18" stroke="#858d9c" stroke-dasharray="6 4"/>
+        <text x="380" y="32" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="600">Optional internet services</text>
+        <text x="380" y="54" text-anchor="middle" fill="#94a3b8" font-size="12">weather, RSS, YouTube, cloud SSO, email, update check, opt-in stats</text>
+        <rect x="10" y="92" width="740" height="368" rx="10" fill="none" stroke="#262636" stroke-width="2"/>
+        <text x="26" y="116" fill="#94a3b8" font-size="12">Your network (LAN, private cloud or VPN)</text>
+        <rect x="30" y="140" width="190" height="80" rx="8" fill="#161624" stroke="#262636"/>
+        <text x="125" y="172" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="600">Admin browsers</text>
+        <text x="125" y="194" text-anchor="middle" fill="#94a3b8" font-size="12">dashboard, no install</text>
+        <rect x="270" y="140" width="220" height="130" rx="8" fill="#161624" stroke="#a855f7" stroke-width="2"/>
+        <text x="380" y="172" text-anchor="middle" fill="#f8fafc" font-size="15" font-weight="600">ScreenTinker server</text>
+        <text x="380" y="196" text-anchor="middle" fill="#94a3b8" font-size="12">Node.js (Docker or systemd)</text>
+        <text x="380" y="216" text-anchor="middle" fill="#94a3b8" font-size="12">dashboard, REST API, web player</text>
+        <text x="380" y="236" text-anchor="middle" fill="#94a3b8" font-size="12">Socket.IO, port 3001</text>
+        <rect x="270" y="330" width="100" height="80" rx="8" fill="#161624" stroke="#262636"/>
+        <text x="320" y="364" text-anchor="middle" fill="#f8fafc" font-size="13" font-weight="600">Database</text>
+        <text x="320" y="384" text-anchor="middle" fill="#94a3b8" font-size="12">SQLite file</text>
+        <rect x="390" y="330" width="100" height="80" rx="8" fill="#161624" stroke="#262636"/>
+        <text x="440" y="364" text-anchor="middle" fill="#f8fafc" font-size="13" font-weight="600">Media</text>
+        <text x="440" y="384" text-anchor="middle" fill="#94a3b8" font-size="12">local disk</text>
+        <rect x="545" y="140" width="185" height="150" rx="8" fill="#161624" stroke="#262636"/>
+        <text x="637" y="168" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="600">Players on the LAN</text>
+        <text x="637" y="192" text-anchor="middle" fill="#94a3b8" font-size="12">Android, Fire TV</text>
+        <text x="637" y="211" text-anchor="middle" fill="#94a3b8" font-size="12">Raspberry Pi, Windows</text>
+        <text x="637" y="230" text-anchor="middle" fill="#94a3b8" font-size="12">Samsung, LG, BrightSign</text>
+        <text x="637" y="249" text-anchor="middle" fill="#94a3b8" font-size="12">any browser at /player</text>
+        <text x="637" y="274" text-anchor="middle" fill="#c4b5fd" font-size="12">local media cache</text>
+        <rect x="545" y="330" width="185" height="80" rx="8" fill="#0f0f18" stroke="#858d9c" stroke-dasharray="6 4"/>
+        <text x="637" y="364" text-anchor="middle" fill="#f8fafc" font-size="13" font-weight="600">Site cache (optional)</text>
+        <text x="637" y="384" text-anchor="middle" fill="#94a3b8" font-size="12">serves media at a site</text>
+        <line x1="220" y1="180" x2="266" y2="180" stroke="#94a3b8" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <line x1="490" y1="200" x2="541" y2="200" stroke="#94a3b8" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <text x="515" y="190" text-anchor="middle" fill="#94a3b8" font-size="11">WS</text>
+        <line x1="320" y1="270" x2="320" y2="326" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+        <line x1="440" y1="270" x2="440" y2="326" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+        <line x1="490" y1="260" x2="560" y2="326" stroke="#858d9c" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+        <line x1="637" y1="330" x2="637" y2="294" stroke="#858d9c" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+        <line x1="380" y1="140" x2="380" y2="76" stroke="#858d9c" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+        <text x="390" y="112" fill="#94a3b8" font-size="11">outbound only, optional</text>
+      </svg>
+      <figcaption>The server, its database and its media stay on your network. Players talk only to your server (or a site cache you run). Internet services are optional and outbound only.</figcaption>
+    </figure>
+    <p>Text version of the diagram:</p>
+    <ul>
+      <li>Administrators open the dashboard in a browser and reach the server over HTTP or HTTPS, with a WebSocket for live updates.</li>
+      <li>The server writes to a SQLite database file and stores media on local disk (or, if you choose, an S3-compatible store, Azure Blob, or a mounted file share).</li>
+      <li>Players on the LAN keep a WebSocket connection to the server and download media from it. An optional site cache at a remote site can download media once and serve it to the screens there.</li>
+      <li>Optional internet services are reached by outbound connections from the server (or, for YouTube, from the player) only when a feature that needs them is in use. Nothing inbound from the internet is required.</li>
+    </ul>
 
     <h2>Why self-host digital signage?</h2>
-    <p>Most digital signage products are cloud-only. That works for many businesses, but there are real reasons to keep the server in-house:</p>
+    <p>Most digital signage products are cloud-only. That suits many organizations, but there are real reasons to keep the server in-house:</p>
     <ul>
-      <li><strong>Data sovereignty.</strong> Healthcare, finance, government, and education often cannot put internal information into a third-party cloud. Self-hosting keeps content, schedules, and access logs on your network.</li>
-      <li><strong>Cost control.</strong> Per-screen monthly fees stack up fast. Self-hosting trades that for a fixed server cost - typically $5 to $50 per month for a small VPS that can run hundreds of screens.</li>
-      <li><strong>Network isolation.</strong> Some deployments live on private LANs with no internet access at all. Self-hosting is the only way to manage signage in those environments.</li>
-      <li><strong>No vendor lock-in.</strong> If the cloud vendor disappears, raises prices 3x, or pivots away from your use case, your deployment goes with them. Self-hosters control their own roadmap.</li>
-      <li><strong>Customization.</strong> Open source self-hosted means you can fork the code, add a custom widget, or wire it into your existing systems.</li>
+      <li><strong>Data location.</strong> Healthcare, finance, government and education teams often have rules about where internal information may be stored. Self-hosting keeps content, schedules, accounts and logs on infrastructure you choose.</li>
+      <li><strong>Restricted networks.</strong> Some screens live on networks with filtered or no internet access. A server on the same network can manage them without a path to a vendor's cloud.</li>
+      <li><strong>Cost structure.</strong> You pay for your own server and staff time instead of a per-screen subscription. See <a href="/guides/digital-signage-without-per-screen-fees.html">digital signage without per-screen fees</a> for the trade-offs.</li>
+      <li><strong>No lock-in.</strong> The source code is MIT-licensed, the database is a SQLite file and your media is ordinary files. If you stop using ScreenTinker, your data is already in your hands.</li>
+      <li><strong>Customization.</strong> You can read the code, add plugins, or connect it to your own systems through the REST API.</li>
     </ul>
 
     <h2>What you need</h2>
-    <h3>Hardware / VPS</h3>
-    <p>A modest Linux server is enough for most deployments:</p>
+    <h3>A server</h3>
     <ul>
-      <li><strong>Up to 25 displays:</strong> 1 vCPU, 1 GB RAM, 20 GB disk. ~$5/month on Hetzner, DigitalOcean, or Vultr.</li>
-      <li><strong>25-100 displays:</strong> 2 vCPU, 2 GB RAM, 40 GB disk. ~$12-20/month.</li>
-      <li><strong>100+ displays:</strong> 4+ vCPU, 4+ GB RAM, faster disk. Plan for content storage at ~50-200 MB per screen depending on media volume.</li>
+      <li><strong>Docker route (recommended):</strong> any host that runs Docker with the Compose plugin. The release image is published for amd64 and arm64, and includes ffmpeg for video thumbnails.</li>
+      <li><strong>Source route:</strong> Node.js 22.14 or newer (the server refuses to start on older Node), on Linux, macOS or Windows. ffmpeg is optional but recommended. The README's production steps were tested on Ubuntu 24.04.</li>
+      <li>An on-premises VM, a physical box or a private-cloud VM all work. Players only need to reach it over the network.</li>
     </ul>
-    <p>An on-prem VM works just as well as a cloud VPS - in fact, on-prem is often the whole point.</p>
-
-    <h3>Software prerequisites</h3>
+    <h3>How big a server?</h3>
+    <p>The project does not publish sizing tables or benchmark figures, so we will not invent one here. What drives the size of the server:</p>
     <ul>
-      <li>Ubuntu 22.04 or 24.04 LTS (Debian 12 also works)</li>
-      <li>Node.js 18 or newer</li>
-      <li>A domain name pointed at your server (or just an internal hostname / IP for LAN deployments)</li>
-      <li>SSL certificate (Let's Encrypt is free; or self-signed for LAN)</li>
+      <li><strong>Disk:</strong> your media library, plus version history, screenshots and backups. This is usually the first thing to grow.</li>
+      <li><strong>CPU:</strong> mostly work done at upload time (video thumbnails and durations with ffmpeg, image conversion), and optional features such as live video or broadcast streaming.</li>
+      <li><strong>Memory and connections:</strong> one long-lived connection per screen and per open dashboard.</li>
     </ul>
+    <p>Start with a modest VM for a pilot, watch CPU, memory and disk under normal use, and grow from there. For very large estates the project also documents <a href="/guides/digital-signage-site-caches-servers.html">site caches and additional servers</a>.</p>
 
-    <h2>Deploying ScreenTinker</h2>
-    <p>Detailed setup is in the <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub README</a>. Quick version:</p>
+    <h2 id="docker">Deploying with Docker</h2>
+    <p>This is the path the project documents first (<code>docs/docker.md</code> in the repository). It needs internet access on the host to download the compose file and pull the image from GitHub's container registry (<code>ghcr.io</code>).</p>
+    <pre><code>mkdir -p /opt/screentinker &amp;&amp; cd /opt/screentinker
+curl -fsSLO https://raw.githubusercontent.com/screentinker/screentinker/main/docker-compose.example.yml
+cp docker-compose.example.yml docker-compose.yml</code></pre>
+    <p>Pin the version in <code>docker-compose.yml</code> instead of <code>:latest</code>, so the server never changes under you on a <code>docker compose pull</code>:</p>
+    <pre><code>    image: ghcr.io/screentinker/screentinker:&lt;version&gt;</code></pre>
+    <p>Start it and wait for it to report healthy (the first boot runs database migrations):</p>
+    <pre><code>docker compose up -d
+docker compose ps
+curl -s localhost:3001/api/status</code></pre>
+    <p>Open <code>http://&lt;server&gt;:3001</code> and register. The first account needs a one-time setup code that the server prints in its log, so whoever reaches the page first cannot take over the server:</p>
+    <pre><code>docker compose logs screentinker | grep -A1 "SETUP CODE"</code></pre>
+    <p>For an automated install, preset the code with <code>ST_SETUP_CODE</code>. Everything the server keeps (database, uploads, keys, your own plugins) is in the <code>st-data</code> volume mounted at <code>/data</code>. Never run <code>docker compose down -v</code> on a real install: <code>-v</code> deletes that volume.</p>
+    <p>Configuration is read from the container's environment (the compose file's <code>environment:</code> block or an <code>env_file:</code>), not from a <code>.env</code> file. Settings most installs use: <code>APP_URL</code> (the address used in emailed links and required for passkeys), the <code>SMTP_*</code> settings for mail, <code>DISABLE_REGISTRATION</code> to close self-service signup, and <code>DISABLE_HOMEPAGE</code> to send <code>/</code> straight to the app. Leave <code>JWT_SECRET</code> unset; one is generated on first boot and kept in the volume.</p>
+    <p>The server inside the container runs as an unprivileged user (uid 1001), not root.</p>
+
+    <h2>Installing from source with systemd</h2>
+    <p>If you prefer not to use Docker, the README's production steps install Node.js 22 and ffmpeg, create a service user, copy the app to <code>/opt/screentinker</code> and install dependencies with <code>npm ci --omit=dev</code> (which downloads packages from the npm registry):</p>
     <pre><code>git clone https://github.com/screentinker/screentinker.git
-cd screentinker/server
-npm install
-cp .env.example .env
-# edit .env with your domain, JWT_SECRET, and SELF_HOSTED=true
-node server.js</code></pre>
-    <p>Set <code>SELF_HOSTED=true</code> in the env. This unlocks the enterprise plan for your account, disables subscription expiry checks, and skips Stripe entirely. It is meant for the operator-controlled deployment case.</p>
-
-    <h2>Reverse proxy and TLS</h2>
-    <p>ScreenTinker listens on HTTP/HTTPS directly, but in production you typically front it with nginx or Caddy for TLS termination, gzip, and rate limiting. A minimal Caddyfile:</p>
-    <pre><code>signage.example.com {
-  reverse_proxy localhost:3001
-}</code></pre>
-    <p>Caddy handles Let's Encrypt automatically. nginx works too if your team prefers it.</p>
-
-    <h2>Running as a service</h2>
-    <p>Use systemd to keep the process alive across reboots. A unit file at <code>/etc/systemd/system/screentinker.service</code>:</p>
+cd screentinker
+sudo useradd -r -U -m -s /bin/false screentinker
+sudo cp -r . /opt/screentinker
+cd /opt/screentinker/server
+sudo npm ci --omit=dev
+sudo chown -R screentinker:screentinker /opt/screentinker</code></pre>
+    <p>Then run it as a systemd service. A unit file at <code>/etc/systemd/system/screentinker.service</code>:</p>
     <pre><code data-unit="screentinker-server">[Unit]
 Description=ScreenTinker Digital Signage Server
 After=network-online.target
@@ -138,62 +216,283 @@ SyslogIdentifier=screentinker
 
 [Install]
 WantedBy=multi-user.target</code></pre>
-    <p>Enable with <code>systemctl enable --now screentinker</code>.</p>
+    <p>Enable it with <code>systemctl enable --now screentinker</code>. Under systemd the server reads <code>Environment=</code> lines and the optional <code>EnvironmentFile</code>; only <code>npm start</code> reads <code>server/.env</code>. The data lives in <code>server/db/</code>, <code>server/uploads/</code> and <code>server/certs/</code> unless you set <code>DATA_DIR</code>.</p>
 
-    <h2>Backups</h2>
-    <p>The state lives in two places:</p>
+    <h2>Reverse proxy and TLS</h2>
+    <p>The server listens on plain HTTP on port 3001. (A source install also starts HTTPS on port 3443 if you place certificates in <code>server/certs/</code>.) In production you normally put nginx or Caddy in front of it. Two things matter: the proxy must pass WebSocket upgrades and allow long-lived connections, and its upload size limit must be large enough for your videos. nginx:</p>
+    <pre><code>server {
+    listen 443 ssl http2;
+    server_name signage.example.com;
+    ssl_certificate     /etc/ssl/signage.pem;
+    ssl_certificate_key /etc/ssl/signage.key;
+    client_max_body_size 500M;
+
+    location / {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 86400;
+    }
+}</code></pre>
+    <p>Caddy obtains certificates itself when the server has a public DNS name:</p>
+    <pre><code>signage.example.com {
+    request_body {
+        max_size 500MB
+    }
+    reverse_proxy 127.0.0.1:3001
+}</code></pre>
+    <p><strong>Certificates on a private network.</strong> Use a certificate your players actually trust: a public certificate for an internal name, or your organization's internal CA installed on the players. Players generally reject self-signed certificates, and older TVs and Android versions may not trust newer root certificates, so test each player model before rolling out. Plain HTTP on an isolated LAN does work, but browsers only allow the web player's offline cache (a service worker) and passkeys on HTTPS, and credentials then cross the network unencrypted.</p>
+
+    <h2 id="network">Network requirements</h2>
+    <p>Core operation needs one inbound port on the server and no outbound internet access at all.</p>
+    <div class="compare-table-wrap" style="overflow-x:auto">
+      <table class="compare-table">
+        <thead>
+          <tr><th>Port</th><th>Where</th><th>Used for</th><th>Needed?</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>3001/tcp (HTTP)</td><td>Server, inbound</td><td>Dashboard, API, web player, media downloads and the WebSocket for players and dashboards</td><td>Yes (or only from your reverse proxy)</td></tr>
+          <tr><td>443/tcp (HTTPS)</td><td>Your reverse proxy, inbound</td><td>The same traffic over TLS</td><td>Recommended</td></tr>
+          <tr><td>3443/tcp (HTTPS)</td><td>Server, inbound</td><td>Built-in HTTPS for a source install with certificates in <code>server/certs/</code></td><td>Optional</td></tr>
+          <tr><td>8079/tcp and 7847/udp</td><td>Players, inbound from your LAN</td><td>Triggers: an alarm panel or control system switching screens directly</td><td>Optional, off unless enabled per screen</td></tr>
+          <tr><td>8555/tcp+udp, 8554/tcp, 1984/tcp</td><td>go2rtc sidecar</td><td>Sub-second live video (WebRTC, RTSP, and its API, which must stay internal)</td><td>Optional</td></tr>
+          <tr><td>Outbound 443 to specific hosts</td><td>Server</td><td>Only for the optional features in the <a href="#dependencies">dependency table</a></td><td>Optional</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Players only ever connect to your server (or to a site cache you run). They need nothing inbound unless you turn on triggers.</p>
+
+    <h2>Running on a local network</h2>
     <ul>
-      <li><code>server/db/remote_display.db</code> - SQLite database of users, devices, playlists, schedules</li>
-      <li><code>server/uploads/</code> - uploaded media (images, videos, thumbnails)</li>
+      <li><strong>Pairing.</strong> Open <code>/player</code> on a browser screen, or install a player app and point it at your server's address. The screen shows a 6-digit code; enter it in the dashboard.</li>
+      <li><strong>Player installers come from your server.</strong> The Docker image carries the player packages for its own version (Android APK, Tizen, webOS and the Raspberry Pi package) and serves them at <code>/download</code>. Android screens update themselves from your server when you move to a newer image. A retail Samsung panel needs a partner-signed Tizen package, which the image does not include.</li>
+      <li><strong>Services on your LAN.</strong> The server refuses to fetch private, loopback and link-local addresses by default (protection against server-side request forgery). If your calendar server, CAP feed, identity provider, LDAP directory or Home Assistant is on the LAN, allow it with <code>OUTBOUND_ALLOW_HOSTS</code> (names, IPs or CIDRs), or open all private ranges with <code>OUTBOUND_ALLOW_PRIVATE=true</code> on a single-team install.</li>
+      <li><strong>Internal instance.</strong> <code>DISABLE_REGISTRATION=true</code> closes self-service signup, and <code>DISABLE_HOMEPAGE=true</code> sends <code>/</code> to the app instead of a landing page. <code>TERMS_URL</code> and <code>PRIVACY_URL</code> point the legal links at your own policies.</li>
+      <li><strong>Behind a login proxy.</strong> You can put Authentik, oauth2-proxy, Authelia or similar in front of the dashboard. Screens cannot sign in to such a proxy, so they need a path to the server that does not go through it (the LAN or a VPN).</li>
     </ul>
-    <p>A nightly tarball of those two paths gives you a full restore point. Pair with offsite sync (rclone, restic) for disaster recovery.</p>
+
+    <h2>Where media is stored</h2>
+    <p>By default every upload goes to the server's own disk (<code>uploads/</code>, or <code>/data/uploads/</code> in Docker). Optional alternatives, set per instance or per organization: Amazon S3 and S3-compatible stores you can run yourself (MinIO, Garage, Ceph RGW, SeaweedFS), and Azure Blob. When a screen cannot reach the bucket directly, the server streams the file to it. For an existing Windows file server, you can mount the share read-only on the host and let staff drop files into a folder; the server only reads it. The database, fonts, screenshots, keys and player packages always stay on local disk.</p>
+
+    <h2>How screens talk to the server</h2>
+    <ul>
+      <li>Each player authenticates with its own long-lived device token over a WebSocket, in a namespace separate from the dashboard's. Dashboards authenticate with the signed-in user's session.</li>
+      <li>Players send a heartbeat. If none arrives for 45 seconds (<code>HEARTBEAT_TIMEOUT</code>), the dashboard marks the screen offline and, if email is configured, can alert you.</li>
+      <li>When you publish a change, the server pushes the new playlist to the screen over the WebSocket. Players also re-register periodically on the same connection to pull a fresh playlist.</li>
+      <li>Commands (reboot, screen off and similar) sent while a screen is briefly disconnected are held for 30 seconds by default (<code>COMMAND_QUEUE_TTL_MS</code>) and then dropped. A playlist change is never lost: the screen gets the current playlist when it reconnects.</li>
+    </ul>
+
+    <h2 id="offline">Offline playback and local caching</h2>
+    <p>Players that cache keep a copy of every file in their playlist on their own storage and play from it. What each player does, according to the project's player parity document (<code>docs/player-parity.md</code>):</p>
+    <div class="compare-table-wrap" style="overflow-x:auto">
+      <table class="compare-table">
+        <thead>
+          <tr><th>Player</th><th>Offline media cache</th><th>Schedule changes while offline</th><th>Proof of play while offline</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Android and Fire TV app</td><td>Yes, survives a reboot; resumable downloads</td><td>Yes (offline schedule plan)</td><td>Queued and sent on reconnect</td></tr>
+          <tr><td>Raspberry Pi and Windows apps</td><td>Yes; starts from the cached playlist after a cold boot</td><td>No, keeps the last playlist</td><td>Queued and sent on reconnect</td></tr>
+          <tr><td>Web player in a browser (also used inside the LG webOS and Vega apps)</td><td>Yes, when its service worker is in control (needs HTTPS or localhost)</td><td>No, keeps the last playlist</td><td>Queued and sent on reconnect</td></tr>
+          <tr><td>Samsung Tizen app</td><td>Newer builds on Tizen 5.0 and later, where the panel grants storage; not on Tizen 4.0</td><td>Yes (offline schedule plan)</td><td>Queued and sent on reconnect</td></tr>
+          <tr><td>BrightSign</td><td>Runs the web player; offline caching not yet verified on hardware</td><td>No</td><td>As the web player</td></tr>
+          <tr><td>Roku</td><td>No</td><td>No</td><td>No, plays are reported live only</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>For screens that must keep working through outages, use a player with a verified cache (Android, Raspberry Pi, Windows, or the web player over HTTPS) and test it on your network by unplugging the server before you rely on it.</p>
+
+    <h2 id="outages">What happens during server and internet outages</h2>
+    <h3>If the ScreenTinker server is down</h3>
+    <ul>
+      <li>Screens with an offline cache keep playing what they already have. Android and Tizen also follow schedule changes they were sent in advance.</li>
+      <li>You cannot sign in, change content, send commands or see screenshots until the server is back.</li>
+      <li>Live data (weather, feeds, data sources) stops refreshing, and offline alerts are not sent, because the server sends them.</li>
+      <li>Triggers sent directly to a screen over the LAN still work, because the screen resolves them itself.</li>
+    </ul>
+    <h3>If the internet is down but the server is on your network</h3>
+    <ul>
+      <li>Everything core keeps working: the dashboard, publishing, scheduling, pairing, screenshots, remote commands and proof of play, as long as admins and screens can reach the server.</li>
+      <li>Features that fetch from the internet stop updating: weather, RSS and social feeds, YouTube items, cloud calendars and cloud storage, Microsoft Graph email, cloud AI providers, and public CAP alert feeds. A CAP feed that cannot be fetched keeps the alerts it already had until they expire.</li>
+      <li>People who sign in through a cloud identity provider cannot sign in; local accounts and an LDAP directory on your LAN still work.</li>
+    </ul>
+
+    <h2>Sync after reconnection</h2>
+    <ul>
+      <li>A reconnecting screen re-registers with its device token and receives its current playlist, built from the database at that moment, so it catches up on everything published while it was away.</li>
+      <li>Plays recorded offline are sent in batches, each kept on the player until the server confirms it. Unconfirmed batches are resent with backoff, and the server ignores plays it already has, so reports are not double-counted.</li>
+      <li>A play that started offline and ended online is recorded with its real start time.</li>
+      <li>If a screen is reset or moved to another server, its offline queue is dropped rather than replayed under a different identity.</li>
+    </ul>
+
+    <h2>Content updates</h2>
+    <p>Upload media to your server, add it to a playlist or schedule, and publish. The server pushes the change to the affected screens over their WebSocket, and caching players download any new files from your server (or from a site cache you run). Nothing passes through a third party. Optional approval workflows and version history work the same way on a self-hosted server.</p>
+
+    <h2 id="auth">Authentication and single sign-on</h2>
+    <ul>
+      <li><strong>Local accounts</strong> with password, two-factor authentication (TOTP) with recovery codes, and passkeys (passkeys need HTTPS and <code>APP_URL</code> set).</li>
+      <li><strong>Instance-wide OpenID Connect</strong>, configured by the operator in environment variables: Google, Microsoft Entra ID, or any other OIDC provider.</li>
+      <li><strong>Per-organization single sign-on</strong>, configured by an organization admin in Settings: OIDC, SAML 2.0 (Okta, Entra ID, ADFS, Google Workspace, OneLogin and others), or Active Directory and LDAP directly. Organizations can require SSO for their verified domains.</li>
+      <li><strong>LDAP and Active Directory</strong> are aimed at on-premises installs: the server binds to your domain controllers over TLS and never stores the directory password. A directory on the LAN must be allowed with <code>OUTBOUND_ALLOW_HOSTS</code>.</li>
+      <li><strong>SCIM 2.0 provisioning</strong> from Okta, Entra ID and other identity providers.</li>
+    </ul>
+    <p>Setup details are in <code>docs/sso-setup.md</code> in the repository.</p>
+
+    <h2 id="dependencies">External dependencies</h2>
+    <p>This table lists everything we found in the code that can contact a host outside your network. The project's rule is that nothing contacts screentinker.com or any other fixed host unless an operator switches it on, with one exception: the update check below.</p>
+    <div class="compare-table-wrap" style="overflow-x:auto">
+      <table class="compare-table">
+        <thead>
+          <tr><th>Dependency</th><th>Needed for</th><th>Required or optional</th><th>Works offline?</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>GitHub container registry (<code>ghcr.io</code>), npm registry, Debian package mirrors</td><td>Installing and upgrading: pulling the Docker image, or <code>npm ci</code> and building from source</td><td>Required at install and upgrade time (or a local mirror you provide)</td><td>No. The project does not document an offline install</td></tr>
+          <tr><td>GitHub releases</td><td>Player packages for a source (git) install's <code>/download</code> page, fetched by the upgrade script</td><td>Optional (the Docker image already contains them)</td><td>No; copy the files in yourself</td></tr>
+          <tr><td>Update check (<code>ghcr.io</code>)</td><td>Showing "a new version is available" to platform admins</td><td>On by default; anonymous, sends no instance data</td><td>Yes. Each attempt fails with one log line and changes nothing</td></tr>
+          <tr><td>Install statistics (<code>stats.screentinker.com</code>)</td><td>Opt-in count of paired screens (instance ID, version, screen count)</td><td>Optional, off until a platform admin says yes</td><td>Yes. Leave it off</td></tr>
+          <tr><td>Licence server</td><td>Nothing. There is no licence key or licence check</td><td>Not applicable</td><td>Yes</td></tr>
+          <tr><td>Fonts, CDNs and third-party scripts</td><td>Nothing. The dashboard and player load their scripts and fonts from your server</td><td>Not applicable</td><td>Yes</td></tr>
+          <tr><td>Email (Microsoft Graph or your SMTP server)</td><td>Password resets, invitations, screen-offline alerts</td><td>Optional; without it, mail is logged instead of sent</td><td>Yes with an SMTP server on your network</td></tr>
+          <tr><td>Cloud identity providers (Google, Entra ID, Okta and others)</td><td>OIDC or SAML sign-in</td><td>Optional</td><td>No for a cloud provider; yes for an IdP or LDAP directory on your LAN</td></tr>
+          <tr><td>Weather (<code>wttr.in</code>, Open-Meteo)</td><td>Weather widgets and weather data sources</td><td>Optional</td><td>No</td></tr>
+          <tr><td>RSS and news feeds, social feeds (Instagram, Facebook, YouTube, Bluesky and others)</td><td>Tickers and social walls; the server fetches each feed from its publisher</td><td>Optional</td><td>No, unless the feed is hosted on your network</td></tr>
+          <tr><td>YouTube</td><td>YouTube playlist items, loaded by the player</td><td>Optional</td><td>No</td></tr>
+          <tr><td>Microsoft 365, Google, Power BI, Canva, stock photo services</td><td>Room booking calendars, cloud documents, dashboards, design imports, stock media</td><td>Optional</td><td>No</td></tr>
+          <tr><td>AI providers</td><td>Optional AI content features</td><td>Optional</td><td>Yes with a local model server (Ollama, LM Studio and similar)</td></tr>
+          <tr><td>CAP emergency alert feeds</td><td>Showing public alerts (weather service, civil protection) on screens</td><td>Optional</td><td>Only for a feed hosted on your network</td></tr>
+          <tr><td>Template catalog</td><td>Browsing the official template catalog</td><td>Optional, off by default</td><td>Yes with a LAN mirror</td></tr>
+          <tr><td>S3 or Azure storage</td><td>Media on object storage instead of local disk</td><td>Optional</td><td>Yes with MinIO or another store on your network</td></tr>
+          <tr><td>Public STUN/TURN servers</td><td>Live video across NAT</td><td>Optional</td><td>Not needed on a flat LAN</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>To check what a running server actually contacts, platform admins can open <strong>Platform &gt; Data &amp; privacy</strong>: an outbound connections ledger records every external host the server contacted, the day, and the feature that caused it (hosts only, never paths or contents).</p>
+
+    <h3>What works with no internet at all</h3>
+    <ul>
+      <li><strong>Playback:</strong> yes. Screens play from your server and from their own cache.</li>
+      <li><strong>Administration:</strong> yes. The dashboard, publishing, scheduling, pairing, reports, local accounts, LAN LDAP, SMTP mail on your network, LAN triggers and the emergency alerts you trigger yourself all work against a server on your network. The API documentation at <code>/docs</code> is also served locally.</li>
+      <li><strong>Installation and upgrades:</strong> not without help. You need to bring the Docker image (or the npm packages) in from a connected machine. That is standard Docker or npm practice, but the project does not document or test an offline install procedure, so we do not call ScreenTinker "air-gap ready". If you run it fully disconnected, set <code>ST_SKIP_DEP_PREFLIGHT=1</code> on a source install so a boot never reaches for the npm registry, and expect the update check to log a failure.</li>
+    </ul>
+
+    <h2>Emergency alerts on a private network</h2>
+    <p>Alerts you control do not need the internet. Head office emergency alerts can be activated from the dashboard (screens that are offline get them when they reconnect while the alert is live), and an alarm panel can set them off by sending a trigger straight to each screen over the LAN, which works with the WAN down. Inbound hooks let systems such as a fire panel or a mass-notification product call your server. Public CAP feeds are the exception: the server has to reach the feed's host. See <a href="/guides/digital-signage-emergency-alerts.html">emergency alerts</a> and <a href="/guides/digital-signage-triggers.html">triggers</a>.</p>
+
+    <h2 id="backups">Backups</h2>
+    <p>A complete backup is three things:</p>
+    <ul>
+      <li><strong>The database:</strong> <code>db/remote_display.db</code> (under <code>/data</code> in Docker, <code>server/</code> in a source install).</li>
+      <li><strong>The encryption key:</strong> <code>certs/.jwt_secret</code>, or your <code>JWT_SECRET</code> if you set one. Two-factor secrets and every secret saved in the dashboard are encrypted with it; a database restored without it signs everyone out and cannot read those secrets.</li>
+      <li><strong>The media:</strong> <code>uploads/</code>.</li>
+    </ul>
+    <p>Do not copy the live database file while the server writes to it, and do not point the host's <code>sqlite3</code> tool at it. For a source install, <code>scripts/backup.sh</code> run from cron takes a consistent database snapshot, copies the key, and keeps point-in-time copies of your media with daily and monthly retention:</p>
+    <pre><code>0 3 * * * /opt/screentinker/scripts/backup.sh</code></pre>
+    <p>In Docker, take a consistent database copy inside the volume, then archive the whole volume off the host:</p>
+    <pre><code>docker compose exec screentinker node ../scripts/db-tool.js snapshot /data/db/remote_display.db /data/db/backup-$(date +%F).db
+docker run --rm -v screentinker_st-data:/data:ro -v "$PWD":/out debian:12-slim \
+  tar czf /out/st-data-$(date +%F).tgz -C /data .</code></pre>
+    <p>The archive contains the key, so keep it as private as the key itself, and copy it somewhere other than the server. Restore steps are in the README and <code>docs/docker.md</code>; practise one before you need it.</p>
+
+    <h2 id="updates">Software updates</h2>
+    <p>ScreenTinker never upgrades itself on its own. You choose when:</p>
+    <ul>
+      <li><strong>Docker:</strong> back up, change the pinned version in <code>docker-compose.yml</code>, then <code>docker compose pull &amp;&amp; docker compose up -d</code>. Database migrations run at boot and only go forward, so your pre-upgrade database copy is your way back.</li>
+      <li><strong>Source install:</strong> <code>scripts/upgrade.sh</code> backs up the database, checks out the release tag, installs dependencies and restarts the service. <code>scripts/upgrade.sh v&lt;version&gt;</code> pins a release.</li>
+      <li><strong>One-click updater (optional):</strong> a separate updater service lets a platform admin press <strong>Update now</strong> in the dashboard. It backs up and checks the database, installs the release, waits for it to become healthy and rolls back if it does not. It runs only when an admin presses the button and confirms; nothing schedules it. In Docker it needs access to <code>docker.sock</code>, which is root on the host, so read <code>docs/instance-updater.md</code> before enabling it.</li>
+    </ul>
+    <p>Read the release notes before each upgrade, and watch the project's security advisories on GitHub.</p>
+
+    <h2>Data ownership and compliance</h2>
+    <p>On a self-hosted server, your accounts, content, schedules, play logs and audit history are in your database and your media is on your storage. Organization admins can export everything an organization holds, or everything about one person, as a zip with a machine-readable manifest, and the Data &amp; privacy page describes where data lives, what is encrypted and which integrations are on, built from the running configuration.</p>
+    <p>ScreenTinker makes no HIPAA, SOC 2, FedRAMP or ISO 27001 certification claims. Compliance depends on how you run it: your network, hosting, access control, patching, backups and the integrations you turn on.</p>
+
+    <h2>Your maintenance responsibilities</h2>
+    <p>Self-hosting moves these jobs from a vendor to you:</p>
+    <ul>
+      <li>Operating system and Docker or Node.js patching on the server.</li>
+      <li>Applying ScreenTinker releases, especially security fixes.</li>
+      <li>TLS certificates and renewing them before they expire.</li>
+      <li>Backups, offsite copies and test restores, including the encryption key.</li>
+      <li>Monitoring: disk space, the health check (<code>/api/status</code>) and offline screens.</li>
+      <li>Firewall rules and the <code>OUTBOUND_ALLOW_HOSTS</code> list.</li>
+      <li>Player apps and firmware on the screens themselves.</li>
+    </ul>
 
     <h2>Self-hosted vs cloud-hosted comparison</h2>
-    <div class="compare-table-wrap">
+    <div class="compare-table-wrap" style="overflow-x:auto">
       <table class="compare-table">
         <thead>
           <tr><th>Concern</th><th>ScreenTinker self-hosted</th><th>Cloud-only signage products</th></tr>
         </thead>
         <tbody>
-          <tr><td>Data location</td><td>Your server</td><td>Vendor's cloud</td></tr>
-          <tr><td>Recurring per-screen cost</td><td>None</td><td>$5-15/screen/month</td></tr>
-          <tr><td>Server cost</td><td>$5-50/month flat</td><td>None (included)</td></tr>
-          <tr><td>Internet required for management</td><td>No (LAN works)</td><td>Yes</td></tr>
-          <tr><td>Source code access</td><td>Yes (MIT)</td><td>Closed</td></tr>
-          <tr><td>Air-gapped deployment</td><td>Possible</td><td>Not possible</td></tr>
-          <tr><td>Vendor lock-in risk</td><td>None (you own it)</td><td>High</td></tr>
-          <tr><td>Update / patch responsibility</td><td>Yours</td><td>Vendor</td></tr>
-          <tr><td>Initial setup time</td><td>~1 hour</td><td>~5 minutes</td></tr>
+          <tr><td>Data location</td><td>Your server and storage</td><td>The vendor's cloud</td></tr>
+          <tr><td>Software cost</td><td>None (MIT licence)</td><td>Usually a subscription, often priced per screen</td></tr>
+          <tr><td>Infrastructure cost</td><td>Your server, storage and staff time</td><td>Included in the subscription</td></tr>
+          <tr><td>Internet required to manage screens</td><td>No, a LAN works</td><td>Yes</td></tr>
+          <tr><td>Internet required to install and upgrade</td><td>Yes, or a local mirror you provide</td><td>Not applicable</td></tr>
+          <tr><td>Source code access</td><td>Yes (MIT)</td><td>Usually closed</td></tr>
+          <tr><td>Leaving</td><td>Your SQLite database and media files are already yours</td><td>Depends on the vendor's export</td></tr>
+          <tr><td>Updates and security patches</td><td>Your job</td><td>The vendor's job</td></tr>
         </tbody>
       </table>
     </div>
+    <p>For a side-by-side with other open-source and self-hostable options, see <a href="/compare/screentinker-vs-anthias-vs-xibo.html">ScreenTinker vs Anthias vs Xibo</a> and the <a href="/compare/">comparison hub</a>.</p>
 
-    <h2>When the cloud is the right answer</h2>
-    <p>Self-hosting is not free of cost - it requires someone who can run a Linux server, monitor it, and apply security updates. If your screen count is small (under ~10) and you do not have IT capacity, the managed cloud version is probably the right choice. ScreenTinker's hosted plans start at $39/mo for 5 devices.</p>
+    <h2>When the hosted version is the better fit</h2>
+    <p>Self-hosting is not free of work. It needs someone who can run a Linux server, apply updates and check backups. If you have a few screens and no IT capacity, the hosted service is probably simpler: the Starter plan is {{plan:starter.monthly}} a month for up to {{plan:starter.screens}} screens, and the free plan's screen limit is {{plan:free.screens}}. Current figures are on the <a href="/pricing">pricing page</a>. It is the same software, so you can start hosted and move to your own server later.</p>
+
+    <h2 id="faq">FAQ</h2>
+    <h3>Can ScreenTinker run without an internet connection?</h3>
+    <p>Playback and day-to-day administration can: screens play from your server and their own cache, and the dashboard works on your LAN. Installing and upgrading need the Docker image or npm packages, so you must download them on a connected machine or provide a mirror. Features such as weather, RSS, YouTube and cloud sign-in need internet access.</p>
+
+    <h3>Is ScreenTinker air-gap ready?</h3>
+    <p>We do not claim that. Playback and administration run on a disconnected network once installed, but the project does not document or test an offline installation procedure. Plan to transfer the Docker image yourself and test the whole lifecycle, including upgrades, in your environment.</p>
+
+    <h3>Does self-hosted ScreenTinker send data to ScreenTinker?</h3>
+    <p>Not unless you allow it. Install statistics (an anonymous instance ID, the version and a screen count) are off until a platform admin opts in. The only default outbound call is an anonymous check of GitHub's container registry for new versions, which sends no instance data.</p>
+
+    <h3>What happens to the screens if the server goes down?</h3>
+    <p>Players with an offline cache (Android, Raspberry Pi, Windows, and the web player over HTTPS) keep playing the content they have. You cannot change content until the server is back. When it is, screens reconnect, receive their current playlist and send the plays they recorded while offline.</p>
+
+    <h3>Does ScreenTinker need a licence key?</h3>
+    <p>No. It is MIT-licensed open source with no licence key, licence server or activation step, and every feature is available on a self-hosted server.</p>
+
+    <h3>Which ports does a self-hosted server need?</h3>
+    <p>One inbound port: 3001 for HTTP and WebSocket traffic, usually behind a reverse proxy on 443. Optional features such as LAN triggers and live video use additional ports. No inbound connection from the internet is required.</p>
+
+    <h3>Can users sign in with Active Directory?</h3>
+    <p>Yes. An organization admin can connect Active Directory or another LDAP directory directly, or use SAML 2.0 or OpenID Connect through an identity provider. SCIM 2.0 provisioning is also supported.</p>
 
     <div class="related">
       <h2>Related guides</h2>
       <ul>
-        <li><a href="/cloud-digital-signage.html">Hosted digital signage: the cloud version</a></li>
-        <li><a href="/guides/samsung-tv-digital-signage.html">Digital signage on a Samsung TV (no app, no MagicINFO)</a></li>
+        <li><a href="/guides/open-source-digital-signage.html">Open source digital signage software</a></li>
+        <li><a href="/guides/digital-signage-without-per-screen-fees.html">Digital signage without per-screen fees</a></li>
+        <li><a href="/guides/switch-from-yodeck.html">Switching from Yodeck™</a></li>
+        <li><a href="/guides/reuse-yodeck-raspberry-pi.html">Reuse your Yodeck Raspberry Pi players</a></li>
+        <li><a href="/guides/digital-signage-site-caches-servers.html">Site caches and servers</a></li>
+        <li><a href="/guides/digital-signage-users-roles.html">Users, roles and workspaces</a></li>
         <li><a href="/guides/raspberry-pi-digital-signage.html">How to set up digital signage on a Raspberry Pi</a></li>
         <li><a href="/guides/digital-signage-android-tv.html">Free digital signage for Android TV and Fire TV</a></li>
-        <li><a href="/compare/yodeck-alternative.html">Compare: ScreenTinker vs Yodeck</a></li>
-        <li><a href="/compare/screencloud-alternative.html">Compare: ScreenTinker vs ScreenCloud</a></li>
-        <li><a href="/compare/optisigns-alternative.html">Compare: ScreenTinker vs OptiSigns</a></li>
+        <li><a href="/cloud-digital-signage.html">Hosted digital signage: the cloud version</a></li>
+        <li><a href="/compare/screentinker-vs-anthias-vs-xibo.html">Compare: ScreenTinker vs Anthias vs Xibo</a></li>
       </ul>
     </div>
 
     <div class="cta">
-      <h2>Try the cloud version first</h2>
-      <p>Get familiar on the hosted version first. Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, no credit card. Deploy on your own server when you are ready.</p>
+      <h2>Try it hosted, then run it yourself</h2>
+      <p>Get familiar with ScreenTinker on the hosted version first: start a 14-day Pro trial with up to {{plan:pro.screens}} screens, no credit card. When you are ready, deploy the same software on your own server from the GitHub repository with Docker.</p>
       <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a>
-      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">View on GitHub</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">Self-host from GitHub</a>
     </div>
+      <p class="tm-notice">Yodeck™ and OptiSigns™ are trademarks of their respective owners. Other product names are trademarks of their respective owners. ScreenTinker is not affiliated with or endorsed by them.</p>
   </main>
 
   <footer>
-    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
     <div class="links">
       <a href="/solutions/">Solutions</a>
       <a href="/integrations/">Integrations</a>
@@ -217,5 +516,66 @@ WantedBy=multi-user.target</code></pre>
     ]
   }
   </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Self-Hosted Digital Signage Software: Complete Guide (2026)",
+    "description": "Run ScreenTinker digital signage on your own server or LAN: Docker setup, offline playback, outages, SSO and LDAP, backups, and every external dependency.",
+    "url": "https://screentinker.com/guides/self-hosted-digital-signage.html",
+    "mainEntityOfPage": "https://screentinker.com/guides/self-hosted-digital-signage.html",
+    "image": "https://screentinker.com/assets/social-card.png",
+    "datePublished": "2026-04-28",
+    "dateModified": "2026-12-21",
+    "inLanguage": "en",
+    "proficiencyLevel": "Expert",
+    "author": { "@id": "https://screentinker.com/#org" },
+    "publisher": { "@id": "https://screentinker.com/#org" }
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Can ScreenTinker run without an internet connection?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Playback and day-to-day administration can: screens play from your server and their own cache, and the dashboard works on your LAN. Installing and upgrading need the Docker image or npm packages, so you must download them on a connected machine or provide a mirror. Features such as weather, RSS, YouTube and cloud sign-in need internet access." }
+      },
+      {
+        "@type": "Question",
+        "name": "Is ScreenTinker air-gap ready?",
+        "acceptedAnswer": { "@type": "Answer", "text": "We do not claim that. Playback and administration run on a disconnected network once installed, but the project does not document or test an offline installation procedure. Plan to transfer the Docker image yourself and test the whole lifecycle, including upgrades, in your environment." }
+      },
+      {
+        "@type": "Question",
+        "name": "Does self-hosted ScreenTinker send data to ScreenTinker?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Not unless you allow it. Install statistics (an anonymous instance ID, the version and a screen count) are off until a platform admin opts in. The only default outbound call is an anonymous check of GitHub's container registry for new versions, which sends no instance data." }
+      },
+      {
+        "@type": "Question",
+        "name": "What happens to the screens if the server goes down?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Players with an offline cache (Android, Raspberry Pi, Windows, and the web player over HTTPS) keep playing the content they have. You cannot change content until the server is back. When it is, screens reconnect, receive their current playlist and send the plays they recorded while offline." }
+      },
+      {
+        "@type": "Question",
+        "name": "Does ScreenTinker need a licence key?",
+        "acceptedAnswer": { "@type": "Answer", "text": "No. It is MIT-licensed open source with no licence key, licence server or activation step, and every feature is available on a self-hosted server." }
+      },
+      {
+        "@type": "Question",
+        "name": "Which ports does a self-hosted server need?",
+        "acceptedAnswer": { "@type": "Answer", "text": "One inbound port: 3001 for HTTP and WebSocket traffic, usually behind a reverse proxy on 443. Optional features such as LAN triggers and live video use additional ports. No inbound connection from the internet is required." }
+      },
+      {
+        "@type": "Question",
+        "name": "Can users sign in with Active Directory?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Yes. An organization admin can connect Active Directory or another LDAP directory directly, or use SAML 2.0 or OpenID Connect through an identity provider. SCIM 2.0 provisioning is also supported." }
+      }
+    ]
+  }
+  </script>
+  <script src="/js/attribution.js" defer></script>
 </body>
 </html>

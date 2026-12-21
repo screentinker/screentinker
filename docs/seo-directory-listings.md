@@ -10,16 +10,22 @@ queries. Ordered by ROI.
 
 - **Name:** ScreenTinker
 - **Category:** Digital Signage Software / Digital Signage CMS
-- **One-liner:** Free, open-source, self-hostable digital signage CMS. Runs on any screen — Android TV, Fire TV, Tizen, webOS, Raspberry Pi, Windows, browser — with no per-device player licence.
-- **Short desc (≈50 words):** ScreenTinker is an open-source (MIT) digital signage platform you can self-host or run in the cloud. Manage TVs, video walls, and kiosks from one dashboard with remote control, scheduling, playlists, multi-zone layouts, and analytics. Free plan; Pro from $39–99/mo; unlimited free when self-hosted.
-- **Pricing:** Free (1 device) · Starter $39/mo (5) · Pro $99/mo (15) · Self-hosted free/unlimited
+- **One-liner:** Free, open-source, self-hostable digital signage CMS. Runs on Android TV, Fire TV, Tizen, webOS, Raspberry Pi, Windows and any browser, with no per-device player licence.
+- **Short desc (≈50 words):** ScreenTinker is an open-source (MIT) digital signage platform you can self-host or run in the cloud. Manage TVs, video walls, and kiosks from one dashboard with remote control, scheduling, playlists, multi-zone layouts, and analytics. Free hosted plan and flat-rate paid plans; free with no screen limit when self-hosted.
+- **Pricing:** never typed here. Generate the line from the live plan data each time you paste it, so it is whatever the Platform admin says today:
+
+  ```sh
+  curl -s https://screentinker.com/api/subscription/plans | jq -r '[.[] | if .max_devices < 0 then "\(.display_name) by quote" elif .price_monthly == 0 then "\(.display_name) (\(.max_devices) screen\(if .max_devices == 1 then "" else "s" end)) free" else "\(.display_name) $\(.price_monthly)/mo (\(.max_devices) screens)" end] | join(" · ") + " · Self-hosted: free, no screen limit by default (your own server and hardware costs apply)"'
+  ```
+  - ⚠️ Pro was 15 screens when this kit was first written and is 22 now; listings written from the old typed line still say 15 (one surfaced on a third-party comparison page in December 2026). Where a listing allows it, prefer wording that cannot go stale ("flat-rate plans, see screentinker.com/pricing").
+  - Keep a list of every listing you submit (site, URL, date, figures used) in the table at the end of this file, so a price change can be followed by an update everywhere.
 - **Deployment:** Cloud (SaaS) + On-premise / Self-hosted
 - **Platforms:** Android TV, Fire TV, Samsung Tizen, LG webOS, Amazon Vega OS, Raspberry Pi, Windows, ChromeOS, Web
 - **License:** MIT (open source)
 - **Website:** https://screentinker.com
 - **Repo:** https://github.com/screentinker/screentinker
 - **Logo / screenshots:** dashboard-preview.png + assets/icon-512.png (grab 3–4 dashboard shots)
-- **Differentiators to emphasize:** open source, self-host/air-gapped, no per-screen fee, all players free, live Android remote control.
+- **Differentiators to emphasize:** open source, self-hosted on your own network (playback continues offline; see the self-hosted guide for what needs the internet), no per-screen software fee, all players free, live Android remote control.
 
 ## Tier 1 — highest ROI (do first)
 
@@ -51,3 +57,9 @@ queries. Ordered by ROI.
 - **Do NOT fabricate reviews or ratings** — seed real ones from actual users only. Fake aggregateRating is a Google penalty risk (we already removed a fabricated one from the landing page).
 - Reuse the exact same name/desc/logo everywhere for entity consistency (helps Google's Knowledge Graph).
 - Re-run `scripts/indexnow-submit.sh` after the new pages deploy to prod so Bing/Yandex re-crawl immediately.
+
+## Listings submitted (update when prices change)
+
+| Site | Listing URL | Submitted | Figures used | Last checked |
+|---|---|---|---|---|
+| | | | | |

@@ -20,6 +20,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const planCopy = require('../lib/plan-copy');
+// The card markup lives in js/cost-calculator.js (renderPlanCards), shared with the server's
+// {{pricing:plans}} token; the page's script hands it the plans, the cycle and any sale.
+const calc = require('../../frontend/js/cost-calculator.js');
 
 const FRONTEND = path.join(__dirname, '..', '..', 'frontend');
 const PAGE = fs.readFileSync(path.join(FRONTEND, 'pricing.html'), 'utf8');
@@ -65,6 +68,8 @@ function render(plans) {
     cycleMonthly: button('cycleMonthly'),
     cycleAnnual: button('cycleAnnual'),
   };
+  // The page loads js/cost-calculator.js before this script; give the renderer the same module.
+  globalThis.window = Object.assign(globalThis.window || {}, { STCostCalc: calc });
   // eslint-disable-next-line no-new-func
   new Function('plans', 'document', body[1])(plans, { getElementById: (id) => els[id] || null });
   return {
@@ -89,13 +94,16 @@ function servedGrid() {
 }
 const named = (cards, name) => cards.find((c) => new RegExp(`<h3>${name}</h3>`).test(c));
 
-test('the headline price on every card is still the MONTHLY figure', () => {
-  // Leading with the annual price would swap "$99" for "$989" as the first number a visitor reads.
-  // That is a pricing experiment, not a copy change, and this page is not the place to run one
-  // by accident.
+test('the headline price on every card follows the page\'s billing control, which starts on ANNUAL', () => {
+  // ⚠️ CHANGED ON PURPOSE (2026-12-21). This used to pin the MONTHLY figure as the first price a
+  // visitor reads. The owner's four-way pricing brief sets the page's defaults to 22 screens, SAML
+  // single sign-on and ANNUAL billing, and the plan cards follow that one Monthly / Annual control:
+  // two controls showing two cycles would be the page disagreeing with itself. Monthly stays one
+  // click away (the next test).
   const prices = cardsOf(render(PLANS).grid).map(priceOf);
   // The quote card is not in the grid: it is the static card in the tail band beside the self-host panel.
-  assert.deepEqual(prices, ['Free', '$9.99/mo', '$39/mo', '$99/mo', '$199/mo']);
+  assert.deepEqual(prices, PLANS.filter((p) => p.name !== 'enterprise')
+    .map((p) => (p.price_monthly > 0 ? `$${p.price_yearly.toLocaleString('en-US')}/year` : 'Free')));
   // And the server-drawn cards, which is what a visitor sees before the script runs (or without it),
   // lead with the same figures. A page that changes its prices as it loads is disagreeing with itself.
   assert.deepEqual(cardsOf(servedGrid()).map(priceOf), prices);
@@ -140,23 +148,40 @@ test('"Most Popular" is on a named plan, not a positional index', () => {
   assert.match(featured[0], /<h3>Pro<\/h3>/, 'the badge belongs on Pro');
 });
 
-test('the billing toggle switches the headline and leaves monthly selected by default', () => {
+test('the billing control switches the headline and starts on annual', () => {
   const out = render(PLANS);
-  // ⚠️ Default is monthly: that is the number this page has always led with, and swapping the first
-  // figure a visitor reads from "$99" to "$989" is a pricing experiment, not a layout change.
-  assert.deepEqual(out.pressed(), { monthly: 'true', annual: 'false' });
-  // The page's own markup agrees, so the toggle does not flicker from one state to the other on load.
-  assert.match(PAGE, /id="cycleMonthly" aria-pressed="true"/);
-  assert.match(PAGE, /id="cycleAnnual" aria-pressed="false"/);
-
-  const pro = named(cardsOf(out.click('Annual')), 'Pro');
+  // Annual by default (the owner's four-way brief; see the first test).
+  assert.deepEqual(out.pressed(), { monthly: 'false', annual: 'true' });
+  // The page's own markup agrees, so the control does not flicker from one state to the other on load.
+  assert.match(PAGE, /id="cycleMonthly" aria-pressed="false"/);
+  assert.match(PAGE, /id="cycleAnnual" aria-pressed="true"/);
+  const pro = named(cardsOf(out.grid), 'Pro');
   assert.equal(priceOf(pro), '$989/year', 'the annual view leads with the yearly price');
   assert.match(pro, /\$99\/month billed monthly/, 'and names the monthly alternative');
-  assert.deepEqual(out.pressed(), { monthly: 'false', annual: 'true' });
 
-  // And back, because a toggle that only goes one way is a trap.
   assert.equal(priceOf(named(cardsOf(out.click('Monthly')), 'Pro')), '$99/mo');
   assert.deepEqual(out.pressed(), { monthly: 'true', annual: 'false' });
+  // And back, because a toggle that only goes one way is a trap.
+  assert.equal(priceOf(named(cardsOf(out.click('Annual')), 'Pro')), '$989/year');
+  assert.deepEqual(out.pressed(), { monthly: 'false', annual: 'true' });
+});
+
+test('the calculator drives the cards: its billing and the plan that fits its screens', () => {
+  const plans = PLANS.map((p) => ({ ...p, id: p.name }));
+  globalThis.window = {};
+  try {
+    const out = render(plans);
+    assert.equal(typeof globalThis.window.__stPricingSetCycle, 'function');
+    globalThis.window.__stPricingSetCycle('monthly', 'pro');
+    const pro = named(cardsOf(out.grid), 'Pro');
+    assert.equal(priceOf(pro), '$99/mo');
+    assert.match(pro, /class="fit-mark"/, 'the fitted plan is marked');
+    assert.ok(!/data-try=/.test(pro), 'and has no "try" button of its own');
+    assert.match(named(cardsOf(out.grid), 'Business'), /data-try="50"/, 'other plans offer their capacity');
+    assert.ok(cardsOf(out.grid).every((c) => /href="\/app#\/login"/.test(c)), 'every card keeps a real signup link');
+  } finally {
+    delete globalThis.window;
+  }
 });
 
 test('the per-screen figure does not move when the cycle does', () => {
@@ -166,7 +191,7 @@ test('the per-screen figure does not move when the cycle does', () => {
   const ps = (html) => perScreenOf(named(cardsOf(html), 'Pro'));
   const before = ps(out.grid);
   assert.match(before, /\$5\.49 per screen/);
-  assert.equal(ps(out.click('Annual')), before);
+  assert.equal(ps(out.click('Monthly')), before);
 });
 
 test('prices in the cards carry thousands separators', () => {
@@ -199,7 +224,7 @@ test('a running sale strikes through the covered plans only, in the covered cycl
   try {
     const out = render(plans);
     // Monthly view: the sale is yearly-only, so nothing is discounted.
-    assert.ok(!/class="off"/.test(out.grid), 'no sale badge on the monthly view of a yearly sale');
+    assert.ok(!/class="off"/.test(out.click('Monthly')), 'no sale badge on the monthly view of a yearly sale');
     const annual = out.click('Annual');
     const proA = named(cardsOf(annual), 'Pro');
     assert.match(proA, /class="off">&minus;30%/);

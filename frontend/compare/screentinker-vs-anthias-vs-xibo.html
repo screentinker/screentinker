@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ScreenTinker vs Anthias vs Xibo: Open-Source Signage Compared</title>
+  <meta name="description" content="Compare three open-source digital signage platforms: licences, players, self-hosting, scheduling, video walls, SSO and support. Reviewed Dec 2026.">
+  <meta name="keywords" content="screentinker vs anthias vs xibo, anthias vs xibo, open source digital signage comparison, self hosted digital signage, raspberry pi digital signage, xibo community edition">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/compare/screentinker-vs-anthias-vs-xibo.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/compare/screentinker-vs-anthias-vs-xibo.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/compare/screentinker-vs-anthias-vs-xibo.html">
+  <meta property="og:title" content="ScreenTinker vs Anthias vs Xibo: Open-Source Signage Compared">
+  <meta property="og:description" content="Compare three open-source digital signage platforms: licences, players, self-hosting, scheduling, video walls, SSO and support. Reviewed Dec 2026.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ScreenTinker vs Anthias vs Xibo: Open-Source Signage Compared">
+  <meta name="twitter:description" content="Compare three open-source digital signage platforms: licences, players, self-hosting, scheduling, video walls, SSO and support. Reviewed Dec 2026.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/compare/">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/compare/">Compare</a>
+      <span>/</span>
+      <span>ScreenTinker vs Anthias vs Xibo</span>
+    </nav>
+
+    <h1>ScreenTinker vs Anthias vs Xibo: Open-Source Digital Signage Compared</h1>
+
+    <p style="font-size:14px;line-height:1.6;border:1px solid var(--border);border-radius:8px;padding:12px 16px;background:var(--card)"><strong>Disclosure:</strong> this page is published by Bytetinker LLC, the developer of ScreenTinker. We have tried to be fair, every competitor fact links to its source below, and ScreenTinker does not come out ahead on every row. If something is wrong or out of date, <a href="https://github.com/screentinker/screentinker/issues" target="_blank" rel="noopener">open an issue on GitHub</a> and we will correct it. Reviewed 2026-12-21.</p>
+
+    <p class="lead"><strong>The short answer:</strong> choose <strong>Anthias</strong> for one Raspberry Pi or PC driving one screen, or a few screens on one network showing the same playlist, with no server to run. Choose <strong>Xibo</strong> for a mature platform with fine-grained permissions, a long track record and, with Xibo Pro, vendor support and commercial players. Choose <strong>ScreenTinker</strong> to manage mixed hardware (Android, LG, Roku, Raspberry Pi, Windows, browsers) across sites from one server with free player apps and an MIT licence, accepting that it is a much younger project.</p>
+
+    <h2>The three projects at a glance</h2>
+    <div class="compare-table-wrap" style="overflow-x:auto">
+      <table class="compare-table">
+        <thead>
+          <tr><th></th><th>ScreenTinker</th><th>Anthias</th><th>Xibo</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>What it is</td><td>A central server (self-hosted or hosted) plus player apps</td><td>A player that runs its own web interface on each Raspberry Pi or PC</td><td>A central CMS plus player apps; free Community Edition and paid Xibo Pro</td></tr>
+          <tr><td>Made by</td><td>Bytetinker LLC</td><td>Screenly, Inc.</td><td>Xibo Signage Ltd</td></tr>
+          <tr><td>Open source since</td><td>April 2026</td><td>2012</td><td>2009 (first open-source release)</td></tr>
+          <tr><td>Licence</td><td>MIT</td><td>GPLv2, or a commercial licence</td><td>AGPLv3 (Community Edition CMS, Windows and Linux players)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Detailed comparison</h2>
+    <p>"Not documented" means we did not find it in that project's official documentation on the review date. It does not mean the feature is missing; check with the project before ruling it out.</p>
+    <div class="compare-table-wrap" style="overflow-x:auto">
+      <table class="compare-table">
+        <thead>
+          <tr><th>Area</th><th>ScreenTinker</th><th>Anthias</th><th>Xibo</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Licence</td><td>MIT</td><td>GPLv2, or a commercial licence from Screenly</td><td>Community Edition: AGPLv3. Xibo Pro: commercial subscription on the same core</td></tr>
+          <tr><td>Self-hosting</td><td>Yes, on a server you run</td><td>Yes, on the player device itself; there is no separate server</td><td>Community Edition: yes. Xibo Pro: yes, or Xibo Cloud</td></tr>
+          <tr><td>Managed hosting</td><td>Yes, hosted service with a free plan and paid plans</td><td>No; Screenly is the vendor's separate paid cloud product</td><td>Xibo Cloud (Xibo Pro), a private instance per customer, billed per display</td></tr>
+          <tr><td>Device and fleet management</td><td>One dashboard for all screens: groups, bulk commands, health reports, player updates</td><td>Each device managed on its own; a LAN controller can mirror one playlist to other screens (since November 2026); balena for fleet deployment</td><td>One CMS for all displays: display groups, folders</td></tr>
+          <tr><td>Raspberry Pi</td><td>Pi 3, 4 and 5 (native player on Pi OS 13, or a kiosk install)</td><td>Pi 2 B to Pi 5, its core platform (Pi 4 and 5 recommended)</td><td>Not documented; the Linux player is x86-64 only</td></tr>
+          <tr><td>Android</td><td>Free app, Android TV, Fire TV and tablets</td><td>Not documented</td><td>Xibo Pro (player needs Android 7)</td></tr>
+          <tr><td>Windows</td><td>Free native player for Windows 10 and 11, or a kiosk browser</td><td>Not documented (PCs run Debian)</td><td>Free open-source player, Windows 10 or later (not ARM)</td></tr>
+          <tr><td>Linux PC</td><td>Web player in a browser</td><td>64-bit Debian 12 or 13 on x86</td><td>Free open-source player (Ubuntu snap, x86-64)</td></tr>
+          <tr><td>Browser player</td><td>Yes, any modern browser</td><td>Not documented</td><td>Not documented as a general player; the ChromeOS player (Xibo Pro) is a web app served by the CMS</td></tr>
+          <tr><td>Smart TVs and signage displays</td><td>LG webOS app; Samsung Tizen through the display's web browser (the native app needs a Samsung partner-signed build); Roku app; BrightSign</td><td>Not documented</td><td>LG webOS (3.2+) and Samsung Tizen (SSSP6+) players with Xibo Pro</td></tr>
+          <tr><td>Offline playback</td><td>Yes, players keep playing cached content through outages</td><td>Yes, content plays from local storage with no internet needed</td><td>Yes, players play offline; content is sent ahead (2 days by default)</td></tr>
+          <tr><td>Local caching</td><td>Media cache on the Android, Raspberry Pi and Windows players; Service Worker cache in the web player</td><td>Assets stored on the device</td><td>Players download scheduled content ahead of time</td></tr>
+          <tr><td>Scheduling</td><td>Weekly calendar, recurrence, priorities, per screen or group, time zones</td><td>Per item: date range, days of week, time-of-day window; display on/off schedule</td><td>Priorities, dayparting, repeats, campaigns</td></tr>
+          <tr><td>Layouts</td><td>Zone editor with 7 built-in templates</td><td>Full-screen items; layouts not documented</td><td>Layout editor with regions and templates</td></tr>
+          <tr><td>Multi-zone</td><td>Yes</td><td>Not documented</td><td>Yes</td></tr>
+          <tr><td>Video walls</td><td>Yes: bezel compensation, rotation, leader-based sync (not yet verified on every player's hardware)</td><td>Not documented</td><td>Sync groups, mirrored or video wall, over the local network</td></tr>
+          <tr><td>Media management</td><td>Library with folders, resumable uploads, S3 or Azure storage, PDF to playlist</td><td>Per-device asset list: images, video, web pages, YouTube, streams</td><td>Media library, DataSets, menu boards</td></tr>
+          <tr><td>Docker</td><td>Official image and example docker-compose file</td><td>Runs as Docker containers on the device; the installer sets them up</td><td>Docker is the only supported install for Community Edition; self-hosted Pro uses Docker Swarm</td></tr>
+          <tr><td>Multi-user</td><td>Yes</td><td>One optional operator login, off by default</td><td>Yes</td></tr>
+          <tr><td>Role-based access</td><td>Six fixed roles, plus member groups that hide pages or make them view only; no fully custom roles</td><td>Not documented</td><td>User groups with per-feature permissions, plus per-item and folder sharing</td></tr>
+          <tr><td>Multi-tenancy</td><td>Organizations and workspaces in one install; white-label</td><td>Not documented</td><td>One CMS instance per customer; partners manage many instances</td></tr>
+          <tr><td>SSO</td><td>OIDC and SAML 2.0 per organization, with a require-SSO setting; LDAP / Active Directory with your own directory; SCIM provisioning</td><td>Not documented</td><td>SAML (with just-in-time accounts) and CAS</td></tr>
+          <tr><td>Plan needed for SSO</td><td>Every hosted plan, Free included, and self-hosted (SAML needs HTTPS); no SSO fee</td><td>Not applicable</td><td>A CMS feature; Xibo does not list it per Xibo Pro plan</td></tr>
+          <tr><td>Microsoft Entra ID sign-in</td><td>Yes, over OIDC or SAML 2.0</td><td>Not documented</td><td>Through generic SAML; no Entra ID guide found</td></tr>
+          <tr><td>Approvals and version history</td><td>Optional review before changes go live, with past versions and one-click restore</td><td>Not documented</td><td>Not verified</td></tr>
+          <tr><td>Audit history</td><td>Activity log of user and system actions</td><td>Not documented</td><td>Audit and telemetry retention differs by Xibo Pro plan</td></tr>
+          <tr><td>API</td><td>REST API, OpenAPI 3.1, scoped tokens</td><td>REST API v2 on each device</td><td>REST API with OAuth 2.0</td></tr>
+          <tr><td>Emergency messaging</td><td>Emergency alerts, CAP feeds, Alertus, InformaCast; local network triggers</td><td>Not documented</td><td>Interrupt layouts and overlay layouts</td></tr>
+          <tr><td>Proof of play</td><td>Yes, with CSV export; records kept offline and sent later</td><td>Not documented</td><td>Yes, with scheduled or emailed reports</td></tr>
+          <tr><td>Server hardware</td><td>A Linux server running Docker or Node.js 22. No published sizing; it depends on media and screen count (see the self-hosting guide)</td><td>No server. Players need at least 1 GB RAM; Pi 4 or newer recommended</td><td>Community Edition: a host with at least 2 GB RAM. Self-hosted Pro: x86-64, 4 GB RAM, 20 GB SSD, MySQL 8.0</td></tr>
+          <tr><td>Commercial player requirements</td><td>None. BrightSign players are supported if you already own them</td><td>None (Pi or PC)</td><td>Android, webOS, Tizen and ChromeOS players come with Xibo Pro</td></tr>
+          <tr><td>Licensing requirements</td><td>No licence keys or per-device fees when self-hosted; hosted plans by screen count</td><td>None</td><td>Community Edition: none. Xibo Pro: per-display subscription; legacy perpetual player licences must check in every 30 days</td></tr>
+          <tr><td>Community support</td><td>Discord and GitHub issues; a small, young community</td><td>Forum and GitHub issues; about 3,800 GitHub stars</td><td>Community forum and extensive documentation</td></tr>
+          <tr><td>Professional support</td><td>Enterprise agreements, hosted or on your own servers</td><td>Not offered for Anthias; its FAQ points to Screenly</td><td>Xibo Pro helpdesk, 24/5, with SLAs on higher plans</td></tr>
+          <tr><td>Deployment complexity</td><td>One container with an embedded database, behind a TLS proxy, then a player per screen</td><td>Lowest for one screen: flash an image or run an install script</td><td>Community Edition: Docker Compose with MySQL. Self-hosted Pro: Docker Swarm and the Xibo CLI, with access to Xibo's service</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>When Anthias is a good choice</h2>
+    <ul>
+      <li>You have one screen, or a few on one network that all show the same playlist.</li>
+      <li>You want no server at all: the Raspberry Pi or PC is the whole system, set up with Raspberry Pi Imager.</li>
+      <li>You value a long record: Anthias has been developed since 2012 and released every few weeks through late 2026.</li>
+      <li>You may later want a paid, hosted product from the same vendor: Anthias has a wizard to move content to Screenly.</li>
+    </ul>
+    <p>Anthias is a weaker fit if different screens need different content, if screens sit at several sites, or if several people need their own logins. Its own FAQ points to Screenly for those cases. See <a href="/compare/anthias-alternative.html">ScreenTinker vs Anthias</a> for the two-way comparison.</p>
+
+    <h2>When Xibo is a good choice</h2>
+    <ul>
+      <li>You need detailed permissions: user groups that control which features each person can use, and folder-level sharing.</li>
+      <li>You want vendor support with an SLA and commercial players for Android, LG, Samsung and ChromeOS from one supplier (Xibo Pro).</li>
+      <li>Your screens are Windows or Linux PCs: the Community Edition and its free players are a complete open-source stack.</li>
+      <li>You want a platform with a long track record, extensive documentation and a large forum.</li>
+    </ul>
+    <p>Xibo is a weaker fit if you want free Android or LG players on your own server, or Raspberry Pi players. Self-hosted Xibo Pro also needs to reach Xibo's online service, so it cannot run fully offline. See <a href="/compare/xibo-alternative.html">ScreenTinker vs Xibo</a> for the two-way comparison.</p>
+
+    <h2>When ScreenTinker is a good choice</h2>
+    <ul>
+      <li>You have mixed hardware (Android TV and Fire TV, LG, Roku, Raspberry Pi, Windows, Samsung through its browser) and want free player apps for all of it.</li>
+      <li>You want one dashboard for many screens at many sites, with each screen or group showing its own content.</li>
+      <li>You want an MIT licence, which allows modification and redistribution without copyleft obligations.</li>
+      <li>You want the choice of self-hosting or a hosted service, with a free plan for {{plan:free.screens_noun}}.</li>
+    </ul>
+    <p>ScreenTinker is a weaker fit if you need a long production track record or a large community: its first public release was in April 2026, and it is maintained by a single developer. Its permission model is fixed roles rather than Xibo's per-feature groups. Some features, such as video walls on some players, are tested in software but not yet on every kind of hardware.</p>
+
+    <h2>Single display</h2>
+    <p>For one screen, Anthias is the simplest: flash a Raspberry Pi, open its address in a browser, add content. There is nothing else to host or update. ScreenTinker and Xibo both need a server (yours or the hosted one) in addition to the player, which is more than one screen strictly needs, though ScreenTinker's hosted free plan avoids running it yourself. See the <a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi guide</a> for ScreenTinker on a Pi.</p>
+
+    <h2>Distributed enterprise</h2>
+    <p>For many sites, both Xibo and ScreenTinker manage every display from one place, and both offer SSO, proof-of-play reports and emergency or interrupt content. Xibo brings more maturity, per-feature permissions and vendor support with Xibo Pro, priced per display. ScreenTinker brings free players across more device types, organizations and workspaces inside one install, and SSO over OIDC, SAML or LDAP on every plan, Free included, with no SSO fee (see <a href="/solutions/enterprise-digital-signage.html#security-by-plan">security by plan</a>), but with a much shorter track record. That is not a claim of feature-for-feature equivalence with Xibo. Anthias is not designed for this case. See <a href="/solutions/enterprise-digital-signage.html">enterprise features</a> and the <a href="/guides/digital-signage-without-per-screen-fees.html">per-screen fee calculator</a>.</p>
+
+    <h2>Infrastructure control</h2>
+    <p>All three can run without a vendor cloud. Anthias keeps everything on the device. Xibo Community Edition and ScreenTinker run on your own server; ScreenTinker can also store media in your own S3 or Azure account. If you need an isolated network, note that self-hosted Xibo Pro must reach Xibo's online service, while ScreenTinker and the Anthias player do not need any vendor service. The <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> covers ScreenTinker's setup.</p>
+
+    <h2>What to test before choosing</h2>
+    <ol>
+      <li><strong>Your actual players.</strong> Install each candidate on the exact screens or boxes you will deploy, and check that it starts by itself after a power cut. For new hardware, see <a href="/certified-hardware">certified hardware</a>.</li>
+      <li><strong>Offline behaviour.</strong> Unplug the network for an hour during a schedule change and see what plays, and what happens when it comes back.</li>
+      <li><strong>Video at your resolution.</strong> Play your heaviest file. Anthias's FAQ notes that a Pi 4 can drop frames on demanding 4K video, and the same applies to other software on the same hardware.</li>
+      <li><strong>Scheduling edge cases.</strong> Time zones, daylight saving changes, overlapping priorities and content that expires.</li>
+      <li><strong>Sync and video walls</strong> on your real panels, if you need them.</li>
+      <li><strong>Sign-in and permissions.</strong> Connect your identity provider and check that the roles match how your teams work.</li>
+      <li><strong>Updates and backups.</strong> How the server and players are updated, and how you would restore from a backup.</li>
+      <li><strong>Moving your content.</strong> ScreenTinker's import wizard reads an Anthias device through its API (its media and its one loop, but not web pages or per-item time windows) and a Xibo CMS (media, playlists, layouts, display groups and most schedule events, but not overlays, interrupts or campaigns of several layouts). Run it against a copy of your content and check the list of items it could not bring over.</li>
+      <li><strong>Total cost over three years</strong> at your screen count, including servers, staff time, player licences, support and your identity provider's own licensing.</li>
+    </ol>
+
+    <h2>Frequently asked questions</h2>
+    <h3>Is Anthias free for commercial use?</h3>
+    <p>Yes. Anthias's FAQ says it can be deployed commercially under GPLv2. Screenly also offers a commercial licence for anyone who needs a non-copyleft licence.</p>
+    <h3>Is Xibo still open source?</h3>
+    <p>Yes. The Xibo Community Edition CMS is licensed under AGPLv3, and its Windows and Linux players are free and open source. Xibo Pro is a paid per-display subscription that adds the Android, LG webOS, Samsung Tizen and ChromeOS players, commercial features and support.</p>
+    <h3>Can Anthias manage screens at several locations?</h3>
+    <p>Not from one place. Each Anthias device is managed on its own, and its controller mode mirrors one playlist to other screens on the same network. Anthias's FAQ points to Screenly for multiple locations and different content per screen.</p>
+    <h3>Which of the three runs on a Raspberry Pi?</h3>
+    <p>Anthias (Pi 2 B to Pi 5) and ScreenTinker (Pi 3 to Pi 5). We found no Raspberry Pi player in Xibo's documentation; its Linux player is for x86-64 PCs.</p>
+    <h3>Do I need a server to run ScreenTinker?</h3>
+    <p>Yes: either your own, using the Docker image, or the hosted service at screentinker.com. Anthias needs no separate server, which makes it simpler for a single screen.</p>
+    <h3>Who wrote this comparison?</h3>
+    <p>Bytetinker LLC, the developer of ScreenTinker. Competitor facts come from each project's own documentation, repositories and pricing pages, listed below.</p>
+
+    <h2>Sources</h2>
+    <p>Reviewed 2026-12-21. Competitor facts were read from these pages on that date; ScreenTinker facts come from its own source code and documentation.</p>
+    <ul>
+      <li>Anthias: <a href="https://github.com/Screenly/Anthias" target="_blank" rel="noopener">GitHub repository</a>, <a href="https://github.com/Screenly/Anthias/blob/master/LICENSE" target="_blank" rel="noopener">LICENSE</a>, <a href="https://github.com/Screenly/Anthias/releases" target="_blank" rel="noopener">releases</a></li>
+      <li>Anthias: <a href="https://anthias.screenly.io/features/" target="_blank" rel="noopener">features</a>, <a href="https://anthias.screenly.io/faq/" target="_blank" rel="noopener">FAQ</a>, <a href="https://anthias.screenly.io/get-started/" target="_blank" rel="noopener">get started (supported hardware)</a>, <a href="https://anthias.screenly.io/docs/install/" target="_blank" rel="noopener">install</a>, <a href="https://anthias.screenly.io/docs/pc/" target="_blank" rel="noopener">PC install</a>, <a href="https://anthias.screenly.io/docs/multi-screen/" target="_blank" rel="noopener">multi-screen</a>, <a href="https://anthias.screenly.io/docs/asset-scheduling/" target="_blank" rel="noopener">asset scheduling</a>, <a href="https://anthias.screenly.io/api/" target="_blank" rel="noopener">API</a></li>
+      <li>Xibo: <a href="https://github.com/xibosignage/xibo-cms" target="_blank" rel="noopener">xibo-cms repository</a>, <a href="https://github.com/xibosignage/xibo-cms/releases" target="_blank" rel="noopener">releases</a>, <a href="https://github.com/xibosignage/xibo/blob/main/PROMISE.md" target="_blank" rel="noopener">open source promise</a>, <a href="https://xibosignage.com/open-source" target="_blank" rel="noopener">open source</a>, <a href="https://xibosignage.com/pricing" target="_blank" rel="noopener">pricing</a>, <a href="https://xibosignage.com/player-app" target="_blank" rel="noopener">player apps</a>, <a href="https://xibosignage.com/help" target="_blank" rel="noopener">help</a>, <a href="https://xibosignage.com/become-a-partner" target="_blank" rel="noopener">partners</a></li>
+      <li>Xibo documentation: <a href="https://docs.xibosignage.com/setup-docs/cms-installation/self-hosted-cms" target="_blank" rel="noopener">self-hosted CMS</a>, <a href="https://docs.xibosignage.com/setup-docs/introduction/supported-versions-and-environments" target="_blank" rel="noopener">supported versions and environments</a>, <a href="https://docs.xibosignage.com/displays/displays_sync_groups" target="_blank" rel="noopener">sync groups</a>, <a href="https://docs.xibosignage.com/scheduling/scheduling_overlays" target="_blank" rel="noopener">overlays</a>, <a href="https://docs.xibosignage.com/kb/media-players/media-players-without-an-internet-connection" target="_blank" rel="noopener">offline players</a>, <a href="https://docs.xibosignage.com/users/users_groups" target="_blank" rel="noopener">user groups</a>, <a href="https://docs.xibosignage.com/setup-docs/cms-configuration-and-integration/saml-as-an-authentication-provider" target="_blank" rel="noopener">SAML</a>, <a href="https://docs.xibosignage.com/developer/integrate/authentication" target="_blank" rel="noopener">API authentication</a>, <a href="https://docs.xibosignage.com/kb/legacy-products/player-licence-management" target="_blank" rel="noopener">legacy player licences</a></li>
+      <li>ScreenTinker: <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub repository</a> (README, LICENSE, docker-compose.example.yml), <a href="/docs">API reference</a>, <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a>, <a href="/guides/digital-signage-users-roles.html">users and roles</a>, <a href="/guides/digital-signage-groups-video-walls.html">groups and video walls</a>, <a href="/guides/digital-signage-proof-of-play-reports.html">proof of play</a></li>
+    </ul>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/compare/">All comparisons</a></li>
+        <li><a href="/compare/anthias-alternative.html">Compare: ScreenTinker vs Anthias</a></li>
+        <li><a href="/compare/xibo-alternative.html">Compare: ScreenTinker vs Xibo</a></li>
+        <li><a href="/guides/open-source-digital-signage.html">Open-source digital signage: complete guide</a></li>
+        <li><a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage: complete guide</a></li>
+        <li><a href="/guides/raspberry-pi-digital-signage.html">How to set up digital signage on a Raspberry Pi</a></li>
+      </ul>
+    </div>
+
+    <div class="cta">
+      <h2>Try ScreenTinker</h2>
+      <p>Start a 14-day Pro trial on the hosted service with no credit card, or run it on your own server.</p>
+      <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a>
+      <a href="/guides/self-hosted-digital-signage.html" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">Self-host it</a>
+    </div>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://screentinker.com/" },
+      { "@type": "ListItem", "position": 2, "name": "Compare", "item": "https://screentinker.com/compare/" },
+      { "@type": "ListItem", "position": 3, "name": "ScreenTinker vs Anthias vs Xibo", "item": "https://screentinker.com/compare/screentinker-vs-anthias-vs-xibo.html" }
+    ]
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "ScreenTinker vs Anthias vs Xibo: Open-Source Digital Signage Compared",
+    "description": "A side-by-side look at three open-source digital signage platforms: licences, players, self-hosting, scheduling, video walls, SSO and support.",
+    "mainEntityOfPage": "https://screentinker.com/compare/screentinker-vs-anthias-vs-xibo.html",
+    "datePublished": "2026-12-21",
+    "dateModified": "2026-12-21",
+    "author": { "@id": "https://screentinker.com/#org" },
+    "publisher": { "@id": "https://screentinker.com/#org" },
+    "image": "https://screentinker.com/assets/social-card.png"
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      { "@type": "Question", "name": "Is Anthias free for commercial use?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Anthias's FAQ says it can be deployed commercially under GPLv2. Screenly also offers a commercial licence for anyone who needs a non-copyleft licence." } },
+      { "@type": "Question", "name": "Is Xibo still open source?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The Xibo Community Edition CMS is licensed under AGPLv3, and its Windows and Linux players are free and open source. Xibo Pro is a paid per-display subscription that adds the Android, LG webOS, Samsung Tizen and ChromeOS players, commercial features and support." } },
+      { "@type": "Question", "name": "Can Anthias manage screens at several locations?", "acceptedAnswer": { "@type": "Answer", "text": "Not from one place. Each Anthias device is managed on its own, and its controller mode mirrors one playlist to other screens on the same network. Anthias's FAQ points to Screenly for multiple locations and different content per screen." } },
+      { "@type": "Question", "name": "Which of the three runs on a Raspberry Pi?", "acceptedAnswer": { "@type": "Answer", "text": "Anthias (Pi 2 B to Pi 5) and ScreenTinker (Pi 3 to Pi 5). We found no Raspberry Pi player in Xibo's documentation; its Linux player is for x86-64 PCs." } },
+      { "@type": "Question", "name": "Do I need a server to run ScreenTinker?", "acceptedAnswer": { "@type": "Answer", "text": "Yes: either your own, using the Docker image, or the hosted service at screentinker.com. Anthias needs no separate server, which makes it simpler for a single screen." } },
+      { "@type": "Question", "name": "Who wrote this comparison?", "acceptedAnswer": { "@type": "Answer", "text": "Bytetinker LLC, the developer of ScreenTinker. Competitor facts come from each project's own documentation, repositories and pricing pages, listed below." } }
+    ]
+  }
+  </script>
+  <script src="/js/attribution.js" defer></script>
+</body>
+</html>

@@ -111,6 +111,9 @@ test('⚠️ every frontend sink that puts a name into markup still escapes it',
        * Named explicitly so the exemption cannot quietly widen to cover a real sink.
        */
       if (/getAvailableLanguages\(\)/.test(line)) continue;
+      // The cost calculator builds markup only through its h`` tag, which escapes every interpolated
+      // value (frontend/js/cost-calculator.js, function h). Scoped to that file and that tag.
+      if (file.endsWith('cost-calculator.js') && /(^|[^\w.])h`/.test(line)) continue;
       if (/\.replace\(\/\[&<>"\]/.test(line)) continue;               // the remote banner strips instead
       offenders.push(`${path.relative(FRONTEND, file)}: ${line.trim().slice(0, 110)}`);
     }

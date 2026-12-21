@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Digital Signage Without Per-Screen Fees: Calculator | ScreenTinker</title>
+  <meta name="description" content="Compare per-screen signage SaaS with flat hosted plans and self-hosted open source. Free cost calculator and examples from 1 to 1,000 screens. No sign-up.">
+  <meta name="keywords" content="digital signage without per-screen fees, digital signage cost calculator, per-screen pricing, flat rate digital signage, self-hosted digital signage cost, open source digital signage">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://screentinker.com/guides/digital-signage-without-per-screen-fees.html">
+  <link rel="alternate" type="text/markdown" href="https://screentinker.com/guides/digital-signage-without-per-screen-fees.md">
+
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://screentinker.com/guides/digital-signage-without-per-screen-fees.html">
+  <meta property="og:title" content="Digital Signage Without Per-Screen Fees: Cost Calculator">
+  <meta property="og:description" content="Per-screen SaaS, flat hosted plans or self-hosted open source: work out what your screens really cost, in your browser.">
+  <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
+  <meta property="og:site_name" content="ScreenTinker">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Digital Signage Without Per-Screen Fees: Cost Calculator">
+  <meta name="twitter:description" content="Per-screen SaaS, flat hosted plans or self-hosted open source: work out what your screens really cost, in your browser.">
+  <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
+
+  <meta name="theme-color" content="#07070d">
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="stylesheet" href="/css/seo-page.css">
+  <style>
+    [hidden] { display: none !important; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    .answer { border: 1px solid var(--border); border-left: 3px solid var(--accent); background: var(--card); padding: 16px 20px; border-radius: 8px; margin: 0 0 32px; }
+    .answer p:last-child { margin-bottom: 0; }
+    .cc { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin: 24px 0; }
+    .cc fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 16px 18px 6px; margin: 0 0 18px; }
+    .cc legend { font-weight: 700; padding: 0 6px; }
+    .cc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 20px; }
+    .cc-field { margin-bottom: 12px; }
+    .cc label { display: block; font-weight: 600; margin-bottom: 4px; }
+    .cc input[type="text"], .cc select { width: 100%; max-width: 260px; background: var(--card); color: var(--text); border: 1px solid #4b5563; border-radius: 6px; padding: 9px 11px; font: inherit; }
+    .cc .cc-inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .cc .cc-inline input[type="text"] { max-width: 110px; }
+    .cc .cc-inline select { max-width: 140px; }
+    .cc-radio { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; }
+    .cc-radio label { display: inline-flex; gap: 8px; align-items: center; font-weight: 400; margin: 0; }
+    .cc-help, .cc-fine, .cc-note { color: var(--muted); font-size: 14px; margin: 4px 0 0 !important; }
+    .cc-msg { color: #fcd34d; font-size: 14px; margin: 6px 0 0 !important; }
+    .cc-msg::before { content: "Note: "; font-weight: 700; }
+    .cc input[aria-invalid="true"] { border-color: #f59e0b; border-width: 2px; }
+    .cc-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; }
+    .cc-summary { font-size: 17px; margin: 18px 0 8px !important; }
+    /* On a phone the results fit the screen (labels wrap) instead of scrolling sideways like the long comparison tables. */
+    @media (max-width: 640px) { #cc-results table { min-width: 0; font-size: 12px; } #cc-results th, #cc-results td { padding: 6px 5px; white-space: normal; } }
+    .cc-table caption { text-align: left; color: var(--muted); font-size: 14px; padding: 0 0 8px; }
+    .cc-table th[scope="row"] { font-weight: 500; color: var(--text); background: transparent; }
+    .cc-table .cc-sep th, .cc-table .cc-sep td { border-top: 2px solid #4b5563; }
+    .cc-neg { color: #fca5a5; }
+    .cc-pos { color: #86efac; }
+    .cc-word { color: var(--muted); font-size: 13px; }
+    .examples td small, .examples td { vertical-align: top; }
+    .examples small { color: var(--muted); }
+    .cc button, .cc input, .cc select, .article a { outline-offset: 2px; }
+    .cc button:focus-visible, .cc input:focus-visible, .cc select:focus-visible, .article a:focus-visible, nav a:focus-visible, footer a:focus-visible {
+      outline: 3px solid var(--link); outline-offset: 2px; }
+    .cc-check { display: flex !important; gap: 8px; align-items: center; font-weight: 400 !important; margin: 4px 0 8px; }
+    .cc-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; }
+    .cc-advanced { margin: 0 0 18px; border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+    .cc-advanced > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+    .cc-advanced[open] > summary { margin-bottom: 12px; }
+    .cc summary:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+    .cc-export-text { width: 100%; background: var(--card); color: var(--text); border: 1px solid #4b5563; border-radius: 6px; padding: 10px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 8px; }
+    #cc-results h3 { font-size: 18px; }
+    #cc-results ul { margin-left: 20px; }
+    /* The plan cards come from the plans table (the visible-cards token, lib/plan-copy.js). */
+    .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 16px 0 24px; }
+    .price-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; }
+    .price-card h3 { font-size: 16px !important; margin: 0 0 6px !important; color: var(--muted); }
+    .price-card .price { font-size: 24px; font-weight: 800; }
+    .price-card .price span, .price-card .yearly, .price-card .per-screen { color: var(--muted); font-size: 13px; }
+    .price-card ul { list-style: none; margin: 8px 0 12px !important; font-size: 14px; }
+    .price-card li { margin-bottom: 4px !important; }
+    .price-card .btn { margin-top: auto; justify-content: center; }
+    @media print {
+      nav, footer, .breadcrumb, .cta, .related, #cost-calc, .cc-export, .cc-export-text, #cost-calc-nojs { display: none !important; }
+      body { background: #fff; color: #000; }
+      .article { padding: 0; max-width: none; }
+      .article *, .cc, .cc-table th, .cc-table td { color: #000 !important; background: #fff !important; border-color: #999 !important; box-shadow: none !important; }
+      .cc { border: 0; padding: 0; }
+      a { color: #000; text-decoration: underline; }
+      #cc-results a[href^="http"]::after { content: " (" attr(href) ")"; font-size: 10px; }
+      .compare-table-wrap, .table-wrap { overflow: visible !important; }
+      .compare-table { min-width: 0 !important; font-size: 11px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+    }
+      .cc-sale { background: rgba(252,211,77,0.10); border: 1px solid rgba(252,211,77,0.35); border-radius: 10px; padding: 10px 14px; margin: 8px 0 12px; }
+</style>
+</head>
+<body>
+  <nav>
+    <div class="nav-inner">
+      <div class="nav-logo">
+        <a href="/" style="display:flex;align-items:center;gap:10px" aria-label="ScreenTinker home">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span class="nav-logo-text">ScreenTinker</span>
+        </a>
+      </div>
+      <div class="nav-links">
+        <a href="/#features">Features</a>
+        <a href="/solutions/">Solutions</a>
+        <a href="/integrations/">Integrations</a>
+        <a href="/certified-hardware">Certified Hardware</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/compare/">Compare</a>
+        <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
+        <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="article">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">Home</a>
+      <span>/</span>
+      <a href="/guides/">Guides</a>
+      <span>/</span>
+      <span>Digital Signage Without Per-Screen Fees</span>
+    </nav>
+
+    <h1>Digital Signage Without Per-Screen Fees: What It Really Costs</h1>
+    <p class="lead">A plain comparison of per-screen SaaS, flat-rate hosted plans and self-hosted open source, with a calculator that runs entirely in your browser.</p>
+
+    <div class="answer">
+      <p><strong>The short answer:</strong> per-screen pricing multiplies with every screen you add. ScreenTinker's hosted cloud uses flat plans instead: each plan covers a set number of screens for one price, and there is a free plan (screen limit: {{plan:free.screens}}). The software itself is open source under the MIT licence, so you can also run it on your own server with no per-screen licence fee at all.</p>
+      <p>Neither route is free of cost. Self-hosting still means a server, backups and somebody's time, and at a handful of screens a low per-screen rate, or our free plan, can be the cheapest choice. The calculator below shows all three side by side, including when ScreenTinker costs more.</p>
+    </div>
+
+    <h2 id="calculator">Cost calculator</h2>
+    <p>Three columns, side by side: your current provider, ScreenTinker Cloud and ScreenTinker Self-hosted. Everything is worked out in your browser. The page reads three files from this site (our plan list, our feature table, and the competitor prices we keep on file with their sources and review dates) and never contacts another site. There is no account and no email, and nothing you type is sent, saved or put in the address bar.</p>
+
+    <p id="cost-calc-nojs" class="callout">The calculator needs JavaScript. Without it, the <a href="#examples">example table</a> and <a href="#plans">our current plans</a> below cover the common cases.</p>
+
+    <div id="cost-calc-panel" class="cc" hidden>
+      <form id="cost-calc" novalidate>
+        <fieldset>
+          <legend>Your situation</legend>
+          <div class="cc-grid">
+            <div class="cc-field">
+              <label for="cc-mode">What you need</label>
+              <select id="cc-mode" aria-describedby="cc-mode-help">
+                <option value="general">General signage</option>
+                <option value="sso">Enterprise single sign-on</option>
+                <option value="advanced">Advanced enterprise</option>
+                <option value="custom">Custom (pick capabilities below)</option>
+              </select>
+              <p id="cc-mode-help" class="cc-help">Sets the required capabilities under Advanced settings.</p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-provider">Current provider</label>
+              <select id="cc-provider" aria-describedby="cc-provider-help">
+                <option value="custom" selected>Another provider (enter your price)</option>
+                <option value="unknown">I don't know</option>
+              </select>
+              <p id="cc-provider-help" class="cc-help">Providers we have public prices for are listed first.</p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-screens">Number of screens</label>
+              <input id="cc-screens" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="cc-screens-help">
+              <p id="cc-screens-help" class="cc-help">A whole number from 1 to 100,000.</p>
+              <p id="cc-screens-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-future">Screens in the future (optional)</label>
+              <input id="cc-future" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="cc-future-help">
+              <p id="cc-future-help" class="cc-help">Used for the 1, 3 and 5-year projection. Reached in year 3 unless you change it under Growth.</p>
+              <p id="cc-future-msg" class="cc-msg" hidden></p>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>What you pay now</legend>
+          <div class="cc-grid">
+            <div class="cc-field">
+              <label for="cc-model">Pricing model</label>
+              <select id="cc-model">
+                <option value="per_screen">Per screen</option>
+                <option value="flat">Flat price for everything</option>
+              </select>
+            </div>
+            <div class="cc-field">
+              <label for="cc-amount">Amount ($)</label>
+              <div class="cc-inline">
+                <input id="cc-amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-amount-help">
+                <label for="cc-amount-period" class="sr-only">Amount is per</label>
+                <select id="cc-amount-period">
+                  <option value="month">per month</option>
+                  <option value="year">per year</option>
+                </select>
+              </div>
+              <p id="cc-amount-help" class="cc-help">What you actually pay. Leave it blank to use the provider's public price, if we have it on file. The starting figure, $10 per screen, is hypothetical.</p>
+              <p id="cc-amount-msg" class="cc-msg" hidden></p>
+            </div>
+          </div>
+          <label class="cc-check" for="cc-negotiated"><input type="checkbox" id="cc-negotiated"> This is a negotiated price</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Billing preference</legend>
+          <div class="cc-radio">
+            <label for="cc-billing-annual"><input type="radio" id="cc-billing-annual" name="cc-billing" value="annual" checked> Billed annually</label>
+            <label for="cc-billing-monthly"><input type="radio" id="cc-billing-monthly" name="cc-billing" value="monthly"> Billed monthly</label>
+          </div>
+          <p class="cc-help" id="cc-source">ScreenTinker plans: from this page.</p>
+        </fieldset>
+
+        <details class="cc-advanced">
+          <summary>Advanced settings</summary>
+          <fieldset>
+            <legend>Required capabilities</legend>
+            <div class="cc-checks">
+            <label class="cc-check" for="cc-req-sso_saml"><input type="checkbox" id="cc-req-sso_saml" name="cc-req" value="sso_saml"> Single sign-on (SAML)</label>
+            <label class="cc-check" for="cc-req-sso_oidc"><input type="checkbox" id="cc-req-sso_oidc" name="cc-req" value="sso_oidc"> Single sign-on (OpenID Connect)</label>
+            <label class="cc-check" for="cc-req-enforce_sso"><input type="checkbox" id="cc-req-enforce_sso" name="cc-req" value="enforce_sso"> Enforced single sign-on</label>
+            <label class="cc-check" for="cc-req-rbac"><input type="checkbox" id="cc-req-rbac" name="cc-req" value="rbac"> Roles and permissions</label>
+            <label class="cc-check" for="cc-req-mfa"><input type="checkbox" id="cc-req-mfa" name="cc-req" value="mfa"> Multi-factor authentication</label>
+            <label class="cc-check" for="cc-req-approvals"><input type="checkbox" id="cc-req-approvals" name="cc-req" value="approvals"> Content approvals</label>
+            <label class="cc-check" for="cc-req-version_history"><input type="checkbox" id="cc-req-version_history" name="cc-req" value="version_history"> Version history</label>
+            <label class="cc-check" for="cc-req-audit_log"><input type="checkbox" id="cc-req-audit_log" name="cc-req" value="audit_log"> Activity log</label>
+            <label class="cc-check" for="cc-req-api"><input type="checkbox" id="cc-req-api" name="cc-req" value="api"> API access</label>
+            </div>
+            <p class="cc-help">A plan qualifies only if it includes every capability you tick. A capability a provider does not document is shown as unresolved, never as included.</p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Storage, extras and quotes</legend>
+            <div class="cc-grid">
+            <div class="cc-field">
+              <label for="cc-storage">Media storage you need (GB, optional)</label>
+              <input id="cc-storage" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-storage-help">
+              <p id="cc-storage-help" class="cc-help">Plans with less storage are skipped. Blank: not considered.</p>
+              <p id="cc-storage-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-current-extras">Extras at your provider, per month ($)</label>
+              <input id="cc-current-extras" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-current-extras-help">
+              <p id="cc-current-extras-help" class="cc-help">Extra users, integrations, reporting or support you pay for now. Blank means none.</p>
+              <p id="cc-current-extras-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-provider-quote">Your provider&#39;s quote, per year ($)</label>
+              <input id="cc-provider-quote" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-provider-quote-help">
+              <p id="cc-provider-quote-help" class="cc-help">Only used when their plan is custom-priced. Blank: unknown.</p>
+              <p id="cc-provider-quote-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-manual-credit">First-year credit per screen ($)</label>
+              <input id="cc-manual-credit" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-manual-credit-help">
+              <p id="cc-manual-credit-help" class="cc-help">A credit your provider confirmed to you (for example, for using your own device). Year 1 only; renewals at full price.</p>
+              <p id="cc-manual-credit-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-cloud-extras">ScreenTinker Cloud extras, per month ($)</label>
+              <input id="cc-cloud-extras" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-cloud-extras-help">
+              <p id="cc-cloud-extras-help" class="cc-help">Optional enterprise upgrades or support you expect to add. Blank means none.</p>
+              <p id="cc-cloud-extras-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-cloud-quote">A ScreenTinker quote, per year ($)</label>
+              <input id="cc-cloud-quote" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-cloud-quote-help">
+              <p id="cc-cloud-quote-help" class="cc-help">Only used above our largest plan. Blank: unknown.</p>
+              <p id="cc-cloud-quote-msg" class="cc-msg" hidden></p>
+            </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Self-hosting</legend>
+            <div class="cc-grid">
+            <div class="cc-field">
+              <label for="cc-self-infra">Server or VPS, per month ($)</label>
+              <input id="cc-self-infra" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-self-infra-help">
+              <p id="cc-self-infra-help" class="cc-help">Including storage, bandwidth and a domain.</p>
+              <p id="cc-self-infra-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-self-backup">Backups, per month ($)</label>
+              <input id="cc-self-backup" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-self-backup-help">
+              <p id="cc-self-backup-help" class="cc-help">Off-server copies, if not included above.</p>
+              <p id="cc-self-backup-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-self-hours">Admin hours per month</label>
+              <input id="cc-self-hours" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-self-hours-help">
+              <p id="cc-self-hours-help" class="cc-help">Updates, backups, monitoring and the odd fix.</p>
+              <p id="cc-self-hours-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-self-rate">Hourly cost of that time ($)</label>
+              <input id="cc-self-rate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-self-rate-help">
+              <p id="cc-self-rate-help" class="cc-help">What an hour of your staff time costs.</p>
+              <p id="cc-self-rate-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-self-support">Paid support, per month ($, optional)</label>
+              <input id="cc-self-support" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-self-support-help">
+              <p id="cc-self-support-help" class="cc-help">An enterprise support agreement, if you want one. Blank means none.</p>
+              <p id="cc-self-support-msg" class="cc-msg" hidden></p>
+            </div>
+            </div>
+            <p class="cc-note" id="cc-suggest-note"></p>
+            <div class="cc-actions"><button type="button" class="btn btn-outline" id="cc-use-suggested">Use suggested figures</button></div>
+            <p id="cc-general-msg" class="cc-msg" hidden></p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Moving</legend>
+            <div class="cc-grid">
+            <div class="cc-field">
+              <label for="cc-migration">One-time migration cost ($)</label>
+              <input id="cc-migration" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-migration-help">
+              <p id="cc-migration-help" class="cc-help">Staff time or a contractor to re-pair screens and move content. Blank means none.</p>
+              <p id="cc-migration-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-reuse">Players you can reuse</label>
+              <input id="cc-reuse" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="cc-reuse-help">
+              <p id="cc-reuse-help" class="cc-help">Blank: all of them. Players not reused need replacing.</p>
+              <p id="cc-reuse-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-player-cost">Cost of each new player ($)</label>
+              <input id="cc-player-cost" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-player-cost-help">
+              <p id="cc-player-cost-help" class="cc-help">Only for players you replace.</p>
+              <p id="cc-player-cost-msg" class="cc-msg" hidden></p>
+            </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Incentives</legend>
+            <label class="cc-check" for="cc-incentives"><input type="checkbox" id="cc-incentives"> Count your provider's verified new-customer cash incentives</label>
+            <p class="cc-help">Hardware offers and unverified or eligibility-based offers are listed, never subtracted.</p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Growth</legend>
+            <div class="cc-grid">
+              <div class="cc-field">
+                <label for="cc-growth">How the fleet changes</label>
+                <select id="cc-growth">
+                  <option value="target">Grow to the future count</option>
+                  <option value="none">Stay the same</option>
+                  <option value="add">Add a fixed number each year</option>
+                  <option value="percent">Grow by a percentage each year</option>
+                </select>
+              </div>
+            <div class="cc-field">
+              <label for="cc-growth-value">Screens or percent per year</label>
+              <input id="cc-growth-value" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="cc-growth-value-help">
+              <p id="cc-growth-value-help" class="cc-help">Used by the fixed and percentage options.</p>
+              <p id="cc-growth-value-msg" class="cc-msg" hidden></p>
+            </div>
+            <div class="cc-field">
+              <label for="cc-target-year">Year the future count is reached</label>
+              <input id="cc-target-year" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="cc-target-year-help">
+              <p id="cc-target-year-help" class="cc-help">2 to 5. Default 3.</p>
+              <p id="cc-target-year-msg" class="cc-msg" hidden></p>
+            </div>
+            </div>
+          </fieldset>
+        </details>
+
+        <div class="cc-actions">
+          <button type="submit" class="btn btn-primary">Calculate</button>
+          <span class="cc-help">Results update as you type.</span>
+        </div>
+      </form>
+
+      <section aria-labelledby="cc-results-title" class="cc-results-wrap">
+        <h3 id="cc-results-title">Your results</h3>
+        <p id="cc-live" class="cc-summary" role="status" aria-live="polite"></p>
+        <div id="cc-results"></div>
+        <div class="cc-actions cc-export">
+          <button type="button" class="btn btn-outline" id="cc-print">Print or save as PDF</button>
+          <button type="button" class="btn btn-outline" id="cc-copy">Copy as text</button>
+          <button type="button" class="btn btn-outline" id="cc-csv">Download CSV</button>
+        </div>
+        <p id="cc-export-msg" class="cc-help" role="status" aria-live="polite"></p>
+        <label for="cc-export-text" class="sr-only">The comparison as plain text</label>
+        <textarea id="cc-export-text" class="cc-export-text" rows="10" readonly hidden></textarea>
+      </section>
+    </div>
+
+    <h2 id="examples">Example costs from 1 to 1,000 screens</h2>
+    <p>Yearly cost for common fleet sizes. The per-screen columns use <strong>hypothetical rates</strong> of $8, $12 and $20 per screen per month: they are not any vendor's price list, just the range per-screen signage services tend to sit in. Put your own rate into the calculator above.</p>
+    <div class="compare-table-wrap">
+      <table class="compare-table examples">
+        <caption class="sr-only">Yearly cost by number of screens: per-screen SaaS at hypothetical rates, ScreenTinker cloud, and self-hosted ScreenTinker</caption>
+        <thead>
+          <tr>
+            <th scope="col">Screens</th>
+            <th scope="col">Per-screen SaaS at $8 (hypothetical rate)</th>
+            <th scope="col">Per-screen SaaS at $12 (hypothetical rate)</th>
+            <th scope="col">Per-screen SaaS at $20 (hypothetical rate)</th>
+            <th scope="col">ScreenTinker Cloud, billed annually</th>
+            <th scope="col">Self-hosted ScreenTinker (estimate)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">1</th>
+            <td>$96</td><td>$144</td><td>$240</td>
+            <td data-cc-cloud="1">See <a href="#plans">our plans</a></td>
+            <td>$720 a year<br><small>$10 infrastructure + $50 admin a month</small></td>
+          </tr>
+          <tr>
+            <th scope="row">5</th>
+            <td>$480</td><td>$720</td><td>$1,200</td>
+            <td data-cc-cloud="5">See <a href="#plans">our plans</a></td>
+            <td>$720 a year<br><small>$10 infrastructure + $50 admin a month</small></td>
+          </tr>
+          <tr>
+            <th scope="row">10</th>
+            <td>$960</td><td>$1,440</td><td>$2,400</td>
+            <td data-cc-cloud="10">See <a href="#plans">our plans</a></td>
+            <td>$720 a year<br><small>$10 infrastructure + $50 admin a month</small></td>
+          </tr>
+          <tr>
+            <th scope="row">22</th>
+            <td>$2,112</td><td>$3,168</td><td>$5,280</td>
+            <td data-cc-cloud="22">See <a href="#plans">our plans</a></td>
+            <td>$1,500 a year<br><small>$25 infrastructure + $100 admin a month</small></td>
+          </tr>
+          <tr>
+            <th scope="row">50</th>
+            <td>$4,800</td><td>$7,200</td><td>$12,000</td>
+            <td data-cc-cloud="50">See <a href="#plans">our plans</a></td>
+            <td>$1,500 a year<br><small>$25 infrastructure + $100 admin a month</small></td>
+          </tr>
+          <tr>
+            <th scope="row">100</th>
+            <td>$9,600</td><td>$14,400</td><td>$24,000</td>
+            <td data-cc-cloud="100">See <a href="#plans">our plans</a></td>
+            <td>$1,500 a year<br><small>$25 infrastructure + $100 admin a month</small></td>
+          </tr>
+          <tr>
+            <th scope="row">250</th>
+            <td>$24,000</td><td>$36,000</td><td>$60,000</td>
+            <td data-cc-cloud="250">See <a href="#plans">our plans</a></td>
+            <td>$3,120 a year<br><small>$60 infrastructure + $200 admin a month</small></td>
+          </tr>
+          <tr>
+            <th scope="row">500</th>
+            <td>$48,000</td><td>$72,000</td><td>$120,000</td>
+            <td data-cc-cloud="500">See <a href="#plans">our plans</a></td>
+            <td>$3,120 a year<br><small>$60 infrastructure + $200 admin a month</small></td>
+          </tr>
+          <tr>
+            <th scope="row">1,000</th>
+            <td>$96,000</td><td>$144,000</td><td>$240,000</td>
+            <td data-cc-cloud="1000">See <a href="#plans">our plans</a></td>
+            <td>$6,240 a year<br><small>$120 infrastructure + $400 admin a month</small></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="cc-fine" id="cc-table-source">With JavaScript on, the ScreenTinker column shows the cheapest current plan that fits each row, from our live plan list. Without it, use the first plan below whose screen limit covers the row.</p>
+
+    <h3 id="plans">Our hosted plans</h3>
+    <p>As they stand in our plan list when this page was sent. Each plan covers up to its screen limit for one price; more screens than the largest plan is custom pricing (<a href="/pricing#enterprise-contact">contact us</a>).</p>
+    <div class="pricing-grid">
+        {{cards:visible}}
+    </div>
+
+    <h3>How to read the table</h3>
+    <ul>
+      <li><strong>Small fleets:</strong> the smallest fleets may fit our free plan, and self-hosting one or two screens costs more than the other options once you count your time. At around ten screens, a low per-screen rate can come close to, or under, a flat plan sized for more screens than you have. Per-screen pricing is not always the expensive option.</li>
+      <li><strong>Mid-size fleets:</strong> a flat plan's price stays the same until you reach its screen limit, so the gap to per-screen pricing grows with every screen you add.</li>
+      <li><strong>Large fleets:</strong> past our largest self-serve plan, hosted ScreenTinker is a quote. Self-hosting is where the per-screen fee disappears completely, and what you pay is the server and the people who run it.</li>
+    </ul>
+
+    <h3>The assumptions, stated</h3>
+    <ul>
+      <li><strong>Per-screen rates</strong> of $8, $12 and $20 a month are hypothetical, chosen to bracket common per-screen pricing. The calculator starts at $10 for the same reason.</li>
+      <li><strong>ScreenTinker Cloud</strong> uses the cheapest plan that fits your screens, your storage and the capabilities you need, at its current price from our plan list. An account holds one plan, and plans are not combined, so more screens than the largest plan means custom pricing.</li>
+      <li><strong>Competitor prices</strong> are the public prices we keep on file, each with a link to its source and the date it was last reviewed. A capability a provider does not document stays unresolved, and a price it does not publish stays unknown: neither is guessed or counted as zero.</li>
+      <li><strong>Self-hosted infrastructure</strong> is estimated at $10 a month for 1 to 10 screens, $25 for 11 to 100, $60 for 101 to 500 and $120 above that: a modest server or VPS with storage, backups and bandwidth. A machine you already own still costs power and space.</li>
+      <li><strong>Self-hosted admin time</strong> is estimated at 1, 2, 4 and 8 hours a month for the same bands, at $50 an hour: updates, backups, monitoring and the odd fix. Change both figures in the calculator if your costs differ.</li>
+      <li><strong>Hardware and displays</strong> are left out of every column, because every option needs them. See <a href="#hardware">Hardware</a> below for the one exception worth checking.</li>
+    </ul>
+
+    <h3>Named providers</h3>
+    <p>For a named provider's plans, prices and what each includes, choose it as your current provider in the calculator, or read the <a href="/compare/yodeck-alternative.html">Yodeck™</a>, <a href="/compare/optisigns-alternative.html">OptiSigns™</a> and <a href="/compare/screencloud-alternative.html">ScreenCloud</a> comparisons. For single sign-on specifically, the <a href="/pricing#sso">pricing page</a> compares the plans that include it.</p>
+
+    <h2 id="models">Three ways to pay for signage software</h2>
+
+    <h3>Per-screen SaaS</h3>
+    <p>Most hosted signage services charge a monthly fee for every screen, often with higher tiers for data dashboards, integrations or API access. The model is simple and starts cheap, which is why it suits one or two screens. The catch is that the bill is a straight line: double the screens and you double the bill, every month, for as long as you use the service. Higher tiers raise the slope of that line.</p>
+
+    <h3>Flat-rate managed cloud tiers</h3>
+    <p>ScreenTinker's hosted plans each cover a set number of screens for one monthly or yearly price, and we run the servers, updates and backups. Adding a screen inside your plan's limit costs nothing extra; passing the limit means moving up a plan. The tiers are not unlimited: each has a screen limit and a storage allowance, and the <a href="/pricing">pricing page</a> lists them. Every hosted account starts with a 14-day Pro trial, no credit card needed.</p>
+
+    <h3>Self-hosted open source</h3>
+    <p>ScreenTinker is released under the MIT licence. You can run the same software on your own server or VPS with no per-screen licence fee, no licence key and no device cap beyond what your hardware handles. What you pay for is the infrastructure and the time to look after it. The <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> covers the setup, and moving between hosted and self-hosted later is supported: the workspace export carries your media, playlists and schedules.</p>
+
+    <h2 id="costs">The costs every option has</h2>
+
+    <h3 id="hardware">Hardware</h3>
+    <p>Every option needs a display and something to play on it. ScreenTinker runs on Android TV, Fire TV, Samsung Tizen, LG webOS, BrightSign, Raspberry Pi, Windows, Mac and any modern browser, so many screens need no new player at all. A Raspberry Pi kit or a streaming stick is a one-off cost per screen, not a monthly one. The exception worth checking: some per-screen services include a player with an annual plan, so count that if yours does. If you already have Raspberry Pi players from another service, <a href="/guides/reuse-yodeck-raspberry-pi.html">they can usually be reused</a>.</p>
+
+    <h3>Infrastructure</h3>
+    <p>On a hosted plan, ours is included in the price. Self-hosted, you supply it: a server or VPS, disk for your media, backups kept somewhere else, and enough bandwidth for players to download content (they cache it, so this is mostly when content changes). A small fleet runs comfortably on a modest VPS; large video libraries and hundreds of screens need more disk and bandwidth, which is why the estimate rises with fleet size.</p>
+
+    <h3>Optional paid support</h3>
+    <p>Self-hosted ScreenTinker comes with community help on GitHub and Discord at no charge. If you want a support agreement with response times, installation and upgrade help on your own servers, or contract and invoice billing, that is an <a href="/pricing#enterprise-contact">enterprise agreement</a>, priced as a quote. Add whatever you pay for support to the admin figure in the calculator.</p>
+
+    <h3>Administrative overhead</h3>
+    <p>Somebody has to apply updates, check backups, watch disk space and renew certificates on a self-hosted server. It is usually an hour or two a month for a small install, more for a large or regulated one. On any hosted service, per-screen or flat-rate, that work is the vendor's, but you still manage content, schedules and screens either way, so that time is the same in every column and left out.</p>
+
+    <h2 id="switching">Moving off per-screen pricing</h2>
+    <p>If you are paying per screen today, the move is mostly re-pairing players and re-uploading content. These guides walk through it:</p>
+    <ul>
+      <li><a href="/guides/switch-from-yodeck.html">Switching from Yodeck to ScreenTinker</a></li>
+      <li><a href="/guides/reuse-yodeck-raspberry-pi.html">Reusing a Yodeck Raspberry Pi as a ScreenTinker player</a></li>
+      <li><a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage: the complete guide</a></li>
+      <li><a href="/compare/screentinker-vs-anthias-vs-xibo.html">ScreenTinker vs Anthias vs Xibo (open source options)</a></li>
+      <li><a href="/compare/">All comparisons</a></li>
+    </ul>
+
+    <h2 id="faq">Frequently asked questions</h2>
+
+    <h3>Is self-hosted ScreenTinker really free?</h3>
+    <p>The software is. ScreenTinker is MIT licensed, so there is no per-screen licence fee, no licence key and no device cap. Running it is not free: you pay for the server, storage, backups and power, and for the time it takes to keep it updated. That is why the calculator never counts self-hosting as zero.</p>
+
+    <h3>Which hosted plan do I need for my screens?</h3>
+    <p>The cheapest plan whose screen limit and storage cover what you need. Single sign-on and the other enterprise features do not decide it when our feature table shows them on every plan. The calculator picks it from our current plan list. An account holds one plan and plans are not combined, so if you have more screens than the largest self-serve plan allows, <a href="/pricing#enterprise-contact">contact us for a quote</a>.</p>
+
+    <h3>Is per-screen pricing ever cheaper?</h3>
+    <p>Yes. A very small fleet may fit our free plan, and with only a few screens a low per-screen rate can cost less than a flat plan sized for more screens than you use. Self-hosting one or two screens also costs more than either once you count your time. The gap usually turns in favour of flat plans or self-hosting as the fleet grows. Run your own numbers in the calculator.</p>
+
+    <h3>Does the calculator send or store what I type?</h3>
+    <p>No. Every figure is worked out in your browser. The page reads our plan list, our feature table and the competitor prices on file, all from this site, and none of those requests carries anything you typed. There is no account and no email, and nothing you type is saved when you leave the page.</p>
+
+    <h3>Do I need new hardware to stop paying per screen?</h3>
+    <p>Usually not. ScreenTinker plays on Android TV, Fire TV, Samsung Tizen, LG webOS, BrightSign, Raspberry Pi, Windows, Mac and any modern browser, and Raspberry Pi players from other services can usually be reused. You only buy a player for a screen that has nothing to run one on.</p>
+
+    <h3>What does an enterprise quote cover?</h3>
+    <p>More screens than our largest self-serve plan, on our cloud or on your own servers, with a support agreement and response times, installation and upgrade help on-prem, and contract and invoice billing. Tell us about your deployment through the <a href="/pricing#enterprise-contact">enterprise contact form</a>.</p>
+
+    <div class="related">
+      <h2>Related guides</h2>
+      <ul>
+        <li><a href="/guides/open-source-digital-signage.html">Open source digital signage</a></li>
+        <li><a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage: complete guide</a></li>
+        <li><a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi digital signage</a></li>
+        <li><a href="/pricing">ScreenTinker pricing</a></li>
+      </ul>
+    </div>
+
+    <div class="cta">
+      <h2>Try flat-rate signage on your own screens</h2>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker. No credit card, no per-screen fee.</p>
+      <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a>
+      <p class="cta-alt">Prefer your own servers? Self-host it free under the MIT licence: follow the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> or grab a player from <a href="/download">downloads</a>.</p>
+    </div>
+    <p class="tm-notice">Yodeck™ and OptiSigns™ are trademarks of their respective owners. Other product names are trademarks of their respective owners. ScreenTinker is not affiliated with or endorsed by them.</p>
+  </main>
+
+  <footer>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
+    <div class="links">
+      <a href="/solutions/">Solutions</a>
+      <a href="/integrations/">Integrations</a>
+      <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://discord.gg/utTdsrqq4Z" target="_blank" rel="noopener">Discord</a>
+      <a href="/legal/terms.html">Terms</a>
+      <a href="/legal/privacy.html">Privacy</a>
+      <a href="/legal/third-party.html">Licenses</a>
+      <a href="/app#/login">Sign In</a>
+    </div>
+  </footer>
+
+  <!-- Plan figures for the calculator when /api/subscription/plans cannot be reached. Filled by the
+       server from the plans table (lib/plan-copy.js); a hidden plan's tokens fill as "" and the
+       calculator skips it. Not executed: a data block, allowed under the page's CSP. -->
+  <script type="application/json" id="st-plan-data">
+  {"plans": [
+    {"id": "free", "name": "free", "max_devices": "{{plan:free.screens}}", "price_monthly": "{{plan:free.monthly_number}}", "price_yearly": "{{plan:free.yearly_number}}"},
+    {"id": "home", "name": "home", "max_devices": "{{plan:home.screens}}", "price_monthly": "{{plan:home.monthly_number}}", "price_yearly": "{{plan:home.yearly_number}}"},
+    {"id": "starter", "name": "starter", "max_devices": "{{plan:starter.screens}}", "price_monthly": "{{plan:starter.monthly_number}}", "price_yearly": "{{plan:starter.yearly_number}}"},
+    {"id": "pro", "name": "pro", "max_devices": "{{plan:pro.screens}}", "price_monthly": "{{plan:pro.monthly_number}}", "price_yearly": "{{plan:pro.yearly_number}}"},
+    {"id": "business", "name": "business", "max_devices": "{{plan:business.screens}}", "price_monthly": "{{plan:business.monthly_number}}", "price_yearly": "{{plan:business.yearly_number}}"}
+  ]}
+  </script>
+  <script src="/js/cost-calculator.js" defer></script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://screentinker.com/" },
+      { "@type": "ListItem", "position": 2, "name": "Guides", "item": "https://screentinker.com/guides/" },
+      { "@type": "ListItem", "position": 3, "name": "Digital Signage Without Per-Screen Fees", "item": "https://screentinker.com/guides/digital-signage-without-per-screen-fees.html" }
+    ]
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Digital Signage Without Per-Screen Fees: What It Really Costs",
+    "description": "Compare per-screen signage SaaS with flat hosted plans and self-hosted open source, with a browser-only cost calculator and examples from 1 to 1,000 screens.",
+    "url": "https://screentinker.com/guides/digital-signage-without-per-screen-fees.html",
+    "mainEntityOfPage": "https://screentinker.com/guides/digital-signage-without-per-screen-fees.html",
+    "image": "https://screentinker.com/assets/social-card.png",
+    "inLanguage": "en",
+    "datePublished": "2026-12-21",
+    "dateModified": "2026-12-21",
+    "author": { "@id": "https://screentinker.com/#org" },
+    "publisher": { "@id": "https://screentinker.com/#org" }
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      { "@type": "Question", "name": "Is self-hosted ScreenTinker really free?",
+        "acceptedAnswer": { "@type": "Answer", "text": "The software is. ScreenTinker is MIT licensed, so there is no per-screen licence fee, no licence key and no device cap. Running it is not free: you pay for the server, storage, backups and power, and for the time it takes to keep it updated. That is why the calculator never counts self-hosting as zero." } },
+      { "@type": "Question", "name": "Which hosted plan do I need for my screens?",
+        "acceptedAnswer": { "@type": "Answer", "text": "The cheapest plan whose screen limit and storage cover what you need. Single sign-on and the other enterprise features do not decide it when our feature table shows them on every plan. The calculator picks it from our current plan list. An account holds one plan and plans are not combined, so if you have more screens than the largest self-serve plan allows, contact us for a quote." } },
+      { "@type": "Question", "name": "Is per-screen pricing ever cheaper?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Yes. A very small fleet may fit our free plan, and with only a few screens a low per-screen rate can cost less than a flat plan sized for more screens than you use. Self-hosting one or two screens also costs more than either once you count your time. The gap usually turns in favour of flat plans or self-hosting as the fleet grows. Run your own numbers in the calculator." } },
+      { "@type": "Question", "name": "Does the calculator send or store what I type?",
+        "acceptedAnswer": { "@type": "Answer", "text": "No. Every figure is worked out in your browser. The page reads our plan list, our feature table and the competitor prices on file, all from this site, and none of those requests carries anything you typed. There is no account and no email, and nothing you type is saved when you leave the page." } },
+      { "@type": "Question", "name": "Do I need new hardware to stop paying per screen?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Usually not. ScreenTinker plays on Android TV, Fire TV, Samsung Tizen, LG webOS, BrightSign, Raspberry Pi, Windows, Mac and any modern browser, and Raspberry Pi players from other services can usually be reused. You only buy a player for a screen that has nothing to run one on." } },
+      { "@type": "Question", "name": "What does an enterprise quote cover?",
+        "acceptedAnswer": { "@type": "Answer", "text": "More screens than our largest self-serve plan, on our cloud or on your own servers, with a support agreement and response times, installation and upgrade help on-prem, and contract and invoice billing. Tell us about your deployment through the enterprise contact form." } }
+    ]
+  }
+  </script>
+  <script src="/js/attribution.js" defer></script>
+</body>
+</html>

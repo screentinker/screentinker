@@ -31,6 +31,8 @@ test('every link to a section of a guide names a section that exists', () => {
     for (const [page, id] of links) {
       const ids = idsOf.get(page + '.html');
       if (!ids) continue;   // a page that is not a guide file: not this test's business
+      // #key=value is page state read by the page's script (the calculator's #scenario=sso-22), not a section.
+      if (/^[a-z][a-z0-9_-]*=[a-z0-9_-]+$/.test(id)) continue;
       checked++;
       if (!ids.has(id)) broken.push(`${f}: ${page}.html#${id}`);
     }

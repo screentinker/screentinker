@@ -168,7 +168,11 @@ router.post('/events', requireAuth, (req, res) => {
 // 3.0: the trial-to-paid funnel for platform admins (Platform > Overview).
 router.get('/funnel', requireAuth, requireSuperAdmin, (req, res) => {
   const conversion = require('../lib/conversion-events');
-  res.json({ enabled: conversion.enabled(), ...conversion.funnel(db, { days: parseInt(req.query.days, 10) || 30 }) });
+  const days = parseInt(req.query.days, 10) || 30;
+  res.json({ enabled: conversion.enabled(), ...conversion.funnel(db, { days }),
+    by_source: conversion.bySource(db, { days, touch: 'first' }).rows,
+    by_last_source: conversion.bySource(db, { days, touch: 'last' }).rows,
+    by_journey: conversion.byJourney(db, { days }) });
 });
 
 // Admin: assign plan to user

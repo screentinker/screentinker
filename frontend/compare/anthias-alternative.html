@@ -42,7 +42,7 @@
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
         <a href="/pricing">Pricing</a>
-        <a href="/#compare">Compare</a>
+        <a href="/compare/">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
       </div>
@@ -53,82 +53,85 @@
     <nav class="breadcrumb" aria-label="Breadcrumb">
       <a href="/">Home</a>
       <span>/</span>
-      <a href="/#compare">Compare</a>
+      <a href="/compare/">Compare</a>
       <span>/</span>
       <span>Anthias Alternative</span>
     </nav>
 
-    <h1>Best Anthias Alternative (2026): ScreenTinker vs Anthias</h1>
-    <p class="lead">Anthias (formerly Screenly OSE) is a beloved free, open-source signage project for the Raspberry Pi. But it is built around one Pi driving one screen. Here is an honest comparison with ScreenTinker for anyone who needs to manage more than a single display.</p>
+    <h1>Anthias Alternative (2026): ScreenTinker vs Anthias</h1>
+    <p class="lead">Anthias (formerly Screenly OSE) is a free, open-source signage player from Screenly, Inc. Each Raspberry Pi or PC runs its own copy, with its own web page for managing content. ScreenTinker is a central server that manages many screens at once. Here is how the two compare, including where Anthias is the better pick.</p>
 
     <h2>The short answer</h2>
-    <p><strong>Anthias</strong> is free, open source, and has been active since 2012 with around 3,500 GitHub stars. It runs on the Raspberry Pi 2 through 5 and positions itself as "free digital signage for everyone - no subscriptions, no cloud lock-in." It is essentially one-Pi-one-screen: single-screen oriented, with no multi-tenant or team management and a thin widget ecosystem. (Screenly is the paid-cloud parent product.)</p>
-    <p><strong>ScreenTinker</strong> is also free, open source (MIT), and self-hostable - but it adds a modern web dashboard, multi-device fleet management, video walls with multi-screen sync, group sync, scheduling and dayparting, players well beyond the Pi, and an optional managed cloud. It is the better fit the moment you go past a single screen.</p>
+    <p><strong>Anthias</strong> is licensed under GPLv2 (or a commercial licence from Screenly), has been developed since 2012, and had about 3,800 GitHub stars in December 2026. It runs on the Raspberry Pi 2 B through Pi 5 and on 64-bit x86 PCs running Debian. There is no cloud account: each device serves its own web interface and API on your network. Since version 2026.11.2 (November 2026), one Anthias device can also act as a controller that publishes the same playlist to other screens on the same network, which its documentation describes as suited to "a handful up to a few dozen screens". For different content on different screens, several locations or enterprise user management, the Anthias FAQ points to Screenly, its paid product.</p>
+    <p><strong>ScreenTinker</strong> is also free and open source (MIT), and you can self-host it or use the hosted service. One server manages every screen, each with its own playlists and schedules, across as many sites as you like, with players for Android, Samsung, LG, Roku, Windows, Raspberry Pi and any browser. It is a much younger project (first public release April 2026) maintained by a single developer, so it has a shorter track record than Anthias.</p>
 
     <h2>Quick comparison</h2>
-    <div class="compare-table-wrap">
+    <div class="compare-table-wrap" style="overflow-x:auto">
       <table class="compare-table">
         <thead>
           <tr><th>Feature</th><th>ScreenTinker</th><th>Anthias</th></tr>
         </thead>
         <tbody>
-          <tr><td>Open source</td><td class="yes">Yes (MIT)</td><td class="yes">Yes</td></tr>
-          <tr><td>Free &amp; self-hostable</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-          <tr><td>Raspberry Pi player</td><td class="yes">Free setup script</td><td class="yes">Yes (Pi 2-5)</td></tr>
-          <tr><td>Runs beyond Raspberry Pi</td><td class="yes">Android, Tizen, webOS, Fire TV, Vega, web</td><td class="no">No (Pi only)</td></tr>
-          <tr><td>Modern web dashboard</td><td class="yes">Yes</td><td class="partial">Basic device UI</td></tr>
-          <tr><td>Multi-device fleet management</td><td class="yes">Yes</td><td class="partial">Limited (single-screen oriented)</td></tr>
-          <tr><td>Multi-tenant / team management</td><td class="yes">Yes</td><td class="no">No</td></tr>
-          <tr><td>Video walls (multi-screen sync)</td><td class="yes">Yes</td><td class="no">No</td></tr>
-          <tr><td>Group sync</td><td class="yes">Yes</td><td class="no">No</td></tr>
-          <tr><td>Scheduling / dayparting</td><td class="yes">Yes</td><td class="partial">Basic</td></tr>
-          <tr><td>Multi-zone layouts</td><td class="yes">Yes</td><td class="no">No</td></tr>
-          <tr><td>Widget ecosystem</td><td class="yes">YouTube, RSS, Weather, Power BI, Tableau, Grafana, Canva, social walls, room displays, more</td><td class="partial">Thin</td></tr>
-          <tr><td>Live remote control*</td><td class="yes">Yes</td><td class="no">No</td></tr>
-          <tr><td>Optional managed cloud</td><td class="yes">Yes</td><td class="partial">Via Screenly (paid)</td></tr>
-          <tr><td>Self-host cost</td><td>Free (your server)</td><td>Free (your Pi)</td></tr>
+          <tr><td>Licence</td><td class="yes">MIT</td><td class="yes">GPLv2, or a commercial licence</td></tr>
+          <tr><td>Free to self-host</td><td class="yes">Yes, on your own server</td><td class="yes">Yes, on the player itself</td></tr>
+          <tr><td>How it is managed</td><td>One central dashboard for all screens</td><td>Each device has its own web interface; optional LAN controller</td></tr>
+          <tr><td>Raspberry Pi</td><td class="yes">Pi 3, 4 and 5 (native player or kiosk install)</td><td class="yes">Pi 2 B to Pi 5 (Pi 4 and 5 recommended)</td></tr>
+          <tr><td>PC</td><td class="yes">Native Windows player, or the web player</td><td class="yes">64-bit Debian 12 or 13 on x86</td></tr>
+          <tr><td>Android, Samsung, LG, Roku players</td><td class="yes">Yes</td><td>Not documented</td></tr>
+          <tr><td>Different content on different screens, centrally</td><td class="yes">Yes</td><td class="partial">Not in Anthias (the FAQ points to Screenly)</td></tr>
+          <tr><td>Screens at several sites</td><td class="yes">Yes</td><td class="partial">Each device separately, or via Screenly</td></tr>
+          <tr><td>Scheduling</td><td class="yes">Weekly calendar, recurrence, priorities, per screen or group</td><td class="yes">Per item: date range, days of week, time of day; display on/off schedule</td></tr>
+          <tr><td>Transitions between items</td><td class="yes">Yes</td><td class="no">No (per the Anthias FAQ)</td></tr>
+          <tr><td>Multi-zone layouts</td><td class="yes">Yes</td><td>Not documented</td></tr>
+          <tr><td>Video walls</td><td class="yes">Yes (bezel compensation, synced playback)</td><td>Not documented</td></tr>
+          <tr><td>Offline playback</td><td class="yes">Yes, from cached content</td><td class="yes">Yes, plays from local storage</td></tr>
+          <tr><td>Users and roles</td><td class="yes">Many users, six roles, workspaces</td><td class="partial">One optional operator login (off by default)</td></tr>
+          <tr><td>Single sign-on</td><td class="yes">OIDC, SAML 2.0, LDAP / Active Directory</td><td>Not documented</td></tr>
+          <tr><td>REST API</td><td class="yes">Yes (OpenAPI 3.1, scoped tokens)</td><td class="yes">Yes (API v2 on each device)</td></tr>
+          <tr><td>Live remote control*</td><td class="yes">Yes</td><td>Not documented</td></tr>
+          <tr><td>Hosted option</td><td class="yes">Yes</td><td class="partial">Via Screenly (paid, a separate product)</td></tr>
+          <tr><td>Track record</td><td class="partial">Public since April 2026</td><td class="yes">Developed since 2012, frequent releases</td></tr>
         </tbody>
       </table>
     </div>
     <p style="font-size:12px;color:var(--dim);line-height:1.6;margin-top:12px">
       * Live remote control is Android only and requires granting the on-device accessibility permission.<br>
-      Comparison as of July 2026, based on each project's publicly listed documentation and repositories. Spot an error? <a href="https://github.com/screentinker/screentinker/issues" target="_blank" rel="noopener">Open an issue on GitHub</a> and we'll fix it.
+      "Not documented" means we did not find it in Anthias's documentation; it does not mean Anthias cannot do it. Anthias details read on 21 December 2026 from <a href="https://anthias.screenly.io/features/" target="_blank" rel="noopener">anthias.screenly.io</a>, its <a href="https://anthias.screenly.io/faq/" target="_blank" rel="noopener">FAQ</a>, the <a href="https://anthias.screenly.io/docs/multi-screen/" target="_blank" rel="noopener">multi-screen docs</a> and the <a href="https://github.com/Screenly/Anthias" target="_blank" rel="noopener">GitHub repository</a>. Spot an error? <a href="https://github.com/screentinker/screentinker/issues" target="_blank" rel="noopener">Open an issue on GitHub</a> and we'll fix it.
     </p>
 
-    <h2>New in ScreenTinker</h2>
-    <p>These are newer than the table above. They are listed for ScreenTinker only: we have not re-checked how Anthias handles each one, so they are not scored against it.</p>
-    <ul>
-      <li><strong>Single sign-on</strong> over SAML 2.0 or OIDC per organization, with DNS-verified domains and an option to require it. <a href="/solutions/enterprise-digital-signage.html">Enterprise features</a></li>
-      <li><strong>Microsoft 365 and Google documents</strong>: SharePoint and OneDrive folder sync, and PowerPoint, Word, Excel, Slides, Docs and Sheets through each provider&rsquo;s viewer. <a href="/integrations/microsoft-365-digital-signage.html">Microsoft 365</a></li>
-      <li><strong>BI dashboards</strong> from <a href="/integrations/power-bi-digital-signage.html">Power BI</a>, <a href="/integrations/tableau-digital-signage.html">Tableau</a> and <a href="/integrations/grafana-digital-signage.html">Grafana</a>, with your own credentials kept on the server.</li>
-      <li><strong>Emergency alerts</strong> from CAP feeds, Alertus and Singlewire InformaCast, cutting in at once on every player. <a href="/solutions/emergency-alert-digital-signage.html">Emergency alerts</a></li>
-      <li><strong>Meeting room displays</strong> with booking from the panel, <a href="/solutions/social-media-wall.html">moderated social walls</a>, <a href="/solutions/digital-menu-boards.html">menu boards</a> and <a href="/solutions/audience-analytics.html">privacy-first audience counting</a>.</li>
-    </ul>
+    <h2>Sign-in, roles and audit history</h2>
+    <p>Anthias has one optional operator login (HTTP basic authentication), off by default, and revocable API tokens. Multiple user accounts, roles, single sign-on and an audit log are not documented; its <a href="https://anthias.screenly.io/faq/" target="_blank" rel="noopener">FAQ</a> points to Screenly for enterprise user management.</p>
+    <p><strong>ScreenTinker</strong> includes SAML 2.0 and OpenID Connect single sign-on, a setting that requires SSO, DNS-verified email domains, SCIM provisioning, roles (workspace Admin, Editor and Viewer; organization owner and admin), member groups that hide pages or make them view only, two-factor authentication with recovery codes, passkeys, approval before publishing, version history with compare and restore, and an activity log kept for 90 days. All of these are on every hosted plan, Free included, and on a self-hosted server (self-hosted SAML and passkeys need HTTPS). Active Directory and LDAP sign-in work against your own directory. Custom permission roles are not offered. There is no SSO fee: the plan you need is set by screen count and storage (Pro, for example, covers up to {{plan:pro.screens}} screens and {{plan:pro.storage}} for {{plan:pro.monthly}}/mo). Sign-in has been tested against simulated Microsoft Entra ID, Okta and Google responses, not a live tenant; ADFS, JumpCloud, OneLogin and PingFederate use the same protocols but are untested. See <a href="/solutions/enterprise-digital-signage.html#security-by-plan">security by plan</a> and <a href="/pricing">pricing</a>. This is not a claim that every feature matches the vendor's feature for feature; test with your own identity provider.</p>
 
     <h2>Where Anthias does well</h2>
     <ul>
-      <li><strong>Dead-simple single Pi setup.</strong> If you have one Raspberry Pi and one screen showing a rotating playlist, Anthias is lightweight and gets you there fast.</li>
-      <li><strong>Genuinely free and open.</strong> No subscriptions, no cloud lock-in, active since 2012 with a large community (~3,500 GitHub stars).</li>
-      <li><strong>Low footprint.</strong> Purpose-built for the Pi, so it runs well on modest hardware.</li>
+      <li><strong>One screen, no server.</strong> The player is the whole system. Flash it with Raspberry Pi Imager, open its address in a browser and add content. There is nothing else to run.</li>
+      <li><strong>A long track record.</strong> Developed since 2012, with releases every few weeks through late 2026 and a public forum.</li>
+      <li><strong>A few screens on one network.</strong> The LAN controller mirrors one playlist to other Anthias screens without any cloud account.</li>
+      <li><strong>A paid path from the same vendor.</strong> If you outgrow it, Anthias has a built-in wizard to move your content to Screenly.</li>
     </ul>
 
-    <h2>Where ScreenTinker is the better choice</h2>
+    <h2>Where ScreenTinker fits better</h2>
     <ul>
-      <li><strong>You have more than one screen.</strong> Anthias is single-screen oriented with no multi-tenant or team management. ScreenTinker is built around multi-device fleet management from the start.</li>
-      <li><strong>You need video walls or synced screens.</strong> ScreenTinker does video walls with multi-screen sync and per-group synchronized playback. Anthias does not.</li>
-      <li><strong>You run mixed hardware.</strong> Beyond the Pi, ScreenTinker has native players for Android TV, Fire TV, Samsung Tizen, LG webOS, Amazon Vega OS, and any web browser. Anthias is Raspberry Pi only.</li>
-      <li><strong>You want real scheduling and widgets.</strong> Dayparting, content expiry, and native widgets (YouTube, RSS, Weather, Clock, plus a universal Webpage widget for any framable URL) go well past Anthias's basic scheduling and thin widget set.</li>
-      <li><strong>You want the option of managed cloud later.</strong> Self-host for free now, and move to the managed cloud without changing products if you ever want hosting handled for you.</li>
+      <li><strong>Different content on different screens.</strong> Each screen or group gets its own playlists and schedules from one dashboard, whether the screens share a network or sit in different cities.</li>
+      <li><strong>Mixed hardware.</strong> Beyond the Pi and PCs, ScreenTinker has players for Android TV and Fire TV, LG webOS, Roku and Windows, and Samsung displays run its web player in their built-in browser. See <a href="/certified-hardware">certified hardware</a>.</li>
+      <li><strong>Zones and video walls.</strong> Split a screen into zones with their own playlists, or join panels into one picture with bezel compensation. See <a href="/guides/digital-signage-layouts-zones.html">layouts and zones</a> and <a href="/guides/digital-signage-groups-video-walls.html">video walls</a>.</li>
+      <li><strong>Teams.</strong> Several users with roles, separate workspaces, an approval step and an activity log, and single sign-on over OIDC, SAML 2.0 or LDAP. <a href="/solutions/enterprise-digital-signage.html">Enterprise features</a></li>
+      <li><strong>Emergency messages and integrations.</strong> <a href="/solutions/emergency-alert-digital-signage.html">Emergency alerts</a> from CAP feeds, Alertus and InformaCast, plus <a href="/integrations/microsoft-365-digital-signage.html">Microsoft 365</a>, <a href="/integrations/power-bi-digital-signage.html">Power BI</a> and other data sources.</li>
     </ul>
+
+    <h2>Moving from Anthias</h2>
+    <p>ScreenTinker's import wizard (<strong>Switch to ScreenTinker</strong> in the dashboard) can read an Anthias device through its API and copy the images, videos and audio stored on it, plus its loop as one playlist and the device as a screen placeholder. Web pages and streamed URLs are not imported, and per-item date, weekday and time windows are listed so you can set them again as playlist-item dayparting. The same Raspberry Pi can then run ScreenTinker: see the <a href="/guides/raspberry-pi-digital-signage.html">Raspberry Pi guide</a>.</p>
 
     <h2>Pricing snapshot</h2>
-    <p>Both Anthias and self-hosted ScreenTinker are <strong>free and open source</strong> - Anthias on your Raspberry Pi, ScreenTinker on a $5 VPS that comfortably runs hundreds of screens. The difference is not price but reach: ScreenTinker adds fleet management, video walls, group sync, and multi-platform players at the same free-and-self-hosted price point, plus an optional managed cloud (Free, Starter $39/mo, Pro $99/mo) if you would rather not run a server.</p>
+    <p>Both are <strong>free and open source</strong>. Anthias needs only the player hardware. Self-hosted ScreenTinker also needs a server: any Linux machine that runs Docker or Node.js 22, sized for your media and screen count (the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> explains what drives disk, memory and connections). If you would rather not run a server, the hosted service has a free plan for {{plan:free.screens_noun}}, Starter at {{plan:starter.monthly}}/mo for {{plan:starter.screens}} screens and Pro at {{plan:pro.monthly}}/mo for {{plan:pro.screens}} screens. Screenly, Anthias's paid sibling, is priced per screen; see its own pricing page.</p>
 
     <div class="related">
       <h2>Related guides</h2>
       <ul>
+        <li><a href="/compare/screentinker-vs-anthias-vs-xibo.html">ScreenTinker vs Anthias vs Xibo: open-source signage compared</a></li>
         <li><a href="/compare/xibo-alternative.html">Compare: ScreenTinker vs Xibo</a></li>
-        <li><a href="/compare/yodeck-alternative.html">Compare: ScreenTinker vs Yodeck</a></li>
+        <li><a href="/compare/">All comparisons</a></li>
         <li><a href="/guides/raspberry-pi-digital-signage.html">How to set up digital signage on a Raspberry Pi</a></li>
         <li><a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage: complete guide</a></li>
         <li><a href="/guides/open-source-digital-signage.html">Open-source digital signage: complete guide</a></li>
@@ -144,7 +147,7 @@
   </main>
 
   <footer>
-    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
     <div class="links">
       <a href="/solutions/">Solutions</a>
       <a href="/integrations/">Integrations</a>
@@ -163,10 +166,11 @@
     "@type": "BreadcrumbList",
     "itemListElement": [
       { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://screentinker.com/" },
-      { "@type": "ListItem", "position": 2, "name": "Compare", "item": "https://screentinker.com/#compare" },
+      { "@type": "ListItem", "position": 2, "name": "Compare", "item": "https://screentinker.com/compare/" },
       { "@type": "ListItem", "position": 3, "name": "Anthias Alternative", "item": "https://screentinker.com/compare/anthias-alternative.html" }
     ]
   }
   </script>
+  <script src="/js/attribution.js" defer></script>
 </body>
 </html>

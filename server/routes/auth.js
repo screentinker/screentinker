@@ -259,7 +259,10 @@ router.post('/register', (req, res) => {
     VALUES (?, ?, ?, ?, 'local', ?, ?, ?, ?, ?, 0)
   `).run(id, email.toLowerCase(), name || email.split('@')[0], passwordHash, role, plan, trialStarted, trialStarted ? 'pro' : null, emailVerified);
   if (isFirstUser) setupCode.consume();
-  require('../lib/conversion-events').record(db, { userId: id, event: 'signup', meta: { method: 'password', ...(signupSrc ? { src: signupSrc } : {}) } });
+  // First- and last-touch source (lib/referral-source.js): hostnames, a landing path and UTM values
+  // only, cleaned and classified here; anything malformed is dropped. Hosted only (record() no-ops).
+  const touch = require('../lib/referral-source').signupMeta(req.body.attribution, { ownHost: (() => { try { return new URL(process.env.APP_URL || '').hostname; } catch (e) { return 'screentinker.com'; } })() });
+  require('../lib/conversion-events').record(db, { userId: id, event: 'signup', meta: { method: 'password', ...(signupSrc ? { src: signupSrc } : {}), ...touch } });
 
   const user = db.prepare('SELECT id, email, name, role, auth_provider, avatar_url, plan_id, stripe_customer_id, stripe_subscription_id, subscription_status, subscription_ends, email_verified FROM users WHERE id = ?').get(id);
   // #12: org-on-create. Per-request createOrg overrides the deployment default
