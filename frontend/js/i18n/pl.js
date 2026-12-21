@@ -12187,4 +12187,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "Aby zamiast tego nadać tagowi nową nazwę, użyj opcji „Zmień nazwę tagu wszędzie”: inteligentne playlisty za nią podążą.",
   'library.tag.smart_remove': "Usuń mimo to",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "utworzono klucz rejestracji",
+  'activity.ev.enrollment_key_revoked': "unieważniono klucz rejestracji",
+  'activity.ev.device_enrolled': "dodano ekran kluczem rejestracji",
+  'activity.ev.enrollment_refused': "odrzucono klucz rejestracji",
 };

@@ -276,6 +276,13 @@ test('partition: the public token surface is exactly the reviewed set (snapshot 
     '/api/device-endpoints',
     '/api/approvals',
     '/api/revisions',
+    /*
+     * #1194 zero-touch enrollment keys, added deliberately: the issue asks for a rollout script or MDM
+     * to mint the key that its images carry. Every method is requireScope('full') AND a workspace
+     * admin behind the token (routes/enrollment-keys.js), the same power as POST /provision/pair,
+     * which a full token already has. The key is shown once; reads carry only its prefix.
+     */
+    '/api/enrollment-keys',
   ].sort();
   assert.deepEqual(PUBLIC_ROUTERS.map(r => r.path).sort(), EXPECTED_PUBLIC);
 });

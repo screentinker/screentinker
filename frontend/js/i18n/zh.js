@@ -10758,4 +10758,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "如果想改为给标签起个新名称，请使用“全局重命名标签”：智能播放列表会随之更新。",
   'library.tag.smart_remove': "仍然移除",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "创建了注册密钥",
+  'activity.ev.enrollment_key_revoked': "撤销了注册密钥",
+  'activity.ev.device_enrolled': "通过注册密钥添加了屏幕",
+  'activity.ev.enrollment_refused': "注册密钥被拒绝",
 };

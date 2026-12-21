@@ -161,6 +161,9 @@ const EXPORTED = {
   automation_overrides: { category: 'automation', scope: ws() },
   api_tokens: { category: 'automation', scope: ws() },
   api_token_targets: { category: 'automation', scope: via('token_id', 'api_tokens') },
+  // #1194 zero-touch enrollment keys: name, limits, defaults and use count. The key itself is never
+  // stored (key_hash is dropped like every secret-named column), so an export cannot carry one.
+  enrollment_keys: { category: 'devices', scope: ws() },
   // organization-level integrations (credentials redacted)
   org_m365_apps: { category: 'integrations', scope: org() },
   org_google_drive: { category: 'integrations', scope: org() },

@@ -20,6 +20,7 @@ import { mountRoomSettings } from '../components/room-settings.js';
 import { mountLanFenceSettings } from '../components/lan-fence-settings.js';
 import { mountAiSettings } from '../components/ai-settings.js';
 import { mountScimSettings } from '../components/scim-settings.js';
+import { mountEnrollmentKeys } from '../components/enrollment-keys-settings.js';
 import { mountBrandKit } from '../components/brand-kit-editor.js';
 import { formatRow, buyPack, usd } from '../components/ai-hosted-picker.js';
 import { mountDeleteAccountCard } from '../components/delete-account.js';
@@ -305,6 +306,9 @@ export async function render(container) {
       <p style="color:var(--text-muted);font-size:12px;margin-bottom:8px">${esc(t('apitoken.org_desc'))}</p>
       <div id="orgTokenList"><p style="color:var(--text-muted);font-size:13px">${esc(t('common.loading'))}</p></div>` : ''}
     </div>
+
+    <!-- #1194 zero-touch enrollment keys (components/enrollment-keys-settings.js). Workspace admins; hidden otherwise. -->
+    <div class="settings-section" id="enrollKeysCard" style="display:none"></div>
 
     ${canManageOrgSecurity ? `
     <div class="settings-section">
@@ -2116,6 +2120,11 @@ export async function render(container) {
   // else and the card stays hidden.
   if (user.current_workspace_id && (canManageOrgSecurity || isPlatformAdmin(user) || user.current_workspace_role === 'workspace_admin')) {
     mountLanFenceSettings(document.getElementById('lanFenceCard'), user.current_workspace_id);
+  }
+  // #1194 zero-touch enrollment keys: workspace admins (and org admins); the server answers 403 to
+  // anyone else and the card stays hidden.
+  if (user.current_workspace_id && (canManageOrgSecurity || isPlatformAdmin(user) || user.current_workspace_role === 'workspace_admin')) {
+    mountEnrollmentKeys(document.getElementById('enrollKeysCard')).catch(() => {});
   }
   // SCIM provisioning belongs to the organization; the server answers 404 to anyone but its admins.
   if (canManageOrgSecurity && orgId) mountScimSettings(document.getElementById('scimCard'), orgId);

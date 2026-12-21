@@ -11908,4 +11908,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "Um dem Tag stattdessen einen neuen Namen zu geben, verwenden Sie „Tag überall umbenennen“: Die Smart-Playlists folgen ihm.",
   'library.tag.smart_remove': "Trotzdem entfernen",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "hat einen Registrierungsschlüssel erstellt",
+  'activity.ev.enrollment_key_revoked': "hat einen Registrierungsschlüssel widerrufen",
+  'activity.ev.device_enrolled': "hat einen Bildschirm per Registrierungsschlüssel hinzugefügt",
+  'activity.ev.enrollment_refused': "Registrierungsschlüssel abgelehnt",
 };

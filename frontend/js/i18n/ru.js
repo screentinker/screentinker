@@ -12319,4 +12319,9 @@ export default {
   'library.tag.smart_row': "{name} ({tags})",
   'library.tag.smart_hint': "Чтобы вместо этого дать тегу новое имя, используйте «Переименовать тег везде»: умные плейлисты последуют за ним.",
   'library.tag.smart_remove': "Всё равно удалить",
+  // #1194 zero-touch enrollment (activity labels)
+  'activity.ev.enrollment_key_created': "создал(а) ключ регистрации",
+  'activity.ev.enrollment_key_revoked': "отозвал(а) ключ регистрации",
+  'activity.ev.device_enrolled': "добавил(а) экран по ключу регистрации",
+  'activity.ev.enrollment_refused': "ключ регистрации отклонён",
 };

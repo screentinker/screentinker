@@ -44,6 +44,8 @@ REPAIR_BACKOFF_MIN_S, REPAIR_BACKOFF_MAX_S = 3.0, 60.0
 HALF_OPEN_BASE_S, HALF_OPEN_JITTER_S = 45.0, 10.0
 WATCHDOG_BACKOFF_MIN_S, WATCHDOG_BACKOFF_MAX_S = 1.0, 30.0
 COLD_START_WINDOW_S = 120
+ENROLL_BACKOFF_MIN_S, ENROLL_BACKOFF_MAX_S = 15.0, 300.0
+ENROLL_TIMEOUT_S = 20
 
 
 class DeviceLink:
@@ -84,6 +86,9 @@ class DeviceLink:
         self._pending_report = None
         self._first_connect = True
         self._hb_task = None
+        # #1194 zero-touch enrollment
+        self._enroll_retry_pending = False
+        self._enroll_backoff = 0.0
 
     # ------------------------------------------------------------------ public, any thread
     def emit(self, event, payload):
@@ -132,6 +137,13 @@ class DeviceLink:
                 log.warning("throttled: holding off %.1fs", wait)
                 await self._sleep_or_wake(wait)
                 self._throttle_until = 0.0
+            # #1194: an unpaired panel holding an enrollment key adds itself BEFORE its first register,
+            # so it comes up paired instead of showing a code. A server that cannot be reached, or a
+            # refusal that may pass (device limit, rate limit), falls through to the pairing code
+            # and is retried in the background; a refused key is never presented again.
+            if not self.config.is_paired and self.config.enrollment_key:
+                if await self._enroll(url) == "retry":
+                    self._schedule_enroll_retry()
             await self._open(url)
             # Wait until this socket dies (disconnect handler sets _wake) or a reopen is requested.
             await self._wake.wait()
@@ -249,6 +261,76 @@ class DeviceLink:
             self.h.on_disconnected()
         if self._wake:
             self._wake.set()
+
+    # ------------------------------------------------------------------ #1194 zero-touch enrollment
+    async def _enroll(self, url):
+        """Exchange the installer's enrollment key for this panel's identity (POST /api/enroll), once.
+
+        Returns "ok" (the config now holds a paired identity), "refused" (the key is spent: wrong,
+        expired, revoked or used up; never presented again), "retry" (could not tell: no network, a
+        rate limit, the plan's device limit, a server error) or "none" (no key to present). The key is
+        never logged, only its first 12 characters, which the server's own log and activity rows use."""
+        key = self.config.enrollment_key
+        if not key or self.config.is_paired:
+            return "none"
+        import aiohttp
+        self.h.on_status("enrolling", None)
+        body = {"enrollment_key": key}
+        name = self.config.device_name_hint
+        if name:
+            body["name"] = name
+        verify = self.config.get("ssl_verify", True)
+        try:
+            timeout = aiohttp.ClientTimeout(total=ENROLL_TIMEOUT_S)
+            async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "ScreenTinker-Native"}) as s:
+                async with s.post(url.rstrip("/") + "/api/enroll", json=body, allow_redirects=False,
+                                  ssl=None if verify else False) as r:
+                    status = r.status
+                    try:
+                        d = await r.json(content_type=None)
+                    except Exception:
+                        d = {}
+        except Exception as e:
+            log.warning("enrollment with key %s... could not reach the server: %s", key[:12], e)
+            return "retry"
+        d = d if isinstance(d, dict) else {}
+        if status == 201 and d.get("device_id") and d.get("device_token"):
+            self.config.update({
+                "device_id": str(d["device_id"]), "device_token": str(d["device_token"]), "paired": True,
+                "pairing_code": None, "device_name": str(d.get("name") or "Display"),
+                "settings_pin": str(d["settings_pin"]) if d.get("settings_pin") else None,
+            })
+            self.config.mark_enrollment_key_used(key)
+            self._reset_repair()
+            log.info("enrolled as %s with enrollment key %s...", d.get("name") or d["device_id"], key[:12])
+            return "ok"
+        if status == 403 and d.get("code") == "ENROLL_REFUSED":
+            self.config.mark_enrollment_key_used(key)
+            log.warning("enrollment key %s... was refused by the server; showing a pairing code instead", key[:12])
+            return "refused"
+        log.warning("enrollment with key %s... not done yet: HTTP %s %s", key[:12], status, d.get("code") or "")
+        return "retry"
+
+    def _schedule_enroll_retry(self):
+        if self._enroll_retry_pending or not self.loop:
+            return
+        self._enroll_retry_pending = True
+        self._enroll_backoff = ENROLL_BACKOFF_MIN_S if self._enroll_backoff <= 0 else min(
+            self._enroll_backoff * 2, ENROLL_BACKOFF_MAX_S)
+        delay = self._enroll_backoff * (1 + random.uniform(0, 0.25))
+
+        async def later():
+            await asyncio.sleep(delay)
+            self._enroll_retry_pending = False
+            if self._stop or self.config.is_paired or not self.config.enrollment_key or not self.config.server_url:
+                return
+            outcome = await self._enroll(self.config.server_url)
+            if outcome == "ok":
+                # The socket registered with a pairing code meanwhile: reopen it as the enrolled panel.
+                await self._force_reopen("enrolled")
+            elif outcome == "retry":
+                self._schedule_enroll_retry()
+        asyncio.ensure_future(later())
 
     # ------------------------------------------------------------------ register / pairing
     def _identity(self, d):

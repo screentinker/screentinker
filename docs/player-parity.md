@@ -407,6 +407,16 @@ an un-updated one keeps via the baseline. See gap 2.
 | `system.os_update` | ❌ the OS is the TV vendor's | ❌ | ❌ | ❌ | ✅ `device:os-health` report (pending and security OS updates, reboot needed, under-voltage/throttling, last upgrade) every 6 h and on `os_health_check`; `os_update` installs through the root helper (`os-upgrade security\|all`, `apt-get upgrade --with-new-pkgs`, never a removal) and reboots only if needed. Scheduled per screen, group or workspace (lib/device-health.js) | ❌ Windows Update manages the OS |
 | `system.os_health` (report only) | ✅ `device:os-health` 90 s after registering, every 6 h and on `os_health_check` (telemetry/OsHealth.kt): the security patch date (warns past 6 months, error past 12) and, as device owner on Android 8+, a pending system update. Installs nothing | ❌ | ❌ | ❌ | ✅ via `system.os_update` (Check now takes either) | ✅ pending Windows updates by KB number, security first, Defender definitions left out; reboot pending (registry). Windows Update / WSUS / Intune install; the player never does |
 
+### Zero-touch enrollment (#1194)
+
+Not a capability (nothing is declared or sent to the player): whether a player can start with an
+enrollment key and add itself to a workspace with no pairing code. See
+[`zero-touch-enrollment.md`](zero-touch-enrollment.md).
+
+| | Android | Web | Tizen | BrightSign | Raspberry Pi (native) | Windows (native) |
+|---|---|---|---|---|---|---|
+| enrollment key | ❌ needs an app update (device-owner provisioning bundle or managed configuration); pair by code or `POST /api/provision/pair` meanwhile | ✅ `/player#enroll=<key>` (or `?enroll=`): exchanged once at `POST /api/enroll`, removed from the address, falls back to the pairing code when refused. `test/web-player-enroll-e2e.test.js` in Chromium | ❌ the packaged `.wgt` carries no key; the TV browser on `/player#enroll=` works as Web | ❌ the autorun package carries no key yet | ✅ `screentinker-pi setup URL --enroll KEY` / `raspberry-pi-setup.sh --native URL --enroll KEY` (key in `/etc/screentinker-pi/enroll.key`, 0640); used once, never re-presented after a refusal or a dashboard delete. Exercised against a real server; ❓ not yet on a Pi | ⚠️ as Pi (shared engine), key in `config.json` or `enroll.key` by hand: the installer takes no key yet. ❓ not run on Windows |
+
 ## Device management
 
 Android device-owner territory. Everything here is ❌ elsewhere for the same reason — no equivalent
