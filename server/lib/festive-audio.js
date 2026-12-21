@@ -26,14 +26,12 @@ const OWN_MECHANISM = new Set(['player', 'roku', 'embedded']);
 const FESTIVE = /^(holidaytinker|timetinker)-/;
 
 // Prepared on first use, never at load: a render or a payload must not fail because of a sound.
-const stmts = {};
-function stmt(name, sql) {
-  if (!stmts[name]) stmts[name] = db.prepare(sql);
-  return stmts[name];
-}
-const deviceOf = { get: (id) => stmt('device', 'SELECT * FROM devices WHERE id = ?').get(id) };
-const widgetOf = { get: (id) => stmt('widget', 'SELECT widget_type, config, workspace_id FROM widgets WHERE id = ?').get(id) };
-const contentOf = { get: (id, ws) => stmt('content', 'SELECT id, filepath, remote_url, mime_type FROM content WHERE id = ? AND workspace_id = ?').get(id, ws) };
+let deviceStmt = null, widgetStmt = null, contentStmt = null;
+const deviceOf = { get: (id) => (deviceStmt = deviceStmt || db.prepare('SELECT * FROM devices WHERE id = ?')).get(id) };
+const widgetOf = { get: (id) => (widgetStmt = widgetStmt || db.prepare('SELECT widget_type, config, workspace_id FROM widgets WHERE id = ?')).get(id) };
+const contentOf = {
+  get: (id, ws) => (contentStmt = contentStmt || db.prepare('SELECT id, filepath, remote_url, mime_type FROM content WHERE id = ? AND workspace_id = ?')).get(id, ws),
+};
 
 /* Does this device play the server's bed? Its own capabilities say so (playback.slide_audio). */
 function deviceTakesBed(deviceId) {
