@@ -221,8 +221,11 @@ The codec probe (`ui/codec_probe.py`) runs once at start; when both answers are 
 declares `playback.web_no_h264`, and the device page shows "This player's web engine cannot play
 H.264 video (YouTube live streams)" with a link to the workarounds in the Windows guide
 (`/guides/windows-digital-signage.html#youtube-live`): the web player in Chrome or Edge, or an
-Android or Pi player. Moving web content to Microsoft Edge WebView2 is assessed in
-[windows-webview2.md](windows-webview2.md).
+Android or Pi player, or the opt-in WebView2 view: the device page's "Show web content in Microsoft
+Edge WebView2" (`devices.webview2`, payload `web_engine`), or `"web_engine": "webview2"` in the
+admin config, or `ST_WEB_ENGINE=webview2`. Full-screen YouTube, bundle and web page items then play
+in WebView2 and the capability is no longer declared; any failure falls back to QtWebEngine. Details,
+limits, licences and the Windows test script: [windows-webview2.md](windows-webview2.md).
 
 ## Answers to the earlier open questions
 

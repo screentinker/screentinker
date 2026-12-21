@@ -1,190 +1,216 @@
-# WebView2 for web content on the native Windows player (#1281): assessment and design
+# WebView2 for web content on the native Windows player (#1281)
 
-Status: **design only, no code.** Written 2026-12-21 after the smaller steps of #1281 landed (the
-player declares `playback.web_no_h264`, the device page and the Windows guide explain the limit and
-the workaround). Nothing below has been run on Windows.
+Status: **built, opt-in, off by default, not yet run on Windows.** Every part that does not need
+Windows is unit-tested on Linux (below). The COM calls themselves, the window and the codecs have
+not been seen working on a Windows machine; the test script at the end is for the Windows VM.
 
-## The problem
+## Why
 
 The native Windows player shows web pages, HTML bundles, slides and YouTube items in the QtWebEngine
-of the PySide6 wheels (`PySide6-Addons==6.8.3`, `native/packaging/windows/requirements.txt`). Qt
-builds that QtWebEngine without proprietary codecs, so it has no H.264 and no AAC:
-`canPlayType('video/mp4; codecs="avc1.42E01E"')` is `""` and `MediaSource.isTypeSupported` is false
-(measured on the 6.8.3 wheel with `ui/codec_probe.py`). YouTube serves ordinary videos as VP9 too,
-so they play. A YouTube **live stream** is offered only as H.264 and stays a black box, and so does
-any third-party web video that is only offered as H.264. Uploaded videos are unaffected
-(QtMultimedia, Windows' own decoders), and slide clips already get WebM copies (#1105).
+of the PySide6 wheels (`PySide6-Addons==6.8.3`). Qt builds that QtWebEngine without proprietary
+codecs: `canPlayType('video/mp4; codecs="avc1.42E01E"')` is `""` and `MediaSource.isTypeSupported`
+is false (measured on the 6.8.3 wheel). Ordinary YouTube videos still play (VP9), but a YouTube
+**live stream** is offered only as H.264 and stays a black box. Uploaded videos are not affected
+(QtMultimedia), and slide clips get WebM copies (#1105).
 
-## Options
+Microsoft Edge WebView2 uses Windows' own media stack, so H.264 and AAC play with no codec licensing
+on our side. Building QtWebEngine with `-webengine-proprietary-codecs` was ruled out: a very large
+build to maintain, and the H.264 licensing would fall on us as the distributor.
 
-| | option | H.264 | verdict |
-|---|---|---|---|
-| A | QtWebEngine built with `-webengine-proprietary-codecs` | yes | **No.** A multi-hour Chromium build to maintain per Qt release, and the H.264/AAC patent licensing then falls on whoever distributes the binary (us). Newer PySide6 Windows wheels no longer ship QtWebEngine at all (#1104), so this path is getting more expensive, not less. |
-| B | Microsoft Edge WebView2 in a separate borderless top-level window, owned by the player window and placed over the slot | yes (Windows Media Foundation) | **Feasible**, recommended for a first, opt-in step with a narrow scope (below). |
-| C | WebView2 as a child HWND inside the Qt scene, through `QWindow.fromWinId()` and Qt Quick's `WindowContainer` (Qt 6.7+) | yes | Possible, but no better than B where it matters: a native child window is still drawn above the whole scene graph (the "airspace" problem), so it cannot rotate, fade or sit under an overlay. It ties the hard part to Qt's foreign-window support, which differs between Qt releases. Revisit only if B's window management turns out to be fragile. |
-| D | WebView2 composition hosting (`CoreWebView2CompositionController`) rendered into a texture Qt can draw | yes | **No** for now. WebView2 renders into a DirectComposition visual, not into a texture. Getting its frames into Qt's D3D11 RHI means Windows.Graphics.Capture of that visual or `CapturePreview` (a PNG per frame): far too slow for video, and a lot of untestable native code. |
-| E | Leave the app and use the web player in Chrome or Edge on that PC | yes | **Already the documented workaround** (`/guides/windows-digital-signage.html#youtube-live`). Loses the native player's extras (helper, self-update, PTY, OS health) on that screen. |
+## Switching it on
+
+Off unless one of these says otherwise; the first that says anything wins:
+
+1. The environment variable `ST_WEB_ENGINE` of the player process: `webview2` or `qtwebengine`.
+2. The admin config `%ProgramData%\ScreenTinker\config.json`: `"web_engine": "webview2"` (or
+   `"qtwebengine"` to keep a PC off whatever the dashboard says).
+3. The dashboard: device page, Device Info tab, Settings, **Show web content in Microsoft Edge WebView2** (Windows
+   players only). Stored as `devices.webview2`; the payload then carries `web_engine: "webview2"`,
+   and only for that screen.
+
+The rules are `logic/web_engine.py` `wanted()`.
+
+## What goes to WebView2, and what stays
+
+Routed (`logic/web_engine.py` `routable()`), only on the **main surface in single mode** (full
+screen, not zones, campaign layouts, wall zones, PiP or the trigger overlay), not on a wall or in a
+sync group, and only with the screen **not rotated**:
+
+- YouTube items (the same `youtube_html()` page QtWebEngine gets),
+- HTML bundles (the cached, flattened render, or its server URL before it is cached),
+- web page widgets (`widget_type` `webpage`, the server's render page).
+
+Everything else stays in QtWebEngine exactly as before: slides (their offline `st-slide` scheme is
+QtWebEngine's, and their clips already get WebM copies), every other widget (the queue chime, room
+panel and other bridges live in `Slot.qml`), interactive kiosk pages (#473, their own profiles and
+wipe rules), zones and walls.
+
+## How it works
+
+| Piece | File |
+|---|---|
+| The rules (switch, route, overlays, console bridge, capability) | `native/screentinker_native/logic/web_engine.py` |
+| Window, state machine, fallback | `native/screentinker_native/ui/webview2_host.py` |
+| COM through comtypes | `native/screentinker_native/platform/windows/webview2.py` |
+| The vtable table, generated from the SDK header | `native/screentinker_native/platform/windows/webview2_abi.py` |
+| Its generator and check | `native/packaging/windows/webview2_abi_gen.py` |
+| Engine hook | `player/engine.py` `webview2_spec()`, `render()`, `_external_ready/_event/_failed` |
+| Scene | `Slot.qml` kind `external` (an empty slot), `Surface.qml` `externalReady()`, `Main.qml` |
+
+1. When the switch is on, the host loads `WebView2Loader.dll`, asks for the installed runtime
+   (`GetAvailableCoreWebView2BrowserVersionString`), creates one environment (user data folder
+   `<state dir>\webview2`, per player instance; browser argument
+   `--autoplay-policy=no-user-gesture-required` through `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`), and
+   one controller in its own window: frameless, never activated, owned by the player window, the
+   player window's size and place.
+2. It navigates to `about:blank` and runs the same codec probe QtWebEngine gets
+   (`ui/codec_probe.py` `PROBE_JS`). Only when WebView2 says H.264 plays does it become usable.
+3. For a routed item the engine gives the main Surface an `external` item (an empty slot) and the
+   host loads the page, hidden and muted. HTML items (a YouTube page, a cached bundle) are answered
+   by the host itself for a fixed URL next to the base URL QtWebEngine would have used
+   (`https://screentinker.com/st-wv2-doc-N.html`, `<server>/st-wv2-doc-N.html`) through
+   `WebResourceRequested`, so the page's origin and relative URLs are the same as before and
+   YouTube sees the referrer it needs. Every request for such a URL is answered by the host (the
+   page, or a 404), so none reaches the network: nothing contacts screentinker.com. URL items are
+   simply navigated to.
+4. When the page has loaded (`NavigationCompleted`, then 250 ms), or after 8 s in any case, the
+   slot is marked ready, the Surface reveals it as any item, and its `shown` event shows the window
+   and applies the item's sound.
+5. The page's console lines the player listens for (YouTube play to end #624, bundle skip #649)
+   reach the engine through a script injected into every top-level document
+   (`AddScriptToExecuteOnDocumentCreated`, `chrome.webview.postMessage`), as the same slot events
+   `Slot.qml` produces.
+6. Another item shown on the main surface, a cleared surface, or a switch to zones hides the window
+   and navigates to `about:blank`.
+
+### Fallbacks
+
+Any of these leaves `usable` false for the rest of the session (or until the switch is turned off
+and on), logs one line to the device log, and puts an item that was showing back in QtWebEngine:
+no comtypes or not Windows, no `WebView2Loader.dll`, no runtime, a COM error or a failed creation,
+no answer within 20 s, the runtime's own probe saying no H.264 (a Windows "N" edition without the
+Media Feature Pack), or a browser process that died (`ProcessFailed`). A single page that fails to
+load goes back to QtWebEngine (which retries it with its own back-off) while WebView2 stays usable
+for the next item. A rotation of the screen hands the current page back as well.
+
+### Capability
+
+`playback.web_no_h264` is declared when QtWebEngine has no H.264 **and** WebView2 is not in use with
+H.264 (`declare_no_h264()`). So with the switch on and a working runtime the dashboard's note goes
+away; with the runtime missing it stays, which is also how an operator sees that the switch did not
+take.
+
+## Limits (by design, documented)
+
+- **Drawn above the Qt scene.** The window hides whenever the scene must be seen: the settings menu
+  and PIN pad, the status or suspended card, Identify, screen share and its code card, Talk, a
+  trigger overlay, screen off (blank), PiP, the attract loop and the kiosk layer
+  (`covered()`). The page keeps playing, silent, behind them and comes back after.
+- **Window brightness (dim) is not applied** to a WebView2 page. Use the panel's own brightness.
+- **No transitions** into or out of it (web items already cut on this player). A **freeze** hold
+  item right after a WebView2 page cannot pause it: the page keeps running for the hold.
+- **Screenshots and the live stream** read the screen's own pixels for the window (`QScreen
+  .grabWindow(0, ...)`), because `grabWindow()` of the scene cannot see a native window. Video that
+  Windows puts on a hardware overlay plane may come out black in those pictures.
+- **Volume**: mute and unmute only (`ICoreWebView2_8.IsMuted`). The volume slider already sets the
+  Windows endpoint volume on this player, which applies to WebView2 too. A runtime older than
+  `ICoreWebView2_8` plays with sound and cannot be muted per item.
+- **Touch and mouse** on a routed page go to the page (the window takes clicks, never the keyboard
+  focus). The settings menu still opens with Esc twice and from the dashboard. Remote touch from
+  the dashboard (`remote.input`) reaches the Qt scene, not a WebView2 page.
+- **Cookies and storage** are WebView2's own, separate from QtWebEngine's.
+- **Memory**: WebView2 starts its own Edge processes (about 100 to 200 MB) next to QtWebEngine.
 
 ## Licences
 
-The project is MIT and ships no GPL, AGPL or SSPL code (AGENTS.md); `scripts/license-check.js` is
-the gate for the server, and `native/packaging/windows/requirements.txt` lists the licence of every
-Windows dependency.
+- **WebView2 Runtime** (Microsoft, Evergreen): not bundled. Preinstalled on Windows 11, installed
+  with Edge and Windows Update on Windows 10. Missing runtime = QtWebEngine.
+- **WebView2 SDK** `Microsoft.Web.WebView2` 1.0.4402.50: only `WebView2Loader.dll` (x64) is
+  bundled. Its `LICENSE.txt` is BSD-3-Clause (redistribution in binary form allowed with the
+  notice); `build.ps1` appends it to `THIRD-PARTY-NOTICES.txt`, which the installer shows and
+  installs. The package's `NOTICE.txt` covers its build tools (wv2winrt), which are not shipped.
+- **comtypes** (MIT) and **pywin32** (PSF) were already Windows dependencies. No new Python package,
+  nothing GPL, AGPL or SSPL.
+- **Codecs**: Windows' own Media Foundation. We distribute none.
 
-- **WebView2 Runtime** (Microsoft, Evergreen). Not shipped by us in the recommended design: it is
-  preinstalled on Windows 11 and arrives on Windows 10 through Edge and Windows Update. Microsoft's
-  terms allow redistributing the Evergreen Bootstrapper or Standalone Installer with an application,
-  should the installer ever need to add it. The player must treat a missing runtime as "fall back to
-  QtWebEngine", never as an error. Check the current distribution terms before bundling an installer.
-- **WebView2 SDK** (`Microsoft.Web.WebView2` NuGet). Needed for `WebView2Loader.dll` (about 150 KB,
-  the documented entry point `CreateCoreWebView2EnvironmentWithOptions`) and for the interface
-  definitions. The package carries its own licence file, a permissive BSD-style text at the versions
-  we looked at; **verify the exact text of the pinned version** before shipping and copy it into the
-  installer's notices.
-- **Python side.** `comtypes` (MIT) and `pywin32` (PSF) are already Windows dependencies (pycaw,
-  the helper), so a raw COM host adds no new Python package. The alternative, **pywebview**
-  (BSD-3-Clause) with `pythonnet` (MIT) and `clr-loader` (MIT), works but brings the .NET runtime
-  bridge, WinForms and several packages into the installer, and AGENTS.md asks for a discussion before
-  any new dependency. Neither route involves GPL code. Do not use the `webview` bindings that wrap
-  GTK on Linux; they are irrelevant here and pull in LGPL stacks.
-- **Codecs.** H.264 and AAC come from Windows' own Media Foundation, licensed with Windows. We
-  distribute no codec. On Windows "N" editions without the Media Feature Pack, WebView2 has no H.264
-  either; the probe below covers that.
+## The COM table and how it is kept right
 
-## Recommended design (option B, opt-in, Windows only)
+A COM call goes through a vtable slot; one method out of order calls the wrong function. So
+`webview2_abi.py` is never written by hand. `webview2_abi_gen.py` reads the C vtable structs
+(`typedef struct <I>Vtbl`) of `WebView2.h` from the SDK package, which list every slot in order with
+the interface that declares it, and writes each needed interface's IID, base, slot count and own
+methods with their parameters. The committed table came from SDK **1.0.4402.50** (header sha256
+`048394849ecbb20f1c60f1f6adfe08d0b78bf9ab17d22193f8876d911db2b17d`). `build.ps1` downloads that exact
+package (pinned version and nupkg sha256), runs the generator with `--check` against its header,
+and refuses to build on any difference. `webview2.py` builds comtypes interfaces from the table;
+handler callbacks take interface arguments as raw addresses and AddRef them explicitly, and
+`LPWSTR` outputs are freed with `CoTaskMemFree`.
 
-### Switch and fallback
+To move to a newer SDK: download it, run
+`python native/packaging/windows/webview2_abi_gen.py <WebView2.h> --version <new>`, update
+`$wv2Version` and `$wv2Sha256` in `build.ps1`, and run `native/tests/test_webview2.py`.
 
-- A setting, default **off**: `web_engine: "webview2"` in the per-instance config
-  (`%ProgramData%\ScreenTinker\config.json`, the file that already holds `display` per instance),
-  later perhaps a per-device dashboard setting once it has been proven on real screens.
-- At start, with the switch on, the player loads `WebView2Loader.dll`, calls
-  `GetAvailableCoreWebView2BrowserVersionString`, and creates one environment. Any failure (no DLL,
-  no runtime, `HRESULT` error, timeout) logs once and leaves every item on QtWebEngine, exactly as
-  today. Not Windows, switch off, or a failed start: the existing code path, byte for byte.
-- Then it runs the same codec probe in WebView2. Only if WebView2 says H.264 is playable does the
-  route below apply; the player then stops declaring `playback.web_no_h264`. On an N edition the probe
-  says no, and the player keeps QtWebEngine and the declaration.
+## Tested, and not
 
-### Scope of the first step
+Tested on Linux (`native/tests/test_webview2.py`, `server/test/webview2-setting.test.js`,
+`server/test/web-no-h264-note.test.js`):
 
-Routed to WebView2 only when **all** of these hold, otherwise QtWebEngine as today:
+- the switch: off by default; environment over admin config over dashboard;
+- the route: which items, only full screen, single mode, upright, no wall or group;
+- the table: every vtable is its base plus its own methods; known IIDs and slot numbers; every
+  method the backend calls exists; the generator parses a header excerpt;
+- the comtypes build, with a stand-in for comtypes: slot counts and the C types of every call made;
+- the host with a fake backend: off = QtWebEngine; on with a runtime = WebView2; runtime missing,
+  COM failure, an exception on start, timeout, no H.264 and a dead browser process = fallback; a
+  page loads hidden and muted and shows on reveal; overlays hide it; console events; a page that
+  fails goes back alone; switching off hands the item back; the same page is not reloaded;
+- the engine: a YouTube item and a cached bundle go to WebView2; zones, rotation, other surfaces, a
+  host that is not usable, or an item refused this payload stay in QtWebEngine; a failed page is
+  shown again in QtWebEngine;
+- the capability, the stage's overlay and screenshot hooks;
+- the external slot through the real `Surface.qml` and `Slot.qml` (offscreen Qt, a child process):
+  nothing is revealed until Python says ready, then `ready` and `shown` come back; the host window
+  (offscreen) follows the player window, is owned by it and never takes focus;
+- the server: column, payload only when on, route, activity log, dashboard toggle, never copied.
 
-1. The item is a **YouTube item** (`kind="youtube"` in `player/engine.py`) or a **remote web page**
-   item (`kind="web"` with an `http(s)` source that is not one of our own widget renders).
-2. It plays **full screen** (single mode): not in a zone, a campaign layout step, a wall zone or PiP.
-3. The stage rotation is 0 (a native window cannot be turned by the QML rotor).
-4. No interactive kiosk session (`ui/kiosk.py` keeps its own QtWebEngine profiles and wipe rules).
+**Not tested (needs Windows):** loading `WebView2Loader.dll`, every COM call and callback, the
+owned window's z-order and focus, H.264 playback, YouTube's acceptance of the served page's origin,
+the screenshot path, the installer build (`build.ps1` SDK download, the `--check`, the bundled DLL).
 
-Bundles, slides and widgets stay on QtWebEngine: they depend on `setHtml` with a base URL, the
-`st-slide` scheme (`ui/slide_scheme.py`) and console bridges, and slides already get WebM copies.
+## Windows VM test script
 
-### Mechanics
+Prerequisites: Windows 10 22H2 or 11 x64 VM, a build from this branch (`build.ps1`), a test server
+with a screen paired, and a playlist with (a) a YouTube **live** stream item, (b) an HTML bundle
+that embeds a live stream (`https://www.youtube.com/embed/<live id>`), (c) an uploaded MP4, (d) a
+slide, (e) a web page widget. Mute the VM's audio output.
 
-- One borderless, non-activating, owned top-level window (`WS_POPUP`, owner = the player's
-  `QQuickWindow` HWND, `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` so it never takes focus or shows in the
-  taskbar), sized to the stage's screen geometry, hidden until used.
-- One `ICoreWebView2Controller` in it, created once and reused, with its own user data folder per
-  instance (`%LOCALAPPDATA%\ScreenTinker\webview2\<instance>`), since two players on one PC (#927)
-  must not share one. `AdditionalBrowserArguments`:
-  `--autoplay-policy=no-user-gesture-required`, as the guide already uses for Chrome and Edge.
-- **YouTube origin.** QtWebEngine loads `youtube_html()` with a `screentinker.com` base URL so the
-  embed has a valid origin (a bare embed gives YouTube's Error 153). WebView2's `NavigateToString`
-  has no base URL, so the page is answered for a fixed URL on that origin through
-  `AddWebResourceRequestedFilter` + `WebResourceRequested` (only that one URL; everything else goes
-  to the network). This is the first thing to prove on Windows.
-- **Bridges.** The play-to-end shim (`YT_CONSOLE_SHIM`, #624) reports through `console.log`, which
-  Slot.qml reads. In WebView2 the shim posts the same lines with `window.chrome.webview.postMessage`,
-  read in `WebMessageReceived` and handed to the engine with the slot's token, the same token check
-  every slot event gets.
-- **Show and hide.** The engine keeps driving the QML slot as it does now, but for a routed item the
-  slot reports ready when WebView2's `NavigationCompleted` fires, and the window is shown at the
-  moment the slot would be revealed. Leaving the item hides the window and navigates to
-  `about:blank` (stops the video and its audio). Transitions into and out of web items already cut
-  (`docs/player-parity.md`, transitions table), so nothing is lost there.
-- **Mute and volume.** `ICoreWebView2_8.IsMuted` for the player's mute; the IFrame API for live
-  mute changes, as now.
-- **Overlays.** The native window is drawn above the whole Qt scene. Identify, the status screen,
-  the settings menu, screen share, Talk video and the suspended card must
-  hide it while they are up (one `overlay_active` signal the stage already knows how to compute is
-  enough), or they would be invisible on a screen showing a routed item.
-- **Remote screenshot and stream.** `stage.grab()` uses `QQuickWindow.grabWindow()`, which cannot see
-  a native window: a routed item would show black in the dashboard. Fill the slot's area with
-  `ICoreWebView2.CapturePreview` (PNG) for screenshots; for the live stream, show a "web content
-  (WebView2)" placeholder frame rather than black, and say so in the parity table.
-- **Threading.** WebView2 needs an STA thread with a message pump. The Qt UI thread on Windows is STA
-  and pumps messages, so everything WebView2 runs on the UI thread through `comtypes` COM objects for
-  the completion handlers. Never from the asyncio network thread.
-- **Crashes.** `ProcessFailed` (browser or renderer gone) tears the controller down and falls back to
-  QtWebEngine for the rest of the session, with one `log_remote` line.
-
-### Where it would live
-
-- `native/screentinker_native/platform/windows/webview2.py`: loader, environment, controller,
-  window, handlers. Imported only on Windows, only with the switch on.
-- `native/screentinker_native/logic/web_engine_route.py`: the pure decision (item kind, mode,
-  rotation, kiosk, switch, runtime state) so it can be unit-tested on Linux.
-- `player/engine.py`: one call to the route at the point where it builds `kind="youtube"` /
-  `kind="web"` (`PlaybackEngine.item_dict`), and the show/hide calls where the slot is revealed.
-- `app.py` `capabilities()`: no `playback.web_no_h264` when WebView2 is active and its probe says
-  H.264.
-- `packaging/windows/screentinker.spec` and `ScreenTinker.iss`: ship `WebView2Loader.dll` (x64) and
-  its licence text.
-
-## Risks
-
-- **Untestable here.** None of this runs on Linux or in CI; WebView2 needs Windows. The COM
-  interface definitions must match the SDK's vtable order exactly; a wrong slot is a crash, not an
-  error. Generating them from `WebView2.tlb` with `comtypes.client.GetModule` avoids hand-written
-  vtables.
-- **Airspace.** Every overlay that is added later must remember to hide the native window. A test
-  that lists the overlays in `Main.qml` and checks each one is wired to `overlay_active` keeps that
-  honest.
-- **Focus and z-order.** An owned popup follows its owner, but Windows may still reorder it after a
-  display change, a UAC prompt or a session switch. Re-assert position and z-order on
-  `screenChanged` and on show.
-- **Evergreen updates.** The runtime updates itself; a WebView2 update can change behaviour under a
-  fielded player. The fallback on any failure keeps the screen playing.
-- **Two engines, two caches.** Cookies and storage are not shared between WebView2 and QtWebEngine;
-  a site that needs a login works in one and not the other.
-- **Memory.** WebView2 starts its own Edge processes (about 100 to 200 MB) next to QtWebEngine's.
-  On a 4 GB mini PC that matters; create the environment lazily, on the first routed item.
-
-## Test plan
-
-On Linux, in `native/tests` (pytest, mocked):
-
-1. `logic/web_engine_route.py`: every rule above (kind, zone, campaign, wall, PiP, rotation, kiosk,
-   switch off, runtime missing, runtime probe says no H.264) as a table test.
-2. `platform/windows/webview2.py` with `ctypes.WinDLL` and `comtypes` replaced by fakes: a missing
-   DLL, a failing `CreateCoreWebView2EnvironmentWithOptions`, a timeout, and `ProcessFailed` all end
-   in "QtWebEngine for this session" with one log line; the user data folder is per instance.
-3. `app.capabilities()`: `playback.web_no_h264` is declared exactly when no engine in use plays H.264.
-4. The YouTube page for WebView2 posts with `chrome.webview.postMessage` and is served only for the
-   one fixed URL.
-
-On Windows (manual, then a scripted check on the reporter's machine, who offered to test):
-
-1. Windows 11 and Windows 10 22H2 x64 with the Evergreen runtime: a YouTube live stream item and a
-   web page embedding one play, with sound, muted and unmuted from the dashboard.
-2. Runtime removed (or the loader DLL renamed): the player starts, plays the same items on
-   QtWebEngine (black live stream, as today), and still declares `playback.web_no_h264`.
-3. Windows 10 N without the Media Feature Pack: the WebView2 probe says no H.264 and the player
-   stays on QtWebEngine.
-4. Identify, settings menu, screen share and Talk over a routed item: each one is
-   visible.
-5. Remote screenshot of a routed item shows the page (CapturePreview); the live stream shows the
-   placeholder.
-6. Two instances on two monitors (#927): each plays its own routed item on its own monitor, after a
-   reboot too.
-7. A 24-hour soak with a playlist alternating a live stream, an uploaded video and a slide: no
-   leaked Edge processes, memory flat.
-
-## Open questions for the owner
-
-- Is the scope above (YouTube and remote web pages, full screen only) enough for the reporter's case?
-  Their content is an HTML **bundle** that embeds a live stream, which this first step does not
-  cover. Bundles in WebView2 need the bundle served for a fixed URL (as for YouTube) and the bundle
-  skip bridge (#649) moved to `postMessage`: a second step.
-- comtypes raw COM (no new Python package, more of our own code) or pywebview with pythonnet (less
-  code, a .NET bridge and several new packages in the installer)? This design assumes comtypes.
+1. Build: `build.ps1` prints "webview2_abi.py matches ...", and `WebView2Loader.dll` sits in
+   `C:\Program Files\ScreenTinker\_internal\`. `THIRD-PARTY-NOTICES.txt` ends with the WebView2 SDK
+   licence.
+2. Switch off (default): the live items are black, as today. The device page shows the
+   "cannot play H.264" note. `player.log` has no "WebView2" lines.
+3. Turn the dashboard toggle on and save. Within a few seconds `player.log` shows
+   "WebView2 ready: H.264 plays", the device log shows "WebView2 in use", and after the next
+   register the device page note is gone (`playback.web_no_h264` no longer listed).
+4. The live stream item (a) plays with picture and sound. Mute and unmute from the dashboard.
+5. The bundle (b) plays its embedded live stream.
+6. The MP4 (c) and the slide (d) still play as before, and the switch between them and (a) or (b)
+   shows no stuck window: the WebView2 page disappears when the next item is revealed.
+7. Open the settings menu, Identify, and a screen share over (a): each is visible, and (a) comes
+   back afterwards.
+8. Take a screenshot and start the live stream from the dashboard while (a) plays: the page is in
+   the picture (note whether the video area is black: hardware overlay).
+9. Rotate the screen in the dashboard to portrait: (a) goes back to QtWebEngine (black), nothing is
+   left floating. Rotate back.
+10. Assign a layout with zones: zones play in QtWebEngine, no WebView2 window is left on screen.
+11. Kill `msedgewebview2.exe` in Task Manager while (a) plays: the player logs the failure, (a)
+    shows again in QtWebEngine, the note returns after the next register.
+12. Uninstall or block the runtime (rename the loader DLL in `_internal`): the player starts,
+    logs "WebView2 not used", items play in QtWebEngine.
+13. Set `"web_engine": "qtwebengine"` in `%ProgramData%\ScreenTinker\config.json` with the toggle
+    on, restart the player: WebView2 stays off. Then `ST_WEB_ENGINE=webview2` for the process wins
+    over the config.
+14. Two instances on two monitors (#927), both switched on: each page stays on its own monitor,
+    also after a reboot.
+15. Leave it running for a few hours: no growing number of `msedgewebview2.exe` processes, memory
+    flat.
