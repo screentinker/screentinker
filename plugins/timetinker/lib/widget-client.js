@@ -78,7 +78,7 @@ function pollAll(){for(var j=0;j<srcs.length;j++)poll(srcs[j],j);
  setTimeout(pollAll,ms);}
 function setFoot(){if(!foot)return;clear(foot);if(anyOffline()&&everOk)foot.appendChild(el('span','',TT.s.offline));}
 function fit(n){if(!n||!n.style)return;var size=0,k=0;try{size=parseFloat(window.getComputedStyle(n).fontSize)||0;}catch(e){return;}
- while(size>8&&n.scrollHeight>n.clientHeight+2&&k<16){size=size*0.9;n.style.fontSize=size+'px';k++;}}
+ while(size>8&&n.scrollHeight>n.clientHeight+2&&k<16){size=Math.max(8,size*0.9);n.style.fontSize=size+'px';k++;}}
 function fitAll(root){if(!root||!root.getElementsByClassName)return;var t=root.getElementsByClassName('txt');for(var j=0;j<t.length;j++)fit(t[j]);}
 function msg(big,small){var c=el('div','card state');c.appendChild(el('div','big',big));if(small)c.appendChild(el('div','muted small',small));return c;}
 function countdownNode(){var c=camp();var box=el('div','card state');
