@@ -3546,6 +3546,8 @@ export default {
   'device.event.crash': 'App crashed',
   'device.event.app_error': 'App error',
   'device.event.display_off': 'Screen off / sleep',
+  'device.event.unstable': 'Unstable connection',
+  'device.incidents.quiet_summary': 'Last 24 h, not counted as incidents: {brief} short connection drops (under a minute), {maint} from ScreenTinker server maintenance.',
   'device.event.display_on': 'Screen on',
   'device.event.upgrade': 'Upgraded',
   'device.event.silent': 'Unknown cause',

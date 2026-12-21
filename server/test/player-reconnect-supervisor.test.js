@@ -86,7 +86,7 @@ test('the disconnect handler actually starts the supervisor', () => {
   const block = HTML.slice(i, i + 1400);
   assert.match(block, /shouldSuperviseReconnect\(reason\)/, 'it consults the decision');
   assert.match(block, /startReconnectSupervisor\(\)/, 'and arms the backstop');
-  assert.match(block, /socket\.on\('disconnect', \(reason\)/, 'the reason is captured, not ignored');
+  assert.match(block, /socket\.on\('disconnect', \(reason(?:, details)?\)/, 'the reason is captured, not ignored');
 });
 
 test('a successful connect stands the supervisor down', () => {
