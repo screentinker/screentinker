@@ -40,6 +40,7 @@ import {
 } from '../lib/folder-tree.js';
 import { t, tn } from '../i18n.js';
 import { isPageHiddenNow } from '../lib/hidden-pages.js';
+import { isScopeLimitedNow } from '../lib/scope-limits.js';
 
 // #1069: with ST_HIDE_KIOSK the kiosk pages are not offered here either (their API answers 404).
 const kioskHidden = () => isPageHiddenNow('kiosk');
@@ -70,6 +71,7 @@ export async function openContentPicker(opts = {}) {
   const slotMode = opts.slotMode || null;
   const slotAllowVideo = !slotMode || slotMode.allowVideo !== false;
   const slotAllowWidgets = !slotMode || slotMode.allowWidgets !== false;
+  const scopeLimited = isScopeLimitedNow();
   const slotPlayable = (item) => slotPlayableItem(item, slotAllowVideo);
   let changed = false;
 
@@ -82,9 +84,10 @@ export async function openContentPicker(opts = {}) {
       ${opts.extraFieldsHtml || ''}
       <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
         <button class="btn btn-primary btn-sm tab-btn active" data-tab="content">${t('playlist.tab_content')}</button>
-        ${slotAllowWidgets ? `<button class="btn btn-secondary btn-sm tab-btn" data-tab="widgets">${t('playlist.tab_widgets')}</button>` : ''}
-        ${replaceItemId || slotMode ? '' : `<button class="btn btn-secondary btn-sm tab-btn" data-tab="playlists">${t('playlist.tab_playlists')}</button>`}
-        ${replaceItemId || slotMode || kioskHidden() ? '' : `<button class="btn btn-secondary btn-sm tab-btn" data-tab="kiosk">${t('playlist.tab_kiosk')}</button>`}
+        ${/* #1192: a person limited to some folders and playlists adds content only (lib/scope-limits.js). */ ''}
+        ${slotAllowWidgets && !scopeLimited ? `<button class="btn btn-secondary btn-sm tab-btn" data-tab="widgets">${t('playlist.tab_widgets')}</button>` : ''}
+        ${replaceItemId || slotMode || scopeLimited ? '' : `<button class="btn btn-secondary btn-sm tab-btn" data-tab="playlists">${t('playlist.tab_playlists')}</button>`}
+        ${replaceItemId || slotMode || kioskHidden() || scopeLimited ? '' : `<button class="btn btn-secondary btn-sm tab-btn" data-tab="kiosk">${t('playlist.tab_kiosk')}</button>`}
       </div>
       ${slotMode ? `<div style="font-size:12px;color:var(--text-muted);margin:-4px 0 10px">${esc(t('corp.slot.no_live'))}${slotAllowVideo ? '' : ' ' + esc(t('corp.slot.no_video'))}${slotAllowWidgets ? '' : ' ' + esc(t('corp.slot.no_widgets'))}</div>` : ''}
       <div style="display:flex;gap:8px;margin-bottom:12px">

@@ -67,7 +67,7 @@ export async function renderMemberGroups(el) {
     const ro = (g.readonly_pages || []).filter((p) => !(g.hidden_pages || []).includes(p));
     const who = g.everyone ? t('member_groups.everyone') : tn('member_groups.n_members', (g.members || []).filter((id) => byId.has(id)).length);
     return `<tr>
-      <td><strong>${esc(g.name)}</strong>${g.description ? `<div style="font-size:12px;color:var(--text-muted)">${esc(g.description)}</div>` : ''}${g.scope && g.scope.mode === 'limited' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.scope.summary', { folders: (g.scope.content_folders || []).length, playlists: (g.scope.playlists || []).length }))}</div>` : ''}</td>
+      <td><strong>${esc(g.name)}</strong>${g.description ? `<div style="font-size:12px;color:var(--text-muted)">${esc(g.description)}</div>` : ''}${g.scope && g.scope.mode === 'limited' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.scope.summary', { folders: tn('member_groups.scope.n_folders', (g.scope.content_folders || []).length), playlists: tn('member_groups.scope.n_playlists', (g.scope.playlists || []).length) }))}</div>` : ''}</td>
       <td>${esc(who)}</td>
       <td>${ro.length ? esc(tn('member_groups.n_hidden', ro.length)) : ''}</td>
       <td>${esc(tn('member_groups.n_hidden', g.hidden_pages.filter((p) => !p.startsWith('plugin:')).length))}${g.hidden_pages.some((p) => p.startsWith('plugin:')) ? `<div style="font-size:12px;color:var(--text-muted)">${esc(tn('member_groups.n_plugin_rules', g.hidden_pages.filter((p) => p.startsWith('plugin:')).length))}</div>` : ''}${g.plugin_pages_default === 'hide' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.plus_unlisted_plugins'))}</div>` : ''}</td>

@@ -4,6 +4,7 @@ import { showToast } from '../components/toast.js';
 import { esc, hydrateAuthImages } from '../utils.js';
 import { t, tn } from '../i18n.js';
 import { openHistoryModal } from '../components/history-modal.js';
+import { isScopeLimitedNow } from '../lib/scope-limits.js';
 import { generateCaptions, openCaptionsEditor } from '../components/captions.js';
 import { isPdf, renderPdfToPages, baseName } from '../components/pdf-pages.js';
 import { reportConnectResult, loadCanvaLinks, syncCanvaLink, openCanvaPicker } from '../components/canva-import.js';
@@ -621,11 +622,13 @@ function renderChrome() {
       b.addEventListener('click', () => goLocation({ kind: p.nav.kind, folderId: p.nav.folderId || null }));
       if (p.nav.kind === 'folder') folderDropTarget(b, p.nav.folderId || null);
     });
+    // #1192: a folder a limited person was granted (scope_root) is the admin's to rename or delete.
+    const anchor = isScopeLimitedNow() && !!(state.folders.find((x) => x.id === l.folderId) || {}).scope_root;
     crumb.querySelector('#libFolderMenu')?.addEventListener('click', (e) => openMenu(e.currentTarget, [
       { label: t('library.folder.new_sub'), onSelect: () => newFolder(e.currentTarget, l.folderId) },
-      { label: t('library.folder.rename'), onSelect: () => renameFolder(l.folderId) },
-      { label: t('library.folder.delete'), danger: true, separatorBefore: true, onSelect: () => deleteFolder(l.folderId) },
-    ], { label: t('library.folder.actions', { name: locationLabel() }) }));
+      anchor ? null : { label: t('library.folder.rename'), onSelect: () => renameFolder(l.folderId) },
+      anchor ? null : { label: t('library.folder.delete'), danger: true, separatorBefore: true, onSelect: () => deleteFolder(l.folderId) },
+    ].filter(Boolean), { label: t('library.folder.actions', { name: locationLabel() }) }));
   }
 
   renderBulkBar();
@@ -898,8 +901,9 @@ function itemMenu(c, anchor, { fromInspector = false } = {}) {
     w ? { label: t('library.menu.expiry'), onSelect: () => showEditModal(c, () => scheduleReload(), { focus: '#editExpiresAt' }) } : null,
     w ? { label: t('library.menu.add_playlist'), onSelect: () => playlistDialog([c]) } : null,
     w ? { label: t('library.menu.move'), onSelect: () => moveDialog([c]) } : null,
-    link && w ? { label: t('canva.sync_now'), hint: link.last_error ? t('canva.sync_problem') : '', onSelect: () => canvaSync(c) } : null,
-    { label: t('history.button'), onSelect: () => openHistoryModal('content', c.id, { name: c.filename, onChanged: () => scheduleReload() }) },
+    // #1192: Canva and version history are areas a person limited to some folders is refused.
+    link && w && !isScopeLimitedNow() ? { label: t('canva.sync_now'), hint: link.last_error ? t('canva.sync_problem') : '', onSelect: () => canvaSync(c) } : null,
+    isScopeLimitedNow() ? null : { label: t('history.button'), onSelect: () => openHistoryModal('content', c.id, { name: c.filename, onChanged: () => scheduleReload() }) },
     w ? { label: t('library.menu.delete'), danger: true, separatorBefore: true, onSelect: () => deleteDialog([c]) } : null,
   ].filter(Boolean);
 }
@@ -1151,8 +1155,11 @@ function textPrompt({ title, label, value = '', ok, extraHtml = '' }) {
 }
 
 async function newFolder(trigger, parentId = state.location.kind === 'folder' ? state.location.folderId : null) {
+  // #1192: a person limited to some folders creates folders only inside them, never at the root.
+  const limited = isScopeLimitedNow();
+  if (limited && !parentId) parentId = (treeOrder(state.folders)[0] || {}).id || null;
   const parentSel = `<div class="lib-field"><label for="libParent">${esc(t('library.folder.inside'))}</label>
-    <select id="libParent" name="libParent" class="input"><option value="">${esc(rootLabel())}</option>
+    <select id="libParent" name="libParent" class="input">${limited ? '' : `<option value="">${esc(rootLabel())}</option>`}
     ${treeOrder(state.folders).map((f) => `<option value="${esc(f.id)}" ${f.id === parentId ? 'selected' : ''}>${esc(folderPathOf(f))}</option>`).join('')}</select></div>`;
   const r = await textPrompt({ title: t('library.folder.new_title'), label: t('library.folder.name'), ok: t('library.folder.create'), extraHtml: parentSel });
   if (!r) return;

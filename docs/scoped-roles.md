@@ -73,6 +73,15 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 for the active workspace, and its `hidden_pages` include every core page but Content and Playlists, so
 the sidebar, the Simple view and the Manager app show only those.
 
+The dashboard reads that `scope` (never a refusal) and does not offer what is always refused
+(`frontend/js/lib/scope-limits.js`): New Playlist, Delete Playlist, Add layout, the Layout select,
+smart rules editing, the lock and slot buttons; the content picker's widget, playlist and kiosk tabs;
+the camera, HDMI, document folder, stock, Canva and "From another signage system" sources; the
+first-screen checklist; playlist library folders; version history and Canva sync on an item; renaming
+or deleting a granted folder and new folders at the root; and in the Simple view, Add a screen, Change
+what a screen shows, Share, Make a sign, news, requests and imports. Those addresses open the home
+page instead. The server refuses all of them whatever the dashboard shows.
+
 ## Enforcement
 
 Two layers, and neither alone is enough.
