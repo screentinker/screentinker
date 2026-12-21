@@ -103,6 +103,12 @@ const ALLOWED_COMMANDS = Object.freeze([
    * would label a screen nobody is looking at any more.
    */
   'identify',
+  /*
+   * Keep the screen's downloaded media on a USB drive / SD card ('external') or internal storage
+   * ('internal'). Gated on storage.media_location (no baseline). The panel empties the location it
+   * leaves and downloads the assigned content again into the new one (android MediaStorage.kt).
+   */
+  'set_media_storage',
 ]);
 
 /*
@@ -479,6 +485,12 @@ function validateCommand(type, payload) {
   }
 
   if (type === 'identify') return require('./identify').validate(payload);
+
+  if (type === 'set_media_storage') {
+    const loc = (payload || {}).location;
+    if (loc !== 'internal' && loc !== 'external') return { ok: false, error: "set_media_storage: location must be 'internal' or 'external'" };
+    return { ok: true };
+  }
 
   if (type === 'os_update') {
     const p = payload || {};

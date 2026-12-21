@@ -45,6 +45,7 @@ function backfill(deviceId) {
   const ctx = { reply: (ev, p) => replies.push([ev, p]), session: {} };
   const plays = [1, 2, 3].map((i) => ({ content_name: 'qa' + i + '.mp4', started_at: now() - 7200 + i * 60, ended_at: now() - 7200 + i * 60 + 30, completed: true, client_event_id: uid('e') }));
   setupDeviceSocket.applyPlayerEvent('play-event', deviceId, { device_id: deviceId, event: 'play_offline', plays }, ctx);
+  replies.ids = plays.map((p) => p.client_event_id);
   return replies;
 }
 const rows = (deviceId) => db.prepare('SELECT COUNT(*) AS n FROM play_logs WHERE device_id = ?').get(deviceId).n;
@@ -53,7 +54,8 @@ test('devices-p7-5: an unpaired device (no workspace) gets its backfill acked an
   const dev = mkDevice(null);
   const replies = backfill(dev);
   assert.equal(rows(dev), 0, 'no play_logs row for a device with no workspace');
-  assert.deepEqual(replies, [['device:play-offline-ack', { received: 3, written: 0, rejected: 3, unpaired: true }]], 'acked, so the player drops the batch');
+  assert.deepEqual([...replies], [['device:play-offline-ack', { received: 3, written: 0, rejected: 3, unpaired: true, ids: replies.ids }]],
+    'acked, naming every id, so the player drops the batch');
 });
 
 test('devices-p7-5: a paired device still has its backfill written (control)', () => {

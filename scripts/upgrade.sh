@@ -25,9 +25,30 @@ set -Eeuo pipefail
 STEP="starting"
 on_error() {
   local rc=$?
+  # ⚠️ ONE REPORT PER FAILURE. `set -E` hands this trap to subshells and command substitutions as
+  # well, so a failing `( cd server && npm ci )` ran it twice (two "failed" lines in the history for
+  # one attempt) and a probe inside $(...) printed a false "stopped while starting". Only the script
+  # itself reports; the subshell's failure reaches it as the failed command.
+  [ "$BASHPID" = "$$" ] || return "$rc"
+  trap - ERR
   echo "" >&2
   echo "ERROR: the upgrade stopped while ${STEP} (exit ${rc}). The steps after it did not run." >&2
   [ -n "${BK:-}" ] && echo "       Your database backup is at $BK." >&2
+  if [ "${CHECKED_OUT:-0}" = 1 ] && type put_back_previous >/dev/null 2>&1; then
+    # The new release is on disk but was never started: put the previous one back, code AND
+    # dependencies, so a restart (a crash, a reboot, an operator) runs what was running before.
+    if put_back_previous; then
+      echo "       $PREV_NAME and its dependencies are back in place; the server was not restarted." >&2
+      echo "       Fix the error above and run this script again; it is safe to re-run." >&2
+      type record >/dev/null 2>&1 && record rolled_back "stopped while ${STEP} (exit ${rc}); $PREV_NAME and its dependencies put back, not restarted"
+    else
+      echo "       Putting $PREV_NAME back did not finish (see above): run 'git checkout $PREV_REF' and" >&2
+      echo "       'npm ci --omit=dev' in server/ before the server restarts." >&2
+      type record >/dev/null 2>&1 && record failed "stopped while ${STEP} (exit ${rc}); putting $PREV_NAME back did not finish"
+    fi
+    echo "       Do not finish with a plain 'git pull': that moves you to main, not a release." >&2
+    exit "$rc"
+  fi
   echo "       Fix the error above and run this script again; it is safe to re-run." >&2
   echo "       Do not finish with a plain 'git pull': that moves you to main, not a release." >&2
   type record >/dev/null 2>&1 && record failed "stopped while ${STEP} (exit ${rc})"
@@ -389,7 +410,95 @@ if printf '%s' "$TARGET_PKG" | grep -q '"better-sqlite3"' && [ "${ST_SQLITE_DRIV
   fi
 fi
 
+# ⚠️ KEEP THE RUNNING RELEASE'S DEPENDENCIES UNTIL THE NEW ONES ARE PROVEN. `npm ci` deletes
+# node_modules before it installs, so an install that failed half way (a registry timeout) left the
+# new release checked out over a half tree: the old process kept serving from memory, and the next
+# restart, whatever caused it, could not find express. The tree is moved aside (a rename: no copy, no
+# network) and moved back if anything fails before the restart, with the previous commit.
+NM="$APP_DIR/server/node_modules"
+NM_SAVED="$APP_DIR/server/node_modules.pre-upgrade"
+# Which attempt the saved tree belongs to, BESIDE it (not inside: node_modules may be a symlink):
+# from=<commit it belongs to>, to=<commit being installed>, booted=<DB's .last-boot-version then>.
+NM_SAVED_INFO="$NM_SAVED.from"
+BOOT_SIDECAR="$(dirname "$DB")/.last-boot-version"
+put_back_previous() {
+  local ok=0
+  git checkout -q -f "$PREV_REF" || ok=1
+  if [ -d "$NM_SAVED" ]; then
+    rm -rf "$NM" && mv "$NM_SAVED" "$NM" || ok=1
+    rm -f "$NM/.st-upgrade-from" "$NM_SAVED_INFO"
+  elif [ "${HAD_NM:-1}" = 0 ]; then
+    rm -rf "$NM"   # there was none before this run
+  else
+    ok=1
+  fi
+  return "$ok"
+}
+# Is the tree in server/node_modules whole for the release checked out? 0: every production package
+# its package-lock.json installs is there; 1: some are missing (an install died part way); 2: cannot
+# tell (no lockfile, no node). Offline: it only reads the lockfile and the tree.
+tree_state() {
+  local rc=0
+  [ -d "$NM" ] || return 1
+  [ -f "$APP_DIR/server/package-lock.json" ] || return 2
+  node -e '
+    const fs = require("fs"), path = require("path"), dir = process.argv[1];
+    let lock; try { lock = JSON.parse(fs.readFileSync(path.join(dir, "package-lock.json"), "utf8")); } catch { process.exit(2); }
+    const pk = lock.packages; if (!pk) process.exit(2);
+    const missing = Object.keys(pk).filter((k) => k.startsWith("node_modules/") && !pk[k].dev && !pk[k].devOptional
+      && !pk[k].optional && !fs.existsSync(path.join(dir, k, "package.json")));
+    process.exit(missing.length ? 1 : 0);' "$APP_DIR/server" >/dev/null 2>&1 || rc=$?
+  case "$rc" in 0|1) return "$rc" ;; *) return 2 ;; esac
+}
+# A run killed while the new tree was installing (power, SIGKILL) left the saved tree behind. It is put
+# back ONLY for the attempt that saved it, untouched since: HEAD still at the commit that attempt was
+# installing, no other release started on the database since (the server writes its version to
+# .last-boot-version when a different one starts), and the tree in place not whole (a finished
+# install, by hand or by a retry, is). Then the tree in place is that attempt's HALF tree and must
+# never become this run's "previous" one (V-13: with equal versions it once did, and a failed retry
+# then left a server that could not start).
+# ⚠️ Anything else means the install moved on (fixed by hand, the dashboard updater, another tag):
+# restoring then would put an older release on a database a newer one may have migrated. Such a tree
+# is discarded (it is only a reinstallable node_modules).
+if [ -e "$NM_SAVED" ] || [ -e "$NM_SAVED_INFO" ]; then
+  STEP="checking the dependencies an interrupted upgrade left"
+  _info() { sed -n "s/^$1=//p" "$NM_SAVED_INFO" 2>/dev/null | tail -1 || true; }
+  _from="$(_info from)"; _to="$(_info to)"; _booted="$(_info booted)"
+  _head="$(git rev-parse HEAD)"
+  _now_booted="$(cat "$BOOT_SIDECAR" 2>/dev/null | tr -d '[:space:]' || true)"
+  _tree=0; tree_state || _tree=$?
+  _why=""
+  if [ ! -d "$NM_SAVED" ] || [ -z "$_from" ] || [ -z "$_to" ] || ! git rev-parse -q --verify "$_from^{commit}" >/dev/null; then
+    _why="it does not say which release it belongs to"
+  elif [ "$_head" != "$_to" ]; then
+    _why="the checkout is now at $(git rev-parse --short HEAD), not the ${_to:0:12} that upgrade was installing"
+  elif [ "$_now_booted" != "$_booted" ]; then
+    _why="$_now_booted has started on this database since"
+  elif [ "$_tree" = 0 ]; then
+    _why="the dependencies of the release in place were installed since"
+  fi
+  if [ -z "$_why" ]; then
+    echo "==> An earlier upgrade was interrupted: putting $_from and its dependencies back first"
+    PREV_REF="$_from"
+    PREV_NAME="$(git describe --tags --exact-match "$_from" 2>/dev/null || git rev-parse --short "$_from")"
+    put_back_previous
+  else
+    echo "==> Discarding $NM_SAVED, left by an interrupted upgrade: the install has moved on since" >&2
+    echo "    ($_why), so it is not the running release's tree." >&2
+    rm -rf "$NM_SAVED" "$NM_SAVED_INFO"
+  fi
+fi
+
 STEP="checking out $TARGET"
+HAD_NM=0
+if [ -d "$NM" ]; then
+  rm -rf "$NM_SAVED"
+  mv "$NM" "$NM_SAVED"
+  printf 'from=%s\nto=%s\nbooted=%s\n' "$PREV_REF" "$(git rev-parse "$TARGET^{commit}")" \
+    "$(cat "$BOOT_SIDECAR" 2>/dev/null | tr -d '[:space:]' || true)" > "$NM_SAVED_INFO"
+  HAD_NM=1
+fi
+CHECKED_OUT=1   # from here a failure puts the previous release back (on_error)
 echo "==> Checking out $TARGET (from $PREV_NAME)"
 git checkout -q "$TARGET"
 
@@ -406,11 +515,16 @@ if [ "$NATIVE_DRIVER" = 1 ]; then
     echo "ERROR: better-sqlite3 is missing or will not load after the install." >&2
     echo "       Putting $PREV_NAME back so the running server's code stays consistent..." >&2
     STEP="rolling back to $PREV_NAME"
-    git checkout -q "$PREV_REF"
-    ( cd server && npm ci --omit=dev ) >/dev/null 2>&1 || echo "       (npm ci for $PREV_NAME failed too: run it in server/ by hand)" >&2
-    echo "       Rolled back to $PREV_NAME; the server was not restarted. Check the npm output above." >&2
-    record rolled_back "better-sqlite3 missing or not loading after npm ci; $PREV_NAME checked back out, not restarted"
-    trap - ERR; exit 1
+    trap - ERR
+    if put_back_previous; then
+      echo "       Rolled back to $PREV_NAME and its dependencies; the server was not restarted. Check the npm output above." >&2
+      record rolled_back "better-sqlite3 missing or not loading after npm ci; $PREV_NAME and its dependencies put back, not restarted"
+    else
+      echo "       Putting $PREV_NAME back did not finish: run 'git checkout $PREV_REF' and 'npm ci --omit=dev' in server/" >&2
+      echo "       before the server restarts." >&2
+      record failed "better-sqlite3 missing or not loading after npm ci; putting $PREV_NAME back did not finish"
+    fi
+    exit 1
   fi
   echo "==> Database driver loads"
 fi
@@ -479,6 +593,8 @@ pm2_id_for_checkout() {
 }
 
 # node_modules is final: the restart below, and any other start from here on, may run the preflight.
+CHECKED_OUT=0
+rm -rf "$NM_SAVED" "$NM_SAVED_INFO"
 [ -n "${UPGRADE_MARKER:-}" ] && rm -f "$UPGRADE_MARKER"
 
 STEP="restarting the server"

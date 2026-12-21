@@ -52,15 +52,42 @@ function isReviewer(db, workspaceId, userId) {
   return !!(m && WRITE_ROLES.has(m.role));
 }
 
+// Why approval could not work here right now: 'single_user' (fewer than two members with edit or
+// admin access, so nobody can review anyone else) and 'no_reviewer' (no assigned reviewer still has
+// that access). Gates enabling; while approval is ON it means nothing new can be approved.
+function blockers(db, workspaceId) {
+  const eligible = eligibleMembers(db, workspaceId);
+  const activeReviewers = reviewers(db, workspaceId).filter((r) => r.eligible);
+  const reasons = [];
+  if (eligible.length < 2) reasons.push('single_user');
+  if (activeReviewers.length === 0) reasons.push('no_reviewer');
+  return reasons;
+}
+
+/*
+ * ⚠️ APPROVAL ON, NOBODY ABLE TO APPROVE: said, never "fixed" here.
+ *
+ * The settings route refuses to remove the last reviewer (#1271), but a reviewer can also stop being
+ * one without touching the settings: demoted to viewer, removed from the workspace or the
+ * organization, or their account deleted. Approval then stays on with no eligible reviewer, every
+ * pending submission waits for a review nobody can give, and the dashboard used to say nothing.
+ * Switching approval off or publishing the queue would be the wrong repair (a workspace that chose
+ * review would silently lose it), so this only REPORTS the state. An admin restores it by assigning
+ * a reviewer or turning approval off; screens keep playing the last approved release meanwhile.
+ * [] when approval is off or someone can still review.
+ */
+function approvalGap(db, workspaceId) {
+  const ws = db.prepare('SELECT require_approval FROM workspaces WHERE id = ?').get(workspaceId);
+  if (!ws || !ws.require_approval) return [];
+  return blockers(db, workspaceId);
+}
+
 function settings(db, workspaceId) {
   const ws = db.prepare('SELECT id, require_approval FROM workspaces WHERE id = ?').get(workspaceId);
   if (!ws) return null;
   const list = reviewers(db, workspaceId);
   const eligible = eligibleMembers(db, workspaceId);
-  const activeReviewers = list.filter((r) => r.eligible);
-  const reasons = [];
-  if (eligible.length < 2) reasons.push('single_user');
-  if (activeReviewers.length === 0) reasons.push('no_reviewer');
+  const reasons = blockers(db, workspaceId);
   const pending = db.prepare(`SELECT COUNT(*) AS n FROM submissions WHERE workspace_id = ? AND status IN ('submitted','changes_requested','approved')`).get(workspaceId).n;
   /*
    * ⚠️ BOTH blockers gate enabling, not just the reviewer one.
@@ -71,17 +98,24 @@ function settings(db, workspaceId) {
    * self_approval, and assertReleasable refuses every release. The only way out is an admin
    * turning the setting back off, which is not discoverable from the error.
    */
-  return { require_approval: !!ws.require_approval, reviewers: list, eligible, can_enable: reasons.length === 0, enable_blockers: reasons, pending_submissions: pending };
+  return {
+    require_approval: !!ws.require_approval, reviewers: list, eligible, can_enable: reasons.length === 0, enable_blockers: reasons, pending_submissions: pending,
+    // Approval is on and nobody can approve anything (approvalGap above): the dashboard warns admins.
+    blocked_reasons: ws.require_approval ? reasons : [],
+  };
 }
 
 function updateSettings(db, { workspaceId, requireApproval, reviewerIds, actor, ip }) {
-  const ws = db.prepare('SELECT id, require_approval FROM workspaces WHERE id = ?').get(workspaceId);
-  if (!ws) throw new ApprovalError('Workspace not found', 404);
-  const eligible = new Set(eligibleMembers(db, workspaceId).map((u) => u.id));
   const txn = db.transaction(() => {
+    const ws = db.prepare('SELECT id, require_approval FROM workspaces WHERE id = ?').get(workspaceId);
+    if (!ws) throw new ApprovalError('Workspace not found', 404);
+    const eligible = new Set(eligibleMembers(db, workspaceId).map((u) => u.id));
     if (Array.isArray(reviewerIds)) {
       const bad = reviewerIds.filter((u) => !eligible.has(u));
       if (bad.length) throw new ApprovalError('Reviewers must be members of this workspace with edit or admin access', 400, 'reviewer_not_eligible');
+      if (ws.require_approval && requireApproval !== false && reviewerIds.length === 0) {
+        throw new ApprovalError('Keep at least one reviewer while approval is required', 400, 'no_reviewer');
+      }
       const before = new Set(db.prepare('SELECT user_id FROM workspace_reviewers WHERE workspace_id = ?').all(workspaceId).map((r) => r.user_id));
       db.prepare('DELETE FROM workspace_reviewers WHERE workspace_id = ?').run(workspaceId);
       const ins = db.prepare('INSERT OR IGNORE INTO workspace_reviewers (workspace_id, user_id, added_by, created_at) VALUES (?, ?, ?, ?)');
@@ -310,4 +344,4 @@ function queue(db, workspaceId, { status = 'open', userId = null } = {}) {
   });
 }
 
-module.exports = { ApprovalError, OPEN, eligibleMembers, reviewers, isReviewer, mayDecide, settings, updateSettings, submit, withdraw, decide, getSubmission, queue, affectedDevices, authorsOf };
+module.exports = { ApprovalError, OPEN, eligibleMembers, reviewers, isReviewer, approvalGap, mayDecide, settings, updateSettings, submit, withdraw, decide, getSubmission, queue, affectedDevices, authorsOf };

@@ -126,6 +126,13 @@ test('settings: only a workspace admin may change them, and a reviewer is requir
   assert.equal(cross.status, 400, 'a member of another workspace cannot be a reviewer');
   const ok = await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [users.bob, users.carol], require_approval: true });
   assert.equal(ok.status, 200); assert.equal(ok.json.require_approval, true);
+  for (const body of [{ reviewers: [] }, { require_approval: true, reviewers: [] }]) {
+    const clear = await call('PUT', '/api/approvals/settings', 'admin', body);
+    assert.equal(clear.status, 400);
+    assert.equal(clear.json.code, 'no_reviewer');
+  }
+  const kept = await call('GET', '/api/approvals/settings', 'admin');
+  assert.deepEqual(kept.json.reviewers.map((r) => r.user_id).sort(), [users.bob, users.carol]);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM activity_log WHERE action = 'approval:enabled' AND workspace_id = ?").get(WS).n, 1, 'audited');
   assert.equal(db.prepare('SELECT require_approval FROM workspaces WHERE id = ?').get(WS2).require_approval, 0, 'the other workspace is untouched');
 });
@@ -386,6 +393,22 @@ test('disabling approval needs an admin, warns, keeps history, cancels pending w
   assert.equal(db.prepare("SELECT COUNT(*) n FROM activity_log WHERE action = 'approval:disabled' AND workspace_id = ?").get(WS).n, 1);
   const pub = await call('POST', `/api/playlists/${PL}/publish`, 'alice');
   assert.equal(pub.status, 200, 'publishing is direct again');
+});
+
+test('turning approval off and clearing every reviewer in the same save is allowed', async () => {
+  // Its own workspace, so the shared one keeps its reviewers for the tests below.
+  const WS3 = 'ws-appr-clear';
+  db.prepare('INSERT OR IGNORE INTO workspaces (id,organization_id,name) VALUES (?,?,?)').run(WS3, O, 'Clear WS');
+  mem.run(WS3, users.admin, 'workspace_admin'); mem.run(WS3, users.bob, 'workspace_editor');
+  const on = await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [users.bob], require_approval: true }, WS3);
+  assert.equal(on.status, 200); assert.equal(on.json.require_approval, true);
+  const stuck = await call('PUT', '/api/approvals/settings', 'admin', { reviewers: [] }, WS3);
+  assert.equal(stuck.status, 400); assert.equal(stuck.json.code, 'no_reviewer', 'not while approval is still required');
+  const off = await call('PUT', '/api/approvals/settings', 'admin', { require_approval: false, reviewers: [] }, WS3);
+  assert.equal(off.status, 200);
+  assert.equal(off.json.require_approval, false);
+  assert.deepEqual(off.json.reviewers, [], 'the list is cleared in the same save');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM activity_log WHERE action = 'approval:disabled' AND workspace_id = ?").get(WS3).n, 1);
 });
 
 // ─── version history ─────────────────────────────────────────────────────────────────────────

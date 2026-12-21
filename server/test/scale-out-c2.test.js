@@ -135,7 +135,7 @@ test('test_play_event_buffered_while_primary_down_then_applied_in_order: durable
   const writeTo = async (_node, req) => {
     if (!up) return { ok: false, offline: true, reason: 'down' };
     delivered.push({ opId: req.opId, kind: req.kind, payload: req.payload, sentAt: req.sentAt, notAfter: req.notAfter });
-    return { ok: true, outcome: { replies: req.kind === 'play-event' && req.payload.event === 'play_offline' ? [{ event: 'device:play-offline-ack', payload: { written: 1 } }] : [] } };
+    return { ok: true, outcome: { replies: req.kind === 'play-event' && req.payload.event === 'play_offline' ? [{ event: 'device:play-offline-ack', payload: { written: 1, ids: ['e1'] } }] : [] } };
   };
   const replies = [];
   const outbox = pt.createOutbox(db, { writeTo, onReply: (d, ev, p) => replies.push({ d, ev, p }), logger: { warn() {} } });
@@ -162,7 +162,7 @@ test('test_play_event_buffered_while_primary_down_then_applied_in_order: durable
     [['play-event', 'play_start'], ['heartbeat', 'hb'], ['play-event', 'play_end'], ['play-event', 'play_offline']]);
   for (const d of delivered) { assert.ok(d.sentAt >= t0, 'stamped when sent, not when queued'); assert.ok(d.notAfter > d.sentAt); }
   assert.equal(pt.pendingCount(db, edgeId), 0);
-  assert.deepEqual(replies, [{ d: dev, ev: 'device:play-offline-ack', p: { written: 1 } }]);
+  assert.deepEqual(replies, [{ d: dev, ev: 'device:play-offline-ack', p: { written: 1, ids: ['e1'] } }]);
 
   // Indeterminate: the row stays, the SAME op id goes again.
   let mode = 'indeterminate';
@@ -399,4 +399,67 @@ test('the C2 additions are reviewed lists: player op types on mesh:write, comman
   const block = idx.slice(idx.indexOf("env.type === 'command-relay'"), idx.indexOf("env.type === 'command-relay'") + 500);
   assert.match(block, /playerTermination\.deliverRelay\(db, deviceNs, edge, env\.body\)/);
   assert.match(block, /return;/, 'consumed: never stored, never relayed further');
+});
+
+/*
+ * Offline proof-of-play through a replica (release review verifier V-4, V-5). Single process, real
+ * modules end to end: the replica's forwardEvent and outbox, its writeTo answered by the primary's
+ * applyWrite on the same database (a two-process run cannot make only the primary's database fail).
+ */
+test('V-4: an offline batch the primary stored only in part stays in the replica outbox and goes again', async () => {
+  const edgeUp = upEdge(true);
+  const downId = uid();
+  db.prepare(`INSERT INTO mesh_edges (id, peer_node_id, direction, role_capabilities, grant_categories, transport_direction, tls_verify, created_at, token_hash, token_expires_at)
+              VALUES (?, 'primary-v4', 'down', ?, ?, 'they-dial', 1, ?, 'y', ?)`)
+    .run(downId, JSON.stringify(['serves-dashboard', 'terminates-players']), JSON.stringify(['workspace-replication']), nowSec(), nowSec() + 3600);
+  const down = db.prepare('SELECT * FROM mesh_edges WHERE id = ?').get(downId);
+  const relayed = [];
+  const outbox = pt.attach({
+    db, readFrom: async () => ({ ok: false }),
+    writeTo: (_node, req) => nodeWrite.applyWrite(db, edgeUp, req),
+    onReply: (d, ev, p) => relayed.push({ ev, p }), logger: { warn() {} },
+  });
+  const start = nowSec() - 3600;
+  const plays = Array.from({ length: 5 }, (_, i) => ({ client_event_id: `v4-${uid()}`, content_name: 'v4.mp4', started_at: start + i * 15, ended_at: start + i * 15 + 15, completed: true }));
+  const rows = () => db.prepare('SELECT client_event_id FROM play_logs WHERE client_event_id LIKE ?').all('v4-%').map((r) => r.client_event_id);
+  // The primary's database refuses from the third insert of this batch on.
+  db.exec("CREATE TEMP TRIGGER v4_full BEFORE INSERT ON play_logs WHEN NEW.client_event_id LIKE 'v4-%' AND (SELECT COUNT(*) FROM play_logs WHERE client_event_id LIKE 'v4-%') >= 2 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
+  try {
+    const toPlayer = [];
+    pt.forwardEvent(db, down, devId, 'play-event', { device_id: devId, event: 'play_offline', plays, batch_id: 'b-v4' }, { reply: (e, p) => toPlayer.push(p) }, null);
+    assert.equal(toPlayer.length, 1);
+    assert.equal(toPlayer[0].ids.length, 5, 'the replica settles the batch with the player once it is queued');
+    for (let i = 0; i < 5; i++) { await new Promise((r) => setImmediate(r)); await outbox.drainEdge(down); }
+    assert.equal(rows().length, 2, 'the primary stored two before its database refused');
+    assert.equal(pt.pendingCount(db, downId), 1, 'THE BUG: the row was deleted although three plays were never stored');
+    assert.deepEqual(relayed, [], 'nothing relayed for an op that is not done');
+  } finally { db.exec('DROP TRIGGER IF EXISTS temp.v4_full'); }
+  // forwardEvent's own kick may still hold the edge's drain slot for a tick: resume once it is free.
+  for (let i = 0; i < 20 && pt.pendingCount(db, downId); i++) { await new Promise((r) => setImmediate(r)); await outbox.resume(down); }
+  assert.equal(pt.pendingCount(db, downId), 0, 'the same op went again and is done');
+  assert.deepEqual(rows().sort(), plays.map((p) => p.client_event_id).sort(), 'all five stored, each once');
+  assert.equal(relayed.length, 1);
+  assert.equal(relayed[0].p.ids.length, 5);
+  pt.detach();
+});
+
+test('V-5: a replica never relays a count-only play-offline-ack (an older primary\'s); replies with ids still go', async () => {
+  const downId = uid();
+  db.prepare(`INSERT INTO mesh_edges (id, peer_node_id, direction, role_capabilities, grant_categories, transport_direction, tls_verify, created_at, token_hash, token_expires_at)
+              VALUES (?, 'primary-v5', 'down', ?, ?, 'they-dial', 1, ?, 'y', ?)`)
+    .run(downId, JSON.stringify(['serves-dashboard', 'terminates-players']), JSON.stringify(['workspace-replication']), nowSec(), nowSec() + 3600);
+  const down = db.prepare('SELECT * FROM mesh_edges WHERE id = ?').get(downId);
+  let reply = { received: 1, written: 1, rejected: 0 };
+  const relayed = [];
+  const outbox = pt.createOutbox(db, {
+    writeTo: async () => ({ ok: true, outcome: { replies: [{ event: 'device:play-offline-ack', payload: reply }, { event: 'device:other', payload: {} }] } }),
+    onReply: (d, ev, p) => relayed.push([ev, p]), logger: { warn() {} },
+  });
+  pt.enqueue(db, down, devId, 'play-event', { event: 'play_offline', plays: [{ client_event_id: 'x' }] });
+  await outbox.drainEdge(down);
+  assert.deepEqual(relayed, [['device:other', {}]], 'the count-only ack is not relayed; other replies are');
+  reply = { received: 1, written: 1, rejected: 0, ids: ['y'], batch_id: 'b' };
+  pt.enqueue(db, down, devId, 'play-event', { event: 'play_offline', plays: [{ client_event_id: 'y' }] });
+  await outbox.drainEdge(down);
+  assert.deepEqual(relayed.slice(1), [['device:play-offline-ack', reply], ['device:other', {}]]);
 });

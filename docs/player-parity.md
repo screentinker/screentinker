@@ -29,7 +29,11 @@ bundles, menu boards) is a **still frame** the server renders in headless Chromi
 animation, no video inside a page, no touch. `refresh` works (the scene is rebuilt); `launch` rides
 the same capability and means the same thing. The dashboard's time zone reaches it as an offset table
 in the payload (`clock.tz_table`). A power window blanks the screen; it cannot switch the TV.
-No YouTube, PiP, slide audio, walls, group sync, triggers or offline media cache. The baseline and the
+No YouTube, PiP, slide audio, walls, group sync, triggers or offline media cache, and no offline
+proof-of-play queue (#299 was not ported): plays are emitted live only (`MainScene.brs`); the socket
+task keeps unsent packets in memory across a reconnect (gone on restart), where they reach the new
+session ahead of `device:register`, and a live `play_start` is stamped with the server's arrival
+time, so an outage is not reported faithfully (read from the code, not run on a Roku). The baseline and the
 reason for every omission are in `BASELINE.roku`; the player itself is in
 [`roku-player.md`](roku-player.md). Nothing here has run on a Roku yet.
 
@@ -446,11 +450,29 @@ devices-p6-1 to p6-5):
 - **Started offline, ended online.** The item on screen when the socket comes back has no row on
   the server (its start was offline), so its end queues it whole with its real start and flushes,
   instead of sending a bare `play_end` that closes nothing (QA pass 7 devices-p7-4: web
-  `nextItem`, Tizen `player.onPlayEvent` in `app.js`, Android `OfflinePlayEnd`).
+  `nextItem`, Tizen `player.onPlayEvent` in `app.js`, Android `OfflinePlayEnd`, native
+  `App.play_event`). The native player also counts a play as offline until `device:registered`
+  arrives on the new socket (the server refuses events before it), and an auth-error with
+  `retry: true` or "Not authenticated" never clears its pairing (it registers again), as Tizen.
 - **The backlog belongs to its pairing.** Reset, a change of server and a lost identity drop the
   offline play queue with the schedule plan (#825), so it is never replayed under another device
   identity (Tizen `clearOfflinePlays`). The server writes no backfill for a device with no
   workspace (an unpaired one): it acks the batch with `written: 0, unpaired: true` (devices-p7-5).
+- **A backlog batch leaves the player only when a reply names it.** Every player (web and legacy,
+  Tizen, native, Android) sends one `play_offline` batch at a time with a `batch_id` and keeps it
+  until `device:play-offline-ack` settles it: the server echoes `batch_id` and lists in `ids` every
+  `client_event_id` it stored, already had, or refused for good (`retry: true` when a database
+  error stopped it part way). No reply in 30 s (a send into a dying socket, a lost reply, a refused
+  write): the same batch goes again, backing off to 5 minutes; the server ignores ids it already
+  holds, so a resend never double-counts. A connect or disconnect forgets the batch in flight (not
+  its plays). An older server replies with counts only: that reply settles the batch in flight on
+  the connection it went out on, and a second reply owed to a resend is ignored; once a connection
+  has carried a reply with `ids`, a count-only reply on it is ignored (it can only be an older
+  primary's, relayed late by a replica), and a replica does not relay a count-only reply at all. A
+  replica settles a batch once it is in its outbox, and keeps it there until the primary has stored
+  all of it: a partial store (`retry`) is not done, the same op goes again. Until 3.4.x the players dropped a batch 4 s after sending it,
+  reply or not (shared rules: `server/lib/offline-play-queue.js` `nextBatch` / `onAck`; tests
+  `offline-play-delivery.test.js`, native `test_offline_play_queue.py`, `OfflinePlayDeliveryTest.kt`).
 - **The name** (`content_name`) is the filename, else `widget_name`, `name` or `title`; an emergency
   alert card reads "Emergency alert: <name>", where <name> is the alert's headline when the card
   carries one (`alert_headline`, the most severe live alert's, set by `lib/cap/feeds.js` `cardItem`),

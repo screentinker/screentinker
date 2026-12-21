@@ -113,7 +113,8 @@ either, run `python3 ios-manager/scripts/strings-from-android.py`. CI fails if t
 
 ## Distribution
 
-- **TestFlight first.** Archive the Manager scheme (the extensions are embedded) and upload.
+- **TestFlight first.** The `TestFlight` workflow archives the Manager scheme (the extensions are
+  embedded), signs it and uploads it from CI: [ios-testflight.md](ios-testflight.md).
 - **App Store review notes:** the app is a client for the customer's own ScreenTinker server.
   Supply a test server, an account, and a screen to share to (a browser tab on `/player` works).
   Explain the broadcast: it only streams after the person confirms the host and presses iOS's

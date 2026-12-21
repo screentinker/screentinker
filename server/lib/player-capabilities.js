@@ -134,6 +134,12 @@ const CAPABILITIES = [
    */
   'display.identify',
   /*
+   * The player can keep its downloaded media on a USB drive or SD card instead of internal storage
+   * (android data/MediaStorage.kt, command set_media_storage). In NO baseline: only an Android build
+   * that ships the move declares it, and the dashboard shows the choice only then.
+   */
+  'storage.media_location',
+  /*
    * The panel holds a WEEKLY BACKLIGHT SCHEDULE locally and evaluates it itself, offline, against
    * shared/power-window-vectors.json.
    *
@@ -867,6 +873,8 @@ const COMMAND_CAPABILITY = {
   set_power_schedule: 'display.power_schedule',
   // #964: the Identify overlay. Its own capability, in no baseline (see the vocabulary note).
   identify: 'display.identify',
+  // Media on a USB drive / SD card or internal storage (android MediaStorage.kt).
+  set_media_storage: 'storage.media_location',
 
   // audio
   set_volume: 'audio.volume',
@@ -981,6 +989,7 @@ function capabilityForCommand(type) {
  */
 const COMMAND_FAMILIES = {
   clear_update_cache: ['android', 'linux', 'windows', 'macos'],
+  set_media_storage: ['android'],
 };
 
 function commandAllowed(device, type) {

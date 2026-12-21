@@ -28,6 +28,7 @@
 
 const crypto = require('node:crypto');
 const store = require('./store');
+const { boundBatch } = require('../play-backfill');
 
 const VERIFY_PATH = '/api/mesh/verify-device';
 /** How long a player waits before asking again while the primary is unreachable. */
@@ -137,13 +138,20 @@ async function verifyWithPrimary(readFrom, edge, deviceId, hash) {
       method: 'GET',
     });
   } catch (e) { res = { ok: false, offline: true, reason: e && e.message }; }
-  if (!res || !res.ok) {
-    // "not connected" and "refused" are different answers (the grant may be missing on the
-    // primary); only the first one is something waiting can fix.
-    if (res && res.offline) return { unreachable: true, reason: res.reason };
-    return { verified: false, reason: (res && res.reason) || 'refused' };
+  /*
+   * ⚠️ ONLY A DEFINITE "NO" IS A MISMATCH. The caller tells the screen "Invalid device token" on a
+   * mismatch, and every player then forgets its pairing: an unclaimed screen until an operator
+   * claims it again. A read that timed out (the primary stalled: a long transaction, a busy
+   * database), failed on the primary, or found it offline says nothing about the token: that is
+   * `unreachable` (a remembered verdict still serves the screen). Any other refusal (no grant on
+   * the primary, the edge no longer authorised) is `refused`: the screen waits and keeps its
+   * pairing, and the verdict is not used, because the primary did answer and did not say yes.
+   */
+  if (!res || res.ok !== true) {
+    if (!res || res.offline || res.timeout || res.error) return { unreachable: true, reason: res && res.reason };
+    return { refused: true, reason: res.reason || 'refused' };
   }
-  if (!res.verified) return { verified: false };
+  if (res.verified !== true) return { verified: false };
   return { verified: true, workspace_id: res.workspace_id || null, paired: !!res.paired, name: res.name || null };
 }
 
@@ -219,7 +227,15 @@ function createOutbox(db, { writeTo, onReply, logger = console } = {}) {
           backoffUntil.delete(edge.id);
           sentByEdge.set(edge.id, (sentByEdge.get(edge.id) || 0) + 1);   // NOC: "data moved" counter
           const replies = res.outcome && Array.isArray(res.outcome.replies) ? res.outcome.replies : [];
-          for (const r of replies) { try { onReply && onReply(row.device_id, r.event, r.payload); } catch (e) { /* */ } }
+          for (const r of replies) {
+            /*
+             * A count-only play-offline-ack is an older primary's. This replica already settled that
+             * batch with the player when it queued it, and the player would read a count-only reply
+             * as settling whatever batch it has in flight NOW (verifier V-5). Not relayed.
+             */
+            if (r && r.event === 'device:play-offline-ack' && !(r.payload && Array.isArray(r.payload.ids))) continue;
+            try { onReply && onReply(row.device_id, r.event, r.payload); } catch (e) { /* */ }
+          }
           continue;
         }
         if (res && res.indeterminate) {
@@ -323,6 +339,18 @@ function forwardEvent(db, edge, deviceId, kind, data, ctx, localSideEffects) {
   const stamped = { ...(data || {}), ts: Date.now() };
   try { enqueue(db, edge, deviceId, kind, stamped); } catch (e) { console.warn(`[replica] could not queue ${kind} for ${deviceId}: ${e && e.message}`); return; }
   outbox.kick(edge);
+  /*
+   * An offline proof-of-play batch is this replica's to deliver once it is in the outbox (on disk,
+   * retried until the primary takes it). Settle it with the player now: a player keeps a batch until
+   * a reply names its ids and resends it on a timeout, so during a primary outage every resend would
+   * be another ~100 KB row here. The primary's own reply, relayed later, then settles nothing new.
+   */
+  if (kind === 'play-event' && data && data.event === 'play_offline' && ctx && typeof ctx.reply === 'function') {
+    const ids = boundBatch(data.plays).map((p) => (p && typeof p.client_event_id === 'string' && p.client_event_id ? p.client_event_id : null)).filter(Boolean);
+    const ack = { ids, queued: true };
+    if (typeof data.batch_id === 'string') ack.batch_id = data.batch_id;
+    try { ctx.reply('device:play-offline-ack', ack); } catch (_) { /* best effort */ }
+  }
 }
 
 /**

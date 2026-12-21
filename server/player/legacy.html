@@ -2644,7 +2644,7 @@ function bundleSkipIgnored(reg, item, why) {
 }
 function retractBundlePlay(item, zoneId, startedAt) {
   if (PREVIEW_MODE || !item) return;
-  if (!(socket == null ? void 0 : socket.connected)) return;
+  if (!((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
@@ -2818,6 +2818,7 @@ try {
 }
 let clockOffsetMs = 0;
 let clockRttMs = null;
+const clockSamples = [];
 try {
   const c = localStorage.getItem("st_clock_offset");
   if (c != null && isFinite(Number(c))) clockOffsetMs = Number(c);
@@ -2832,8 +2833,13 @@ function ingestClockSample(serverMs, clientMs) {
   const rtt = Math.max(0, t4 - clientMs);
   if (rtt > 5e3) return;
   const sample = serverMs - (clientMs + t4) / 2;
-  if (clockRttMs === null || Math.abs(sample - clockOffsetMs) > 1e3) clockOffsetMs = Math.round(sample);
-  else clockOffsetMs = Math.round(clockOffsetMs * 0.8 + sample * 0.2);
+  if (clockRttMs !== null && Math.abs(sample - clockOffsetMs) > 1e3 + rtt / 2) clockSamples.length = 0;
+  clockSamples.push({ off: sample, rtt });
+  if (clockSamples.length > 8) clockSamples.shift();
+  let best = clockSamples[0];
+  for (const s of clockSamples) if (s.rtt < best.rtt) best = s;
+  if (clockRttMs === null || Math.abs(best.off - clockOffsetMs) > 1e3) clockOffsetMs = Math.round(best.off);
+  else clockOffsetMs = Math.round(clockOffsetMs + Math.max(-20, Math.min(20, best.off - clockOffsetMs)));
   clockRttMs = Math.round(rtt);
   try {
     localStorage.setItem("st_clock_offset", String(clockOffsetMs));
@@ -3302,7 +3308,9 @@ function generateBrowserFingerprint() {
 }
 let offlinePlayOpen = null;
 let liveFullPlay = null;
-let offlinePlayFlushing = false;
+let offlineFlushTimer = null;
+let offlinePlaysLinkReady = false;
+let authRetryTimer = null;
 const OFFLINE_PLAY_KEY = "st_offline_plays" + LINK_SUFFIX;
 const offlineQueueAvailable = typeof OfflinePlayQueue === "function";
 const offlinePlays = offlineQueueAvailable ? new OfflinePlayQueue() : {
@@ -3320,6 +3328,23 @@ const offlinePlays = offlineQueueAvailable ? new OfflinePlayQueue() : {
     return [];
   },
   ack() {
+  },
+  save() {
+    return false;
+  },
+  newId() {
+    return "";
+  },
+  nextBatch() {
+    return null;
+  },
+  waitMs() {
+    return -1;
+  },
+  onAck() {
+    return false;
+  },
+  connectionChanged() {
   }
 };
 if (!offlineQueueAvailable) console.log("[play] offline-play-queue.js unavailable \u2014 offline proof-of-play disabled, playback unaffected");
@@ -3328,16 +3353,22 @@ try {
 } catch (e) {
 }
 if (offlinePlays.size()) console.log("[play] offline backlog restored:", offlinePlays.size());
-function persistOfflinePlays() {
+function persistOfflinePlays(force) {
   try {
-    localStorage.setItem(OFFLINE_PLAY_KEY, offlinePlays.serialize());
+    offlinePlays.save((text) => localStorage.setItem(OFFLINE_PLAY_KEY, text), force);
   } catch (e) {
   }
+}
+try {
+  window.addEventListener("pagehide", () => {
+    if (offlinePlays.size()) persistOfflinePlays(true);
+  });
+} catch (e) {
 }
 function queueOfflinePlay(open, completed) {
   if (!offlineQueueAvailable) return;
   offlinePlays.add(OfflinePlayQueue.makePlay({
-    client_event_id: OfflinePlayQueue.newId(),
+    client_event_id: offlinePlays.newId(),
     content_id: open.content_id,
     widget_id: open.widget_id,
     content_name: open.content_name,
@@ -3348,22 +3379,44 @@ function queueOfflinePlay(open, completed) {
   persistOfflinePlays();
 }
 function flushOfflinePlays() {
-  if (offlinePlayFlushing || !offlinePlays.size() || !(socket == null ? void 0 : socket.connected)) return;
-  const batch = offlinePlays.peekBatch();
-  if (!batch.length) return;
-  offlinePlayFlushing = true;
-  socket.emit("device:play-event", {
-    device_id: config.deviceId,
-    event: "play_offline",
-    plays: batch
-  });
-  setTimeout(() => {
-    offlinePlays.ack(batch.map((p) => p.client_event_id));
-    persistOfflinePlays();
-    offlinePlayFlushing = false;
-    if (offlinePlays.size()) flushOfflinePlays();
-  }, 4e3);
-  console.log("[play] flushed", batch.length, "offline plays,", offlinePlays.size(), "queued");
+  if (offlineFlushTimer) {
+    clearTimeout(offlineFlushTimer);
+    offlineFlushTimer = null;
+  }
+  if (!offlinePlays.size() || !(socket == null ? void 0 : socket.connected) || !offlinePlaysLinkReady) return;
+  if (typeof offlinePlays.nextBatch !== "function") return;
+  const out = offlinePlays.nextBatch(Date.now());
+  if (out) {
+    socket.emit("device:play-event", {
+      device_id: config.deviceId,
+      event: "play_offline",
+      plays: out.plays,
+      batch_id: out.batch_id
+    });
+    console.log("[play] sent", out.plays.length, "offline plays,", offlinePlays.size(), "queued");
+  }
+  const wait = offlinePlays.waitMs(Date.now());
+  if (wait >= 0) offlineFlushTimer = setTimeout(flushOfflinePlays, wait + 50);
+}
+function onOfflinePlaysAck(d) {
+  if (typeof offlinePlays.onAck !== "function") return;
+  if (offlinePlays.onAck(d)) persistOfflinePlays();
+  flushOfflinePlays();
+}
+function offlinePlaysLink(state) {
+  offlinePlaysLinkReady = state === "registered";
+  if (state === "registered") {
+    flushOfflinePlays();
+    return;
+  }
+  if (offlineFlushTimer) {
+    clearTimeout(offlineFlushTimer);
+    offlineFlushTimer = null;
+  }
+  try {
+    offlinePlays.connectionChanged();
+  } catch (e) {
+  }
 }
 let autoContinueTimer;
 function cancelAutoContinue() {
@@ -4331,10 +4384,12 @@ function connect(serverUrl) {
   socket.on("connect", () => {
     console.log("Connected");
     stopReconnectSupervisor();
+    offlinePlaysLink("connect");
     register();
   });
   socket.on("disconnect", (reason, details) => {
     console.log("Disconnected", reason || "");
+    offlinePlaysLink("disconnect");
     stopHeartbeat();
     stopWatchdog();
     if (!disconnectedAt) {
@@ -4353,7 +4408,8 @@ function connect(serverUrl) {
     document.getElementById("connectBtn").disabled = false;
   });
   socket.on("device:play-offline-ack", (d) => {
-    console.log("[play] backfill ack:", JSON.stringify(d));
+    console.log("[play] backfill ack:", JSON.stringify({ batch_id: d && d.batch_id, received: d && d.received, written: d && d.written, rejected: d && d.rejected, settled: d && Array.isArray(d.ids) ? d.ids.length : void 0 }));
+    onOfflinePlaysAck(d);
   });
   socket.on("device:trigger-wire", (d) => {
     try {
@@ -4368,7 +4424,7 @@ function connect(serverUrl) {
     if (data.device_token) config.deviceToken = data.device_token;
     saveConfig(config);
     console.log("Registered:", data.device_id);
-    flushOfflinePlays();
+    offlinePlaysLink("registered");
     if (typeof maybeFetchAudioGuide === "function") maybeFetchAudioGuide();
     kioskFlushInFlight = false;
     flushKioskSessions();
@@ -4478,6 +4534,15 @@ function connect(serverUrl) {
       config.paired = false;
       showEnrolKeyRefused();
     }
+    const authErr = String(data && data.error || "");
+    if ((data == null ? void 0 : data.reason) !== "enrol_key_unknown" && ((data == null ? void 0 : data.retry) === true || /^(Not authenticated|Registration failed)/.test(authErr))) {
+      console.warn("Device auth not ready (" + authErr + "): registering again, pairing kept");
+      if (!authRetryTimer) authRetryTimer = setTimeout(() => {
+        authRetryTimer = null;
+        if (socket == null ? void 0 : socket.connected) register();
+      }, 3e3);
+      return;
+    }
     console.warn("Device auth rejected:", (data == null ? void 0 : data.error) || "unknown");
     enterRepairMode("This device needs to be re-paired. Getting a new code\u2026");
   });
@@ -4486,6 +4551,14 @@ function connect(serverUrl) {
     console.log("Playlist update:", (_a = data.assignments) == null ? void 0 : _a.length, "items");
     handlePlaylistUpdate(data);
   });
+  function patchedRev(item, data) {
+    const pair = data && data.revs && item ? data.revs[item.widget_id] : null;
+    const held = Number(item && item.widget_rev);
+    if (Array.isArray(pair) && pair.length === 2 && Number.isFinite(Number(pair[0])) && Number.isFinite(Number(pair[1])) && Number.isFinite(held)) {
+      return held + (Number(pair[1]) - Number(pair[0]));
+    }
+    return data && data.rev != null ? data.rev : item ? item.widget_rev : void 0;
+  }
   socket.on("device:field-patch", (data) => {
     try {
       if (!data || !data.fields || !Array.isArray(data.widgetIds)) return;
@@ -4494,7 +4567,7 @@ function connect(serverUrl) {
       for (let i = 0; i < playlist.length; i++) {
         const it = playlist[i];
         if (it && it.widget_id && ids.has(it.widget_id)) {
-          if (data.rev != null) it.widget_rev = data.rev;
+          it.widget_rev = patchedRev(it, data);
           if (i === currentIndex) currentOnScreen = true;
         }
       }
@@ -4535,32 +4608,14 @@ function connect(serverUrl) {
       currentIndex = (data.current_index % playlist.length + playlist.length) % playlist.length;
       playCurrentItem();
     }
-    if (currentVideoEl && typeof data.position_sec === "number") {
-      const now = Date.now();
-      const latency = data.sent_at ? Math.max(0, (now - data.sent_at) / 1e3) : 0;
-      const target = data.position_sec + latency;
-      const drift = (currentVideoEl.currentTime || 0) - target;
-      const absDrift = Math.abs(drift);
-      if (absDrift > 0.3 && isFinite(currentVideoEl.duration) && target < currentVideoEl.duration) {
-        try {
-          currentVideoEl.currentTime = target;
-        } catch (_) {
-        }
-        try {
-          currentVideoEl.playbackRate = 1;
-        } catch (_) {
-        }
-      } else if (absDrift > 0.05) {
-        try {
-          currentVideoEl.playbackRate = drift > 0 ? 0.97 : 1.03;
-        } catch (_) {
-        }
-      } else if (currentVideoEl.playbackRate !== 1) {
-        try {
-          currentVideoEl.playbackRate = 1;
-        } catch (_) {
-        }
-      }
+    if (typeof data.position_sec === "number") {
+      wallAnchor = {
+        pos: data.position_sec,
+        atSynced: typeof data.synced_at === "number" ? data.synced_at : null,
+        sentAt: data.sent_at || Date.now(),
+        index: typeof data.current_index === "number" ? currentIndex : null
+      };
+      startWallControl();
     }
   });
   socket.on("wall:sync-request", (data) => {
@@ -6186,6 +6241,7 @@ function applyWallMode(config2) {
     wallSyncTimer = null;
   }
   lastWallSync = null;
+  stopWallControl();
   try {
     if (config2) localStorage.setItem("st_wall_config" + LINK_SUFFIX, JSON.stringify(config2));
     else localStorage.removeItem("st_wall_config" + LINK_SUFFIX);
@@ -6223,15 +6279,153 @@ function emitWallSync() {
   if (wallZonesActive()) return;
   const item = playlist[currentIndex];
   if (!item) return;
-  const position = currentVideoEl ? currentVideoEl.currentTime || 0 : Math.max(0, (Date.now() - currentItemStartedAt) / 1e3);
+  if (currentVideoEl) trackPresentedFrames(currentVideoEl);
+  const position = currentVideoEl ? presentedPosition(currentVideoEl) : Math.max(0, (Date.now() - currentItemStartedAt) / 1e3);
   socket.emit("wall:sync", {
     wall_id: wallConfig.wall_id,
     device_id: config.deviceId,
     current_index: currentIndex,
     content_id: item.content_id || null,
     position_sec: position,
-    sent_at: Date.now()
+    sent_at: Date.now(),
+    // On the server-disciplined clock: a follower on another box (own RTC) can place this
+    // anchor in its own time without trusting relay latency or the two boxes' wall clocks.
+    synced_at: syncedNow()
   });
+}
+var WALL_CTRL_MS = 66;
+var WALL_RESYNC_SEC = 0.25, WALL_SEEK_COOLDOWN_MS = 1500;
+var WALL_LOCK_SEC = 0.02, WALL_LOCK_HOLD_MS = 400, WALL_UNLOCK_SEC = 0.08;
+var WALL_CATCHUP_GAIN = 0.5, WALL_CATCHUP_CLAMP = 0.1;
+var WALL_HOLD_DEADBAND_SEC = 8e-3, WALL_HOLD_GAIN = 0.5, WALL_HOLD_CLAMP = 0.02;
+var WALL_HOLD_STEP = 5e-3, WALL_HOLD_MIN_MS = 1e3, WALL_FILTER = 0.3;
+var wallAnchor = null;
+var wallCtrlTimer = null;
+var wallCtrl = null;
+var wallFrames = typeof WeakMap === "function" ? /* @__PURE__ */ new WeakMap() : null;
+function trackPresentedFrames(v) {
+  if (!v || !wallFrames || wallFrames.has(v) || typeof v.requestVideoFrameCallback !== "function") return;
+  wallFrames.set(v, null);
+  const onFrame = function(now, md) {
+    wallFrames.set(v, { mediaTime: md.mediaTime, at: md.expectedDisplayTime || now });
+    try {
+      v.requestVideoFrameCallback(onFrame);
+    } catch (e) {
+    }
+  };
+  try {
+    v.requestVideoFrameCallback(onFrame);
+  } catch (e) {
+  }
+}
+function presentedPosition(v) {
+  const f = wallFrames && wallFrames.get(v);
+  if (f && !v.paused && !v.seeking) {
+    const age = (performance.now() - f.at) / 1e3;
+    if (age > -0.05 && age < 0.25) return f.mediaTime + age * (v.playbackRate || 1);
+  }
+  return v.currentTime || 0;
+}
+function wallTarget() {
+  const a = wallAnchor;
+  if (!a) return null;
+  const elapsedMs = a.atSynced != null ? syncedNow() - a.atSynced : Date.now() - a.sentAt;
+  if (elapsedMs > 3e3 || elapsedMs < -1e3) return null;
+  return a.pos + elapsedMs / 1e3;
+}
+function wallSetRate(v, r, step) {
+  const q = step || 1e-3;
+  r = Math.round(r / q) * q;
+  r = Math.round(r * 1e3) / 1e3;
+  if (Math.abs((v.playbackRate || 1) - r) >= 1e-3) {
+    try {
+      v.playbackRate = r;
+    } catch (e) {
+    }
+  }
+  if (wallCtrl) wallCtrl.rate = r;
+}
+function startWallControl() {
+  if (!wallCtrlTimer) wallCtrlTimer = setInterval(wallControl, WALL_CTRL_MS);
+}
+function stopWallControl() {
+  if (wallCtrlTimer) {
+    clearInterval(wallCtrlTimer);
+    wallCtrlTimer = null;
+  }
+  wallAnchor = null;
+  wallCtrl = null;
+}
+function wallControl() {
+  try {
+    if (!wallConfig || wallConfig.is_leader || !wallAnchor) return;
+    if (wallZonesActive()) return;
+    if (nativeSync) return;
+    const v = currentVideoEl;
+    if (!v || v.paused || v.readyState < 3) return;
+    if (typeof wallAnchor.index === "number" && wallAnchor.index !== currentIndex) return;
+    trackPresentedFrames(v);
+    if (!wallCtrl || wallCtrl.el !== v) wallCtrl = { el: v, synced: false, lockSince: 0, lastSeekAt: 0, seeks: 0, rate: 1, diff: 0, lastReport: 0 };
+    const d = v.duration;
+    if (!isFinite(d) || d <= 0) return;
+    let tgt = wallTarget();
+    if (tgt == null) {
+      wallSetRate(v, 1);
+      return;
+    }
+    if (tgt >= d) {
+      if (!v.loop) return;
+      tgt = tgt % d;
+    }
+    let diff = tgt - presentedPosition(v);
+    if (Math.abs(diff) > d / 2) diff -= (diff > 0 ? 1 : -1) * d;
+    wallCtrl.diff = diff;
+    wallCtrl.f = wallCtrl.f == null || Math.abs(diff - wallCtrl.f) > 0.05 ? diff : wallCtrl.f + WALL_FILTER * (diff - wallCtrl.f);
+    const ad = Math.abs(diff), now = Date.now();
+    if (ad > WALL_RESYNC_SEC) {
+      if (now - wallCtrl.lastSeekAt > WALL_SEEK_COOLDOWN_MS && !v.seeking) {
+        try {
+          v.currentTime = Math.max(0, Math.min(d - 0.05, tgt));
+        } catch (e) {
+        }
+        wallCtrl.lastSeekAt = now;
+        wallCtrl.seeks++;
+        wallCtrl.synced = false;
+        wallCtrl.lockSince = 0;
+        wallSetRate(v, 1);
+      }
+    } else if (!wallCtrl.synced) {
+      if (ad < WALL_LOCK_SEC) {
+        if (!wallCtrl.lockSince) wallCtrl.lockSince = now;
+        if (now - wallCtrl.lockSince >= WALL_LOCK_HOLD_MS) wallCtrl.synced = true;
+        wallSetRate(v, 1 + Math.max(-WALL_HOLD_CLAMP, Math.min(WALL_HOLD_CLAMP, diff * WALL_HOLD_GAIN)));
+      } else {
+        wallCtrl.lockSince = 0;
+        wallSetRate(v, 1 + Math.max(-WALL_CATCHUP_CLAMP, Math.min(WALL_CATCHUP_CLAMP, diff * WALL_CATCHUP_GAIN)));
+      }
+    } else {
+      if (ad > WALL_UNLOCK_SEC) {
+        wallCtrl.synced = false;
+        wallCtrl.lockSince = 0;
+      }
+      const fd = wallCtrl.f;
+      const want = Math.abs(fd) < WALL_HOLD_DEADBAND_SEC ? 1 : 1 + Math.max(-WALL_HOLD_CLAMP, Math.min(WALL_HOLD_CLAMP, fd * WALL_HOLD_GAIN));
+      const wantQ = Math.round(Math.round(want / WALL_HOLD_STEP) * WALL_HOLD_STEP * 1e3) / 1e3;
+      if (wantQ !== wallCtrl.rate && now - (wallCtrl.rateAt || 0) >= WALL_HOLD_MIN_MS) {
+        wallSetRate(v, wantQ, WALL_HOLD_STEP);
+        wallCtrl.rateAt = now;
+      }
+    }
+    try {
+      window.__wallSync = { diffMs: Math.round(diff * 1e3), rate: wallCtrl.rate, locked: wallCtrl.synced, seeks: wallCtrl.seeks, clockOffsetMs, clockRttMs };
+    } catch (e) {
+    }
+    if (now - wallCtrl.lastReport > 1e4) {
+      wallCtrl.lastReport = now;
+      groupReport("info", "wall drift " + Math.round(diff * 1e3) + "ms rate " + wallCtrl.rate + (wallCtrl.synced ? " locked" : " pulling") + " seeks " + wallCtrl.seeks + " off=" + clockOffsetMs + "ms rtt=" + clockRttMs + "ms");
+    }
+  } catch (e) {
+  }
 }
 function groupScheduleSlots() {
   const slots = [];
@@ -6953,7 +7147,7 @@ function endZonePlay(div) {
   const open = div.__stZonePlay;
   if (!open) return;
   div.__stZonePlay = null;
-  if (!(socket == null ? void 0 : socket.connected)) return;
+  if (!((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
@@ -6985,7 +7179,7 @@ function zoneLogShow(div, a, zoneId, layoutId, rotates) {
     div.__stZonePlayLoop = setTimeout(loop, Math.max(1, Number(a.duration_sec) || 10) * 1e3);
     zonePlaySet().add(div);
   }
-  if (!(socket == null ? void 0 : socket.connected)) return;
+  if (!((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
@@ -7005,7 +7199,7 @@ function zoneLogShow(div, a, zoneId, layoutId, rotates) {
 function endLiveFullPlay() {
   const open = liveFullPlay;
   liveFullPlay = null;
-  if (!open || !(socket == null ? void 0 : socket.connected)) return;
+  if (!open || !((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
@@ -7186,7 +7380,8 @@ function playCurrentItem() {
   currentItemStartedAt = Date.now();
   applySlideAudio(item);
   offlinePlayOpen = null;
-  if (!PREVIEW_MODE && !(socket == null ? void 0 : socket.connected) && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
+  const reportLive = (socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady);
+  if (!PREVIEW_MODE && !reportLive && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item)) {
     offlinePlayOpen = {
       content_id: item.content_id || null,
       widget_id: item.widget_id || null,
@@ -7196,7 +7391,7 @@ function playCurrentItem() {
   }
   if (typeof endLiveFullPlay === "function") endLiveFullPlay();
   const zonedStage = typeof layout !== "undefined" && !!(layout && layout.zones && layout.zones.length > 1 && !wallConfig);
-  if ((socket == null ? void 0 : socket.connected) && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
+  if (reportLive && (!wallConfig || wallConfig.is_leader) && shouldLogPlay(item) && !zonedStage) {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
       event: "play_start",
@@ -7234,13 +7429,14 @@ function nextItem() {
     startPlaybackAt(idx2);
     return;
   }
-  if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && !(socket == null ? void 0 : socket.connected) && offlinePlayOpen) {
+  const reportLive = (socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady);
+  if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && !reportLive && offlinePlayOpen) {
     const open = offlinePlayOpen;
     offlinePlayOpen = null;
     queueOfflinePlay(open, true);
   }
   let endedViaQueue = false;
-  if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && (socket == null ? void 0 : socket.connected) && offlinePlayOpen) {
+  if (!bySkip && !PREVIEW_MODE && playlist[currentIndex] && reportLive && offlinePlayOpen) {
     const open = offlinePlayOpen;
     offlinePlayOpen = null;
     queueOfflinePlay(open, true);
@@ -7248,7 +7444,7 @@ function nextItem() {
     endedViaQueue = true;
   }
   offlinePlayOpen = null;
-  if (!bySkip && !endedViaQueue && playlist[currentIndex] && (socket == null ? void 0 : socket.connected)) {
+  if (!bySkip && !endedViaQueue && playlist[currentIndex] && reportLive) {
     socket.emit("device:play-event", {
       device_id: config.deviceId,
       event: "play_end",
@@ -9456,7 +9652,7 @@ var campaignOpenLayout;
 function campaignEndLayout() {
   const open = campaignOpenLayout;
   campaignOpenLayout = null;
-  if (!open || !(socket == null ? void 0 : socket.connected)) return;
+  if (!open || !((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     socket.emit("device:play-event", { device_id: config.deviceId, event: "layout_end", layout_id: open.layout_id });
   } catch (e) {
@@ -9464,7 +9660,7 @@ function campaignEndLayout() {
 }
 function campaignLogLayout(s) {
   campaignEndLayout();
-  if (PREVIEW_MODE || !s || s.log_play === 0 || !(socket == null ? void 0 : socket.connected)) return;
+  if (PREVIEW_MODE || !s || s.log_play === 0 || !((socket == null ? void 0 : socket.connected) && (typeof offlinePlaysLinkReady === "undefined" || offlinePlaysLinkReady))) return;
   try {
     const layoutId = s.layout_id || s.layout && s.layout.id || null;
     socket.emit("device:play-event", {

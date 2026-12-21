@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const OfflinePlayQueue = require('../lib/offline-play-queue');
+// The stored backlog is the queue's compact v2 format (#1252): read it back through the queue.
+const storedPlays = (text) => { const q = new OfflinePlayQueue(); q.restore(text || ''); return q.entries; };
 const HTML = fs.readFileSync(path.join(__dirname, '../player/index.html'), 'utf8');
 
 function extract(name) {
@@ -43,8 +45,8 @@ function player({ connected = false, preview = false, storageBroken = false, que
   if (queueMissing) delete scope.OfflinePlayQueue;   // offline-play-queue.js failed to load
   vm.createContext(scope);
   const queueStart = HTML.indexOf('let offlinePlayOpen = null;');
-  const declarations = HTML.slice(queueStart, HTML.indexOf('function persistOfflinePlays()', queueStart));
-  const queueCode = declarations + ['persistOfflinePlays', 'queueOfflinePlay', 'flushOfflinePlays'].map(extract).join('\n');
+  const declarations = HTML.slice(queueStart, HTML.indexOf('function persistOfflinePlays(', queueStart));
+  const queueCode = declarations + ['persistOfflinePlays', 'queueOfflinePlay', 'flushOfflinePlays', 'onOfflinePlaysAck', 'offlinePlaysLink'].map(extract).join('\n');
   const shared = queueStart < HTML.indexOf('function connect(serverUrl)');
   const initialization = shared ? `${queueCode}\nfunction connectQueue() {}` : `function connectQueue() { ${queueCode} }`;
   vm.runInContext(`${initialization}\n${['scheduleAdvance', 'playCurrentItem', 'nextItem', 'playItemName'].map(extract).join('\n')}
@@ -74,7 +76,7 @@ test('cached welcome slide advances before a server connection and persists comp
   p.advance(); p.advance();
   assert.deepEqual(p.rendered, [0, 1, 0]);
   assert.equal(p.timers.size, 1);
-  const plays = JSON.parse(p.stored.get('st_offline_plays'));
+  const plays = storedPlays(p.stored.get('st_offline_plays'));
   assert.equal(plays.length, 2);
   assert.equal(plays[0].widget_id, 'welcome');
   assert.equal(plays[1].content_id, 'slide-2');
@@ -83,13 +85,13 @@ test('cached welcome slide advances before a server connection and persists comp
 
 test('losing the connection during an online play does not stop advancement', () => {
   const p = player({ connected: true });
-  p.run('connectQueue(); playCurrentItem();');
+  p.run("connectQueue(); offlinePlaysLink('connect'); offlinePlaysLink('registered'); playCurrentItem();");
   p.advance();
   p.scope.socket.connected = false;
   p.advance(); p.advance();
   assert.deepEqual(p.rendered, [0, 1, 0, 1]);
   assert.equal(p.timers.size, 1);
-  assert.equal(JSON.parse(p.stored.get('st_offline_plays')).length, 1,
+  assert.equal(storedPlays(p.stored.get('st_offline_plays')).length, 1,
     'do not invent an offline start for the item that began online');
 });
 
@@ -99,12 +101,12 @@ test('reconnecting does not replace the queue or strand an open offline play', (
   p.advance();
   p.run('connectQueue();');
   p.advance();
-  assert.equal(JSON.parse(p.stored.get('st_offline_plays')).length, 2);
+  assert.equal(storedPlays(p.stored.get('st_offline_plays')).length, 2);
 });
 
 test('online playback continues to emit start/end records', () => {
   const p = player({ connected: true });
-  p.run('connectQueue(); playCurrentItem();');
+  p.run("connectQueue(); offlinePlaysLink('connect'); offlinePlaysLink('registered'); playCurrentItem();");
   p.advance(); p.advance();
   assert.deepEqual(p.rendered, [0, 1, 0]);
   assert.equal(p.events.filter(([, data]) => data.event === 'play_start').length, 3);
@@ -150,16 +152,40 @@ test('a play that started offline and ended online is queued once, never replaye
   };
   p.run('connectQueue(); playCurrentItem();');           // cached boot: "welcome" opens offline
   p.scope.socket.connected = true;                        // the socket comes up mid-item
+  p.run("offlinePlaysLink('connect'); offlinePlaysLink('registered');");
   fire(5000);                                             // welcome ends online
-  const flushed = p.events.filter(([, d]) => d.event === 'play_offline').flatMap(([, d]) => d.plays);
+  const sent = p.events.filter(([, d]) => d.event === 'play_offline').map(([, d]) => d);
+  const flushed = sent.flatMap((d) => d.plays);
   assert.equal(flushed.length, 1, 'the offline-started play goes up whole');
   assert.equal(flushed[0].widget_id, 'welcome');
   assert.equal(p.events.filter(([, d]) => d.event === 'play_end').length, 0,
     'no bare play_end for a start the server never saw');
-  fire(4000);                                             // server ack clears the queue
+  // The server's reply settles it (it used to be cleared by a 4 s timer, reply or not).
+  p.scope.__ack = { received: 1, written: 1, rejected: 0, batch_id: sent[0].batch_id, ids: [flushed[0].client_event_id] };
+  p.run('onOfflinePlaysAck(__ack);');
+  assert.equal(storedPlays(p.stored.get('st_offline_plays')).length, 0, 'settled by the reply');
   p.scope.socket.connected = false;                       // outage while slide-2 (started online) plays
+  p.run("offlinePlaysLink('disconnect');");
   fire(8000);
-  const queued = JSON.parse(p.stored.get('st_offline_plays') || '[]');
+  const queued = storedPlays(p.stored.get('st_offline_plays'));
   assert.deepEqual(queued.filter(q => q.widget_id === 'welcome'), [],
     'the welcome record from boot must not be replayed as a fabricated play');
+});
+
+/*
+ * M-5 (release review mesh soak): connected is not enough. Before device:registered the server refuses
+ * play events ("Not authenticated"), so a play that starts then is recorded the offline way and goes
+ * up whole, with its real start, once the socket is registered. Nothing is emitted live before that.
+ */
+test('M-5: connected but not yet registered: no live play event; the play is queued whole and flushed after register', () => {
+  const p = player({ connected: true });
+  p.run("connectQueue(); offlinePlaysLink('connect'); playCurrentItem();");   // socket up, register not answered yet
+  assert.equal(p.events.filter(([, d]) => d.event === 'play_start').length, 0, 'THE BUG: a play_start before device:registered is refused and lost');
+  p.run("offlinePlaysLink('registered');");
+  p.advance();                                                                   // the item ends, now registered
+  const sent = p.events.filter(([, d]) => d.event === 'play_offline').flatMap(([, d]) => d.plays);
+  assert.equal(sent.length, 1, 'queued whole and flushed');
+  assert.equal(sent[0].widget_id, 'welcome');
+  assert.equal(p.events.filter(([, d]) => d.event === 'play_end').length, 0, 'no bare play_end for a start the server never saw');
+  assert.equal(p.events.filter(([, d]) => d.event === 'play_start').length, 1, 'the next item, started after register, is live');
 });

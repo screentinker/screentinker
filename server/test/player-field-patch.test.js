@@ -24,8 +24,44 @@ const handler = (() => {
 })();
 
 test('adopts the new rev on matching items so the follow-up playlist-update is a no-op', () => {
-  assert.match(handler, /it\.widget_rev\s*=\s*data\.rev/, 'the item rev is advanced to the pushed rev');
+  assert.match(handler, /it\.widget_rev\s*=\s*patchedRev\(it, data\)/, 'the item rev is advanced through patchedRev');
   assert.match(handler, /ids\.has\(it\.widget_id\)/, 'only items bound to the pushed widgets are touched');
+});
+
+/*
+ * The rev the player adopts must EQUAL the rev the next playlist-update carries, or the player
+ * re-renders the slide right after patching it (a black flash on a video wall). That payload rev is
+ * updated_at + the render epoch + media / location salts, so it is never the bare updated_at the
+ * patch used to set. Run the real function from the page, against that arithmetic.
+ */
+const patchedRev = (() => {
+  const i = SRC.indexOf('function patchedRev(item, data)');
+  assert.ok(i >= 0, 'the player must define patchedRev');
+  let depth = 0;
+  for (let j = SRC.indexOf('{', i); j < SRC.length; j++) {
+    if (SRC[j] === '{') depth++;
+    else if (SRC[j] === '}') { depth--; if (depth === 0) return new Function(`${SRC.slice(i, j + 1)}; return patchedRev;`)(); }
+  }
+  throw new Error('patchedRev not balanced');
+})();
+
+test('patchedRev lands exactly on the next payload rev, salts and all', () => {
+  const epoch = 777, mediaSalt = 3;                        // what ws/deviceSocket.js adds to updated_at
+  const payloadRev = (updatedAt) => updatedAt + epoch + mediaSalt;
+  const item = { widget_id: 'w1', widget_rev: payloadRev(1000) };
+  const data = { rev: 1500, revs: { w1: [1000, 1500] }, widgetIds: ['w1'], fields: {} };
+  assert.equal(patchedRev(item, data), payloadRev(1500), 'the follow-up playlist-update matches: no re-render');
+  assert.notEqual(data.rev, payloadRev(1500), 'the bare updated_at the player used to adopt never matched');
+  // Two patches before the playlist-update catches up: still exact.
+  item.widget_rev = patchedRev(item, data);
+  assert.equal(patchedRev(item, { revs: { w1: [1500, 1505] } }), payloadRev(1505));
+});
+
+test('patchedRev falls back to the old behaviour when the server sends no usable revs', () => {
+  assert.equal(patchedRev({ widget_id: 'w1', widget_rev: 10 }, { rev: 99 }), 99, 'an older server: adopt `rev` as before');
+  assert.equal(patchedRev({ widget_id: 'w1', widget_rev: 10 }, { rev: 99, revs: { other: [1, 2] } }), 99, 'not this widget');
+  assert.equal(patchedRev({ widget_id: 'w1', widget_rev: 10 }, { rev: 99, revs: { w1: ['x', 2] } }), 99, 'not numbers');
+  assert.equal(patchedRev({ widget_id: 'w1', widget_rev: 10 }, {}), 10, 'nothing at all: keep what we hold');
 });
 
 test('patches the live iframe(s) and reloads only when nothing acks', () => {

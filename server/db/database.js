@@ -3818,6 +3818,24 @@ const migrations = [
    * of 1, 2 or 4. Nullable and additive: NULL is "use the instance default" (env AI_TIMEOUT_SCALE).
    */
   'ALTER TABLE ai_settings ADD COLUMN timeout_scale REAL',
+  /*
+   * Player media storage (android data/MediaStorage.kt, lib/device-health.js content_too_big). All
+   * nullable and additive: NULL is "this player does not report it", which is every player but
+   * Android from this release on.
+   *  - cache_mb: what the player's media cache holds. content_mb: the distinct content assigned to
+   *    the screen, from the file sizes the server stamps on each item. Together they answer "can this
+   *    playlist ever fit on this screen", which a bare "0 MB free" did not.
+   *  - media_storage: where the media is now ('internal' | 'external' = USB drive / SD card);
+   *    media_setting: what the operator chose, which differs while the chosen drive is missing;
+   *    media_external: 1 when a drive is mounted. media_free_mb / media_total_mb: that drive.
+   */
+  'ALTER TABLE device_telemetry ADD COLUMN cache_mb INTEGER',
+  'ALTER TABLE device_telemetry ADD COLUMN content_mb INTEGER',
+  'ALTER TABLE device_telemetry ADD COLUMN media_storage TEXT',
+  'ALTER TABLE device_telemetry ADD COLUMN media_setting TEXT',
+  'ALTER TABLE device_telemetry ADD COLUMN media_external INTEGER',
+  'ALTER TABLE device_telemetry ADD COLUMN media_free_mb INTEGER',
+  'ALTER TABLE device_telemetry ADD COLUMN media_total_mb INTEGER',
 ];
 // Apply each ALTER idempotently. A "duplicate column name" / "already exists"
 // error means the column is already present (expected on a migrated DB) - benign.

@@ -9976,12 +9976,14 @@ paths:
                     - settings
                     - clear_update_cache
                     - identify
+                    - set_media_storage
                 payload:
                   type: object
                   description: >-
                     Command options. `os_update` takes `{ mode: 'security' | 'all', reboot?: boolean }`;
                     `os_health_check` takes none and makes the player send a fresh OS report (see `os_health`
-                    on the device). Malformed options (for example a bad set_server_url) are a 400.
+                    on the device). `set_media_storage` takes `{ location: 'internal' | 'external' }` (Android:
+                    keep downloaded media on a USB drive or SD card). Malformed options (for example a bad set_server_url) are a 400.
       responses:
         '200':
           description: Accepted.
@@ -13038,6 +13040,7 @@ paths:
                     - settings
                     - clear_update_cache
                     - identify
+                    - set_media_storage
                 payload:
                   type: object
                   description: >-
@@ -18730,6 +18733,7 @@ paths:
                     - settings
                     - clear_update_cache
                     - identify
+                    - set_media_storage
                 payload:
                   type: object
                   description: Command options, validated as for a single screen.
