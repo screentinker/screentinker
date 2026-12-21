@@ -39,6 +39,7 @@
 
 ## Sealing and the reveal
 
+- With no separate deadline, collection ends at the reveal time. With neither date, collection stays open until manually closed.
 - At the submission deadline the scheduler seals the campaign (scheduled, if a reveal is set).
 - At the reveal time the scheduler reveals it. "Reveal" by hand is accepted only after the reveal
   time; nothing reveals early, by hand, by the scheduler, or by an import.
@@ -80,9 +81,9 @@ HolidayTinker's **Reconcile** (it lists the withdrawn entry and removes its copy
 - **Archive** when you are done. Archived campaigns still feed the Memories widget. With a retention
   period set, an archived campaign is deleted that many days later.
 
-## The five-minute demo
+## The three-minute Christmas demo
 
-Overview > **Run a five-minute demo** creates a separate campaign named `DEMO: ...` that opens now,
+Overview > **Try Christmas in three minutes** creates a separate campaign named `DEMO: ...` that opens now,
 collects for 2 minutes and reveals 1 minute after sealing, on the real server clock. Approve a few
 entries while it collects and watch the screens reveal them. It never changes a real campaign or any
 clock. Delete it afterwards (Campaigns > open it > Delete). The API accepts other durations
@@ -100,8 +101,8 @@ clock. Delete it afterwards (Campaigns > open it > Delete). The API accepts othe
 
 ## Christmas runbook
 
-New campaign from **Christmas: Dear Future Me** (reveal suggested for 25 December 2027, 09:00 UTC; set
-your zone). For a family wall, use a private capsule per person (My capsules) instead: those stay
+New campaign from **Christmas: Dear Future Me**. The suggested reveal is December 25 of the following year at 9 a.m.
+in your browser’s time zone. Verify the date and zone before collecting. For a family wall, use a private capsule per person (My capsules) instead: those stay
 private to each signed-in member.
 
 ## Public archives and other collections

@@ -522,6 +522,8 @@ describe('storage, backup and restore', () => {
   test('backup leaves out sessions, votes, the draw and codes; restore validates everything', () => {
     const h = harness();
     const id = h.svc.createExperience('ws1', { household: 'Original' });
+    const mantel = { count: 0, stitch: 'blank', intensity: 1, caption: false };
+    h.svc.updateExperience('ws1', id, { mantel });
     h.svc.updateExperience('ws1', id, { guests: { enabled: true } });
     h.svc.guestMessage('ws1', id, 'g_abcdefghijklmnopqrstuv', { text: 'kept', consent: true });
     h.store.mutate('ws1', (s) => { const e = s.experiences[0]; A.setSanta(e, { names: ['A', 'B', 'C'] }); A.drawSanta(e); e.polls[0].open = true; A.pollVote(e, 'sk', { poll_id: e.polls[0].id, option: 1 }); });
@@ -536,6 +538,7 @@ describe('storage, backup and restore', () => {
     assert.equal(h.svc.importWorkspace('ws2', doc), 1);
     const r = h.store.load('ws2');
     assert.equal(r.experiences[0].household, 'Original');
+    assert.deepEqual(r.experiences[0].mantel, mantel);
     assert.equal(r.experiences[0].theme, 'winter');
     assert.equal(r.messages[0].text, 'kept');
     assert.notEqual(r.experiences[0].id, id, 'new ids, new codes');

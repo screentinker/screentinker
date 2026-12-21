@@ -198,6 +198,8 @@ function setQuality(name) {
   // A 4K screen at pixel ratio 2 is a 7680-wide canvas: cap the backing store.
   var wpx = (W.innerWidth || 1920) * Q.dpr;
   if (wpx > 3840) Q.dpr = 3840 / (W.innerWidth || 1920);
+  // Low-power canvases are capped in portrait too. CSS keeps the screen dimensions.
+  if (Q.name === 'low') Q.dpr = Math.min(Q.dpr, 1920 / Math.max(W.innerWidth || 1920, W.innerHeight || 1080));
   D.body.className = D.body.className.replace(/\bq-\S+/g, '') + ' q-' + Q.name;
 }
 function chooseQuality(feedQ) {

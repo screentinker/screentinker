@@ -87,7 +87,13 @@
     var o = SCENES.map(function (s) { return { value: s, label: t('sc_' + s) }; });
     return withAuto ? [{ value: 'auto', label: 'Follow the schedule' }, { value: 'demo', label: t('sc_demo') }].concat(o) : o;
   }
-  function timezones() {
+  function timezones(selected) {
+    var list = zoneList().slice();
+    if (list.indexOf('UTC') < 0) list.unshift('UTC');
+    if (selected && list.indexOf(selected) < 0) list.unshift(selected);
+    return list;
+  }
+  function zoneList() {
     try { if (Intl.supportedValuesOf) return Intl.supportedValuesOf('timeZone'); } catch (e) { /* older browsers */ }
     return ['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo', 'Australia/Sydney'];
   }
@@ -98,12 +104,12 @@
   var wiz = { step: 1, household: '', timezone: '', target: '12-25T00:00', theme: 'classic', guests: false, base_url: location.origin };
   function drawWizard() {
     var total = 5, p = st.packs[0];
-    if (!wiz.timezone) { try { wiz.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { wiz.timezone = 'UTC'; } }
+    if (!wiz.timezone) { try { wiz.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { wiz.timezone = 'UTC'; } }
     var steps = h('div', { class: 'steps' }); for (var i = 1; i <= total; i++) steps.appendChild(h('i', { class: i <= wiz.step ? 'on' : '' }));
     var body;
     if (wiz.step === 1) body = field(t('wiz_name'), input(wiz.household, { maxlength: 60, oninput: function (e) { wiz.household = e.target.value; }, placeholder: 'The Evergreen Family', autofocus: true }), t('wiz_name_hint'));
     if (wiz.step === 2) body = h('div', null,
-      field(t('wiz_tz'), select(wiz.timezone, timezones(), { onchange: function (e) { wiz.timezone = e.target.value; } })),
+      field(t('wiz_tz'), select(wiz.timezone, timezones(wiz.timezone), { onchange: function (e) { wiz.timezone = e.target.value; } })),
       field(t('wiz_date'), h('div', { class: 'row' },
         h('div', { style: 'flex:1' }, input(wiz.target.slice(0, 5), { maxlength: 5, 'aria-label': 'Month-day', oninput: function (e) { wiz.target = e.target.value + wiz.target.slice(5); } })),
         h('div', { style: 'flex:1' }, input(wiz.target.slice(6), { type: 'time', 'aria-label': 'Time', oninput: function (e) { wiz.target = wiz.target.slice(0, 6) + e.target.value; } }))), t('wiz_date_hint')));
@@ -228,7 +234,7 @@
   function vChristmas(e) {
     var f = {}, p = P();
     function v(k, val) { f[k] = val; }
-    var look = h('div', { class: 'card' }, h('h2', { text: t('theme') }), themePicker(p, e.theme, function (id) { act('PATCH', ep(''), { theme: id }); }),
+    var look = h('div', { class: 'card' }, h('h2', { text: t('theme') }), themePicker(p, e.theme, function (id) { act('PATCH', ep(''), Object.assign({}, f, { theme: id })); }),
       h('div', { class: 'cols' },
         field(t('name'), input(e.name, { maxlength: 60, oninput: function (ev) { v('name', ev.target.value); } })),
         field(t('household'), input(e.household, { maxlength: 60, oninput: function (ev) { v('household', ev.target.value); } })),
@@ -511,24 +517,42 @@
   /* ---------------------------------------------------------------- display designer */
 
   function vDesigner(e) {
+    var m = Object.assign({ count: null, stitch: 'auto', intensity: 2, caption: true }, e.mantel || {});
+    var sceneField = h('div', { style: 'flex:1;min-width:160px' }, field(t('scene'), select(previewOpts.scene, sceneOpts(true), { onchange: function (ev) { previewOpts.scene = ev.target.value; refresh(); } })));
+    var seq = 0;
+    function pick(key, label, values, labels) {
+      return field(t(label), select(m[key], values.map(function (v, i) { return { value: v, label: t(labels[i]) }; }),
+        { onchange: function (ev) { m[key] = key === 'intensity' ? Number(ev.target.value) : ev.target.value; refresh(); } }));
+    }
+    var count = input(m.count, { type: 'number', min: 0, max: 16, step: 1, placeholder: t('mantel_auto'),
+      onchange: function (ev) { if (!ev.target.reportValidity()) return; m.count = ev.target.value === '' ? null : Number(ev.target.value); refresh(); } });
+    var panel = h('div', { class: 'card' }, h('h3', { text: t('mantel') }), h('p', { class: 'hint', text: t('mantel_help') }),
+      h('div', { class: 'cols' }, field(t('mantel_count'), count),
+        pick('stitch', 'mantel_stitch', ['auto','name','initial','blank'], ['mantel_auto','mantel_names','mantel_initials','mantel_plain']),
+        pick('intensity', 'mantel_fire', [1,2,3], ['fire_gentle','fire_cozy','fire_roaring'])),
+      checkbox(m.caption, t('mantel_caption'), { onchange: function (ev) { m.caption = ev.target.checked; refresh(); } }),
+      btn(t('mantel_save'), function () { if (count.reportValidity()) act('PATCH', ep(''), { mantel: m }); }, 'primary'));
     var frame = h('iframe', { title: 'Preview', sandbox: 'allow-scripts' });
     var box = h('div', { class: 'preview' + (previewOpts.portrait ? ' portrait' : '') }, frame);
     var widgets = [['holidaytinker-experience', 'Whole experience'], ['holidaytinker-countdown', 'Countdown'], ['holidaytinker-dashboard', 'Dashboard'], ['holidaytinker-fireplace', 'Fireplace'],
       ['holidaytinker-tree', 'Tree'], ['holidaytinker-photos', 'Photo wall'], ['holidaytinker-messages', 'Messages'], ['holidaytinker-dinner', 'Dinner countdown'], ['holidaytinker-trivia', 'Trivia'],
       ['holidaytinker-activities', 'Games'], ['holidaytinker-memories', 'Memories'], ['holidaytinker-northpole', 'North Pole Operations'], ['holidaytinker-morning', 'Christmas morning'], ['holidaytinker-demo', 'Five-Minute Christmas']];
     function refresh() {
+      sceneField.hidden = previewOpts.widget !== 'holidaytinker-experience';
+      var current = ++seq;
+      panel.hidden = ['holidaytinker-fireplace','holidaytinker-experience','holidaytinker-countdown','holidaytinker-demo'].indexOf(previewOpts.widget) < 0;
       // security-ok(dom-html-sink): the server's own widget render (every value escaped there) into an iframe sandboxed without allow-same-origin
-      call('POST', ep('/preview'), { widget: previewOpts.widget, scene: previewOpts.scene, theme: previewOpts.theme, quality: previewOpts.quality }).then(function (j) { frame.srcdoc = j.html; }).catch(function (er) { toast(er.message, true); });
+      call('POST', ep('/preview'), { widget: previewOpts.widget, scene: previewOpts.scene, theme: previewOpts.theme, quality: previewOpts.quality, mantel: m }).then(function (j) { if (current === seq) frame.srcdoc = j.html; }).catch(function (er) { toast(er.message, true); });
     }
     setTimeout(refresh, 0);
     return h('div', null, h('div', { class: 'card' }, h('h2', { text: t('designer') }),
       h('div', { class: 'row' },
         h('div', { style: 'flex:2;min-width:200px' }, field(t('widget'), select(previewOpts.widget, widgets.map(function (w) { return { value: w[0], label: w[1] }; }), { onchange: function (ev) { previewOpts.widget = ev.target.value; refresh(); } }))),
-        previewOpts.widget === 'holidaytinker-experience' ? h('div', { style: 'flex:1;min-width:160px' }, field(t('scene'), select(previewOpts.scene, sceneOpts(true), { onchange: function (ev) { previewOpts.scene = ev.target.value; refresh(); } }))) : null,
+        sceneField,
         h('div', { style: 'flex:1;min-width:150px' }, field(t('theme'), select(previewOpts.theme, [{ value: 'inherit', label: e.theme }].concat(P().themes.map(function (x) { return { value: x.id, label: x.name }; })), { onchange: function (ev) { previewOpts.theme = ev.target.value; refresh(); } }))),
         h('div', { style: 'flex:1;min-width:150px' }, field(t('quality'), select(previewOpts.quality, [{ value: 'inherit', label: t('q_' + e.quality) }].concat(['auto', 'high', 'standard', 'low', 'static'].map(function (q) { return { value: q, label: t('q_' + q) }; })), { onchange: function (ev) { previewOpts.quality = ev.target.value; refresh(); } })))),
-      h('div', { class: 'btns' }, btn(previewOpts.portrait ? t('preview_landscape') : t('preview_portrait'), function () { previewOpts.portrait = !previewOpts.portrait; draw(); }, 'ro'), btn(t('refresh'), refresh, 'ro')),
-      h('div', { style: 'margin-top:12px' }, box)),
+      h('div', { class: 'btns' }, btn(previewOpts.portrait ? t('preview_landscape') : t('preview_portrait'), function (ev) { previewOpts.portrait = !previewOpts.portrait; box.className = 'preview' + (previewOpts.portrait ? ' portrait' : ''); ev.target.textContent = t(previewOpts.portrait ? 'preview_landscape' : 'preview_portrait'); }, 'ro'), btn(t('refresh'), refresh, 'ro')),
+      panel, h('div', { style: 'margin-top:12px' }, box)),
       h('div', { class: 'card' }, h('h2', { text: t('screen_code') }),
         e.display_code ? h('div', null, h('div', { class: 'code', text: e.display_code }), h('div', { class: 'btns' }, btn(t('copy'), function () { copy(e.display_code); }, 'ro'),
           btn(t('rotate_display'), function () { act('POST', ep('/rotate'), { which: 'display' }); }, 'danger'))) : null,
@@ -617,7 +641,7 @@
     var s = {}, fileIn = h('input', { type: 'file', accept: 'application/json,.json', 'aria-label': t('import') }), replace = { v: false };
     return h('div', null, h('div', { class: 'card' }, h('h2', { text: t('settings') }),
       h('div', { class: 'cols' }, field(t('address'), input(e.base_url, { type: 'url', placeholder: location.origin, oninput: function (ev) { s.base_url = ev.target.value; } }), t('wiz_address_hint')),
-        field(t('tz'), select(e.timezone, timezones(), { onchange: function (ev) { s.timezone = ev.target.value; } }))),
+        field(t('tz'), select(e.timezone, timezones(e.timezone), { onchange: function (ev) { s.timezone = ev.target.value; } }))),
       h('div', { class: 'btns' }, btn(t('save'), function () { act('PATCH', ep(''), s); }, 'primary'))),
       h('div', { class: 'card' }, h('h2', { text: t('backup') }), h('p', { class: 'muted', text: t('backup_hint') }),
         h('div', { class: 'btns' }, btn(t('export'), function () { download('/export', 'holidaytinker-backup.json'); }, 'ro')),

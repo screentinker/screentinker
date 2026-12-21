@@ -1,4 +1,4 @@
-# Proposed release notes: TimeTinker 1.2.0-experimental
+# Proposed release notes: TimeTinker 1.2.1-experimental
 
 **New (experimental, optional): TimeTinker, digital time capsules for your screens.** Capture today.
 Discover tomorrow.
@@ -7,10 +7,9 @@ Discover tomorrow.
   you choose on countdown, reveal, then-and-now, leaderboard and memories widgets.
 - Private by default; public display needs the author's consent and a moderator. Screens never
   receive anything before its reveal time.
-- Templates for CypherCon, Christmas, New Year's Eve, graduations, team reviews, anniversaries and
-  family memories, plus a five-minute demo mode.
-- Personal capsules for signed-in members, prediction outcomes and audience votes, challenge coin
-  serials with private claim codes, versioned export and import.
+- Templates for Christmas, New Year's Eve, graduations, team reviews, anniversaries and
+  family memories, plus a three-minute Christmas demo.
+- Personal capsules for signed-in members, prediction outcomes and audience votes, versioned export and import.
 - Self-hosted only: enable with `PLUGINS_ENABLED=true` and Admin > Plugins. Phones and screens must
   be on the site network (LAN fence). Not available on screentinker.com hosted.
 

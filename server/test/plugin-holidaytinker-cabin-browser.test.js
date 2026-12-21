@@ -292,6 +292,41 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
     await page.close();
   });
 
+  test('an open messages screen follows joining, rotation and disabling without a page reload', async () => {
+    world([]);
+    const page = await open('holidaytinker-messages');
+    try {
+      const selector = '.qr img';
+      assert.equal(await page.$(selector), null);
+      svc.updateExperience(WS, expId, { guests: { enabled: true, messages: true } });
+      await page.waitForSelector(selector, { timeout: 6000 });
+      const first = await page.$eval(selector, (el) => el.src);
+      svc.rotateCodes(WS, expId, 'join');
+      await page.waitForFunction((url) => Array.from(document.querySelectorAll('.qr img')).some((el) => el.src !== url),
+        { timeout: 6000 }, first);
+      svc.updateExperience(WS, expId, { guests: { enabled: false } });
+      await page.waitForFunction(() => !document.querySelector('.qr img'), { timeout: 6000 });
+    } finally { await page.close(); }
+  });
+
+  test('a saved mantel updates a running cabin while an independent widget keeps its own settings', async () => {
+    world(['Holly', 'Pip']);
+    const pages = [];
+    try {
+      for (const follow of [true, false]) {
+        const page = await open('holidaytinker-fireplace', { quality: 'static', sock_count: 2, use_mantel: follow });
+        pages.push(page);
+        assert.ok(await cabinReady(page));
+      }
+      const mantel = { count: 5, stitch: 'initial', intensity: 1, caption: false };
+      svc.updateExperience(WS, expId, { mantel });
+      await store.flush();
+      await pages[0].waitForFunction(() => window.__HT.CABIN.names.startsWith('5|'), { timeout: 6500 });
+      assert.ok(await pages[1].evaluate(() => window.__HT.CABIN.names.startsWith('2|')));
+      assert.throws(() => svc.updateExperience(WS, expId, { mantel: { ...mantel, count: 17 } }));
+    } finally { for (const page of pages) await page.close(); }
+  });
+
   test('a name change in the dashboard reaches the stockings at the next poll', async () => {
     world(['Holly']);
     const page = await open('holidaytinker-fireplace', { quality: 'static', caption: false });
@@ -333,6 +368,30 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
     assert.equal(/NaN|undefined|Invalid/.test(t.text), false, t.text);
     assert.match(t.text, /\d/);
     await page.close();
+  });
+
+  test('the fallback recovers from two transient decode failures without a reload', async () => {
+    world(['Holly']);
+    const page = await browser.newPage();
+    try {
+      await page.goto(base + '/blank');
+      const html = pageHtml('holidaytinker-fireplace', { quality: 'static' }).replace(
+        /var HT_ART=\[[^\]]*\]/, (art) => art + `;
+          var goodArt = HT_ART;
+          HT_ART = ['data:image/jpeg;base64,AAAA','data:image/jpeg;base64,AAAA'];
+          var delay = window.setTimeout.bind(window);
+          window.setTimeout = function (fn, ms) {
+            if (ms === 30000 && window.__HT && window.__HT.CABIN.state === 3) {
+              window.recoveredArt = true;
+              HT_ART = goodArt;
+              return delay(fn, 50);
+            }
+            return delay(fn, ms);
+          }`);
+      await page.setContent(html, { waitUntil: 'load' });
+      assert.ok(await cabinReady(page));
+      assert.equal(await page.evaluate(() => window.recoveredArt), true);
+    } finally { await page.close(); }
   });
 
   test('damaged artwork: the drawn fireplace instead, no errors', async () => {

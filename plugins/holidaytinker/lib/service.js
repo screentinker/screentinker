@@ -126,6 +126,16 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
       e.sections = [...new Set(b.sections.map((x) => M.cleanEnum(x, M.SECTIONS, 'section')))].slice(0, 6);
     }
     if (b.timeline !== undefined) e.timeline = cleanTimeline(b.timeline);
+    if (b.mantel !== undefined) {
+      const m = b.mantel;
+      if (!m || typeof m !== 'object' || Array.isArray(m)) throw M.bad('Invalid mantel settings');
+      e.mantel = {
+        count: m.count == null || m.count === '' ? null : M.cleanInt(m.count, 0, 16, 'stocking count'),
+        stitch: M.cleanEnum(m.stitch, ['auto', 'name', 'initial', 'blank'], 'embroidery'),
+        intensity: M.cleanInt(m.intensity, 1, 3, 'fire intensity'),
+        caption: M.cleanBool(m.caption, 'show greeting'),
+      };
+    }
     if (b.personalization !== undefined) {
       const x = b.personalization || {};
       e.personalization = {
@@ -611,7 +621,7 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
         // Rebuild through the same validation as the dashboard: an edited backup cannot store a bad value.
         const e = newExperience(p, { name: raw.name || p.name, household: raw.household || '' }, raw.timezone ? M.cleanTimezone(raw.timezone) : null);
         const fields = ['enabled', 'theme', 'quality', 'reduced_motion', 'base_url', 'target', 'target_label', 'default_scene', 'greeting', 'sections',
-          'timeline', 'personalization', 'dinner', 'morning', 'northpole', 'guests'];
+          'timeline', 'personalization', 'mantel', 'dinner', 'morning', 'northpole', 'guests'];
         const b = {};
         for (const f of fields) if (raw[f] !== undefined) b[f] = raw[f];
         if (b.dinner) b.dinner = { meal: b.dinner.meal, at: b.dinner.at, poll: b.dinner.poll };

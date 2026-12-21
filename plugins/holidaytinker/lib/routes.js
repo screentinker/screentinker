@@ -179,6 +179,14 @@ function dashboardRoutes(ctx) {
       }
       const cfg = { display_code: svc.codesFor(e).display_code, theme: b.theme || 'inherit', quality: b.quality || 'inherit', reduced_motion: b.reduced_motion === true, sections: typeof b.sections === 'string' ? b.sections : '' };
       if (b.scene && b.scene !== 'auto') cfg.scene = String(b.scene);
+      // Preview only. No audio or arbitrary content URLs are accepted from the designer.
+      if (b.mantel && typeof b.mantel === 'object') {
+        cfg.use_mantel = false;
+        cfg.sock_count = b.mantel.count;
+        cfg.stitch = b.mantel.stitch;
+        cfg.intensity = b.mantel.intensity;
+        cfg.caption = b.mantel.caption !== false;
+      }
       const html = render.renderPage({
         type, config: cfg, svc, codes, packs,
         ctx: { escapeHtml: ctx.escapeHtml, workspaceId: ws, now: new Date(svc.now()), interpolate: (x) => String(x || ''), resolveImage: () => null },

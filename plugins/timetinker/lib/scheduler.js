@@ -86,7 +86,7 @@ function createScheduler(svc, { log = () => {}, batch = 200, monotonic = () => N
     done.held = !revealsAllowed;
 
     const due = db.prepare(`SELECT * FROM campaigns WHERE
-        (status = 'collecting' AND closes_at IS NOT NULL AND closes_at <= ?)
+        (status = 'collecting' AND COALESCE(closes_at, reveal_at) <= ?)
         OR (status IN ('sealed','scheduled') AND reveal_at IS NOT NULL AND reveal_at <= ?)
         OR (status = 'revealed' AND expires_at IS NOT NULL AND expires_at <= ?)
       ORDER BY COALESCE(reveal_at, closes_at) LIMIT ?`).all(now, now, now, batch);

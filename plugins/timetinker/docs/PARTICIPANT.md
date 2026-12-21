@@ -4,12 +4,12 @@
    Nothing to install, no account.
 2. **Pick a question** and write your message or prediction.
 3. **Choose who may see it after the reveal**:
-   - *Keep it private*: never shown on any screen and never exported. This is the default. The
-     workspace admins can read it after the reveal.
+   - *Keep it private*: excluded from public screens and public archives. Workspace admins can read
+     it after the reveal. Full administrator backups include it even before the reveal.
    - *Show it publicly, without my name*: may be shown without your name.
    - *Show it publicly, with my name or handle*: shown with the display name you typed.
    - *Show it only at this event*: shown on this event's screens and voting page, without your name.
-     It is never kept or exported.
+     It is excluded from public archives. Full administrator backups can include it.
    Anything shown needs you to tick the consent box, and (usually) a moderator's approval. The
    organizers can see the name you type, whatever you choose.
    For the two public choices there is one more, optional box: *Also keep it for future memories*.

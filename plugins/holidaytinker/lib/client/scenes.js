@@ -75,7 +75,12 @@ function qrBox(cls) {
   // An <img> of the server's own QR code (generated from an address it validated). Live, so a
   // rotated participation code shows its new QR without re-rendering this page.
   var src = CFG.qr_data || '';
-  if (!src) { var o = origin(); if (!CFG.qr || !CFG.code || !o) return null; src = o + '/api/plugin-kiosk/holidaytinker/qr.svg?k=' + encodeURIComponent(CFG.code); }
+  if (!src) {
+    var o = origin(), revision = exp().qr_revision;
+    if (!(revision === undefined ? CFG.qr : revision) || !CFG.code || !o) return null;
+    src = o + '/api/plugin-kiosk/holidaytinker/qr.svg?k=' + encodeURIComponent(CFG.code);
+    if (revision) src += '&v=' + encodeURIComponent(revision);
+  }
   var b = el('div', 'qr ' + (cls || '')), img = D.createElement('img');
   img.alt = '';
   img.onerror = function () { b.style.display = 'none'; };
@@ -350,7 +355,7 @@ SCENES.fireplace = function () {
       startAudio();
     },
     update: function () {}, second: function () {},
-    unmount: function () { stopAudio(); }
+    unmount: function (next) { if (next !== 'fireplace') stopAudio(); }
   };
 };
 
@@ -1048,6 +1053,7 @@ SCENES.closing = function () {
  * autoplay). Stopping detaches the source without pointing it anywhere else.
  */
 function startAudio() {
+  if (R.audio) return;
   stopAudio();
   if (!CFG.opts.audio_url || CFG.preview || !W.Audio) return;
   var vol = clamp(Number(CFG.opts.volume), 0, 1);
@@ -1118,13 +1124,30 @@ function build(d) {
   return f();
 }
 
+// Only settings consumed at mount belong here. Feed counters, timers and games
+// keep their live state between polls. Widget settings stay as the reversible fallback.
+var originalMantel = { count: CFG.opts.count, stitch: CFG.opts.stitch, intensity: CFG.opts.intensity, caption: CFG.opts.caption };
+function presentation(d) {
+  var e = exp(), m = CFG.opts.use_mantel && e.mantel;
+  var fireplace = d.scene === 'fireplace', cabin = fireplace || d.scene === 'countdown';
+  return JSON.stringify([e.household, e.greeting, cabin ? m : null,
+    d.scene === 'greeting' || d.scene === 'morning' || (fireplace && !CFG.opts.room) ? e.names : null,
+    e.guests && e.guests.enabled, e.guests && e.guests.messages, e.qr_revision, e.target_label,
+    d.scene === 'northpole' ? e.northpole : null, d.scene === 'morning' ? e.morning : null]);
+}
 function swap(d) {
+  CUR.presentation = presentation(d);
+  var mantel = (CFG.opts.use_mantel && exp().mantel) || originalMantel;
+  CFG.opts.count = mantel.count == null ? -1 : mantel.count;
+  CFG.opts.stitch = mantel.stitch;
+  CFG.opts.intensity = mantel.intensity;
+  CFG.opts.caption = mantel.caption;
   var old = CUR.scene, oldRoot = CUR.holder || null;
   // Only the scene on screen fades out; an older one still fading (two swaps in quick succession) goes now.
   for (var k = STAGE.childNodes.length - 1; k >= 0; k--) if (STAGE.childNodes[k] !== oldRoot) STAGE.removeChild(STAGE.childNodes[k]);
   CUR.key = d.key; CUR.name = d.scene; CUR.demo = !!d.demo; CUR.demoT = d.demoT || 0; CUR.demoLen = d.demoLen || 1; CUR.demoScene = d.scene;
   CUR.themeId = d.theme || null;
-  if (old) safe(function () { old.unmount(); }, 'unmount');
+  if (old) safe(function () { old.unmount(d.scene); }, 'unmount');
   TICKERS = [];
   applyTheme();
   var sc = build(d);
@@ -1158,7 +1181,7 @@ onFeed(function (f) {
   if (d.key !== CUR.key) swap(d);
   // A theme chosen in the dashboard reaches a screen showing the same scene too (a fireplace or
   // countdown widget never changes scene): rebuild it in the new theme.
-  else if (CUR.scene && themeRenderer().id !== CUR.appliedTheme) swap(d);
+  else if (CUR.scene && (themeRenderer().id !== CUR.appliedTheme || CUR.presentation !== presentation(d))) swap(d);
   else if (CUR.scene) { if (BG.current && BG.current.refreshNames) BG.current.refreshNames(); CUR.scene.update(f); }
 });
 

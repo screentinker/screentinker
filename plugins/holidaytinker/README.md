@@ -10,6 +10,14 @@ their phones. Everything runs on your own server, offline, with no accounts, ads
 
 It is free and open source like the rest of ScreenTinker, optional, and **off by default**.
 
+## Christmas mantel (0.11.1-experimental)
+
+In Display designer, choose Fireplace, preview the stockings and save the mantel. Choose zero
+to hide them, leave the count empty to follow names (three plain if none), or choose up to 16.
+Personal greetings supply the names. Select initials or plain knit for more privacy.
+Widgets follow a saved mantel by default. Clear **Follow saved mantel** in a widget to keep
+its own settings. Existing experiences retain their time zone. Check it before the countdown.
+
 ## Install and enable
 
 HolidayTinker is split into `lib/` modules, so it installs **bundled** (it ships in `plugins/`) or as

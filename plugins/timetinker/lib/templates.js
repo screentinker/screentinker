@@ -36,11 +36,11 @@ const TEMPLATES = Object.freeze({
   },
   christmas: {
     label: 'Christmas: Dear Future Me',
-    name: 'Dear Future Me — Christmas 2026',
-    description: 'A note to yourself, opened next Christmas.',
-    instructions: 'Write to yourself. It stays sealed until Christmas Day next year.',
+    name: 'Dear Future Me — Christmas',
+    description: 'A Christmas letter to your future self.',
+    instructions: 'Write a note for your future self. The opening date is shown above.',
     branding: { theme: 'festive', accent: '#e23b3b', background: '#0d2416', text: '#fff8ec' },
-    suggest: { revealYear: 2027, revealMonth: 11, revealDay: 25, revealHour: 9 },
+    suggest: { revealYearOffset: 1, revealMonth: 11, revealDay: 25, revealHour: 9 },
     questions: [
       { text: 'What are you most proud of this year?', kind: 'memory' },
       { text: 'What do you hope changes next year?', kind: 'prediction' },
@@ -117,15 +117,20 @@ const TEMPLATES = Object.freeze({
 const TZ = require('../public/tz');
 
 /* A suggested reveal time in UTC ms, at the template's local wall time (null when it suggests none). */
-function suggestedReveal(tpl, now = Date.now()) {
+function suggestedReveal(tpl, now = Date.now(), timezone) {
   const s = tpl.suggest;
   if (!s) return null;
-  const tz = tpl.timezone || 'UTC';
+  const tz = timezone || tpl.timezone || 'UTC';
   const d = new Date(now);
-  const year = s.revealYear || (d.getUTCFullYear() + (s.revealYearOffset || 1));
+  const localYear = Number(TZ.parts(now, tz).year);
+  const year = s.revealYear || (localYear + (s.revealYearOffset || 1));
   const at = (y) => TZ.zonedUtc(y, (s.revealMonth == null ? d.getUTCMonth() : s.revealMonth) + 1, s.revealDay == null ? d.getUTCDate() : s.revealDay, s.revealHour == null ? 12 : s.revealHour, 0, tz);
   const t = at(year);
   return t > now ? t : at(year + 1);
+}
+
+function campaignName(tpl, now, zone) {
+  return tpl === TEMPLATES.christmas ? tpl.name + ' ' + TZ.parts(now, zone).year : tpl.name;
 }
 
 function list() {
@@ -137,4 +142,4 @@ function list() {
 
 function get(id) { return Object.prototype.hasOwnProperty.call(TEMPLATES, id) ? TEMPLATES[id] : null; }
 
-module.exports = { TEMPLATES, list, get, suggestedReveal };
+module.exports = { campaignName, TEMPLATES, list, get, suggestedReveal };

@@ -1,7 +1,7 @@
 {
   "id": "timetinker",
   "name": "TimeTinker",
-  "version": "1.2.0-experimental",
+  "version": "1.2.1-experimental",
   "description": "Capture today. Discover tomorrow. Digital time capsules: messages and predictions collected now, revealed later on your screens.",
   "screentinker": ">=3.4.0",
   "main": "index.js",

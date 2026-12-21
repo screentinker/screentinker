@@ -333,16 +333,16 @@ function cabinTier() { return Q.name === 'low' ? 'low' : 'full'; }
 function cabinLoad(done) {
   var C = CABIN;
   if (C.state === 2) return done(true);
-  if (C.state === 3) return done(false);
+  if (C.state === 3 && !C.recovering) return done(false);
   C.users.push(done);
-  if (C.state === 1) return;
+  if (C.state === 1 || C.recovering) return;
   cabinFetch(1);
 }
 /*
  * Decode the two illustrations. Seen on an Android tablet: the cabin page that follows another cabin
  * page sometimes never got its artwork (the theme background stayed). A failure, or no answer within
  * 8 seconds, is logged as an error (the Android player keeps errors, and streams them with remote
- * debug on) and tried once more with fresh images before the drawn backgrounds take over for good.
+ * debug on). Keep the fallback visible and allow one final recovery after a cooling-off period.
  */
 function cabinFetch(attempt) {
   var C = CABIN, art = W.HT_ART, left = 2, settled = false, gen = ++C.gen;
@@ -353,9 +353,20 @@ function cabinFetch(attempt) {
     settled = true;
     if (!ok) {
       if (W.console) console.error('[holidaytinker] cabin artwork ' + why + ' (attempt ' + attempt + ')');
+      if (C.room) C.room.onload = C.room.onerror = null;
+      if (C.wool) C.wool.onload = C.wool.onerror = null;
       C.room = C.wool = null;
       if (attempt < 2) { later(function () { if (gen === C.gen) cabinFetch(attempt + 1); }, 3000); return; }
       C.state = 3;
+      if (attempt === 2) {
+        C.recovering = true;
+        later(function () {
+          if (gen !== C.gen) return;
+          C.recovering = false;
+          cabinFetch(3);
+        }, 30000);
+        return;
+      }
     } else {
       C.state = 2;
       if (attempt > 1 && W.console) console.error('[holidaytinker] cabin artwork decoded on attempt ' + attempt);
@@ -390,7 +401,7 @@ function cabinRelease() {
   C.engine = C.surface = null; C.names = null; C.users = [];
   if (C.room) C.room.onload = C.room.onerror = null;
   if (C.wool) C.wool.onload = C.wool.onerror = null;
-  C.room = C.wool = null; C.state = 0; C.gen++;
+  C.room = C.wool = null; C.state = 0; C.recovering = false; C.gen++;
 }
 // Stockings to draw: 0 when they are off; the configured count; or one per name (3 plain ones when
 // there are no names).

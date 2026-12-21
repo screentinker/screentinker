@@ -30,3 +30,9 @@ details summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 a { color: var(--accent); font-weight: 700; }
+
+/* Keep the Christmas letter legible on narrow screens without web fonts or remote assets. */
+body.festive { background-image: radial-gradient(ellipse at top, rgba(255,202,128,.09), transparent 28rem); }
+.festive h1 { font: 700 clamp(1.55rem,6vw,2rem)/1.15 Georgia,serif; overflow-wrap: anywhere; color: var(--fg); }
+.festive .card { border-top: 2px solid var(--accent); box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+.festive .badge { color: var(--fg); }

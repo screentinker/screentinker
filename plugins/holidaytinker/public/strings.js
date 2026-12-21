@@ -2,6 +2,11 @@
    so every visible string is here, keyed, ready for a later translation. */
 window.HT_STR = {
   title: 'HolidayTinker',
+  mantel: 'Christmas mantel', mantel_count: 'Stockings (0–16)', mantel_stitch: 'Embroidery',
+  mantel_fire: 'Fire', mantel_caption: 'Show the fireplace greeting', mantel_save: 'Save mantel for this experience',
+  mantel_help: 'Choose Fireplace to preview the mantel. Blank count follows personal greetings or shows three plain stockings. Set nicknames in Christmas. Saving applies to cabin widgets that follow this experience. Audio is configured on the widget and stays silent in previews.',
+  mantel_auto: 'Automatic', mantel_names: 'Names', mantel_initials: 'Initials', mantel_plain: 'Plain knit',
+  fire_gentle: 'Gentle', fire_cozy: 'Cozy', fire_roaring: 'Roaring',
   tagline: 'Make every celebration a little more memorable.',
   experimental: 'Experimental',
   tab_overview: 'Overview', tab_experiences: 'Experiences', tab_christmas: 'Christmas', tab_guests: 'Family and guests',

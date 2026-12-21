@@ -95,7 +95,7 @@
     updConsent();
     var serial = h('input', { type: 'text', id: 'serial', autocomplete: 'off', autocapitalize: 'characters' });
     var claim = h('input', { type: 'text', id: 'claim', autocomplete: 'off', autocapitalize: 'characters' });
-    form.appendChild(h('details', {}, h('summary', {}, T.coin), h('label', { for: 'serial' }, T.coinSerial), serial, h('label', { for: 'claim' }, T.coinClaim), claim));
+    if (camp.challenge_coins !== false) form.appendChild(h('details', {}, h('summary', {}, T.coin), h('label', { for: 'serial' }, T.coinSerial), serial, h('label', { for: 'claim' }, T.coinClaim), claim));
     var err = h('p', { class: 'err', role: 'alert' });
     var btn = h('button', { type: 'submit' }, T.send);
     form.appendChild(err); form.appendChild(btn);

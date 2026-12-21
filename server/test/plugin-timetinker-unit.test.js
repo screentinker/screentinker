@@ -525,3 +525,43 @@ describe('storage', () => {
     assert.equal(M.isRevealed({ status: 'sealed', reveal_at: 1, revealed_at: 1 }, 2), false);
   });
 });
+
+describe('Christmas release regressions', () => {
+  test('a reveal without a separate close time rejects late entries and catches up exactly once', () => {
+    const w = world();
+    const c = openCampaign(w, { template: 'christmas', closes_at: null, reveal_at: T0 + MIN });
+    w.advance(MIN - 1);
+    send(w, c, key());
+    w.advance(1);
+    assert.throws(() => send(w, c, key()), (e) => e.code === 'closed');
+    assert.equal(w.sched.tick().revealed, 1);
+    assert.equal(w.sched.tick().revealed, 0);
+    assert.equal(w.svc.campaignRow(WS, c.id).status, 'revealed');
+  });
+
+  test('an unscheduled campaign stays open', () => {
+    const w = world();
+    const c = openCampaign(w, { closes_at: null, reveal_at: null });
+    w.advance(365 * DAY);
+    assert.equal(w.sched.tick().sealed, 0);
+    assert.equal(M.submissionBlocker(w.svc.campaignRow(WS, c.id), w.clock.t), null);
+  });
+
+  test('Christmas follows the local year even near UTC midnight', () => {
+    const w = world();
+    w.clock.t = Date.UTC(2030, 0, 1, 2);
+    const c = w.svc.createCampaign(WS, 'user:1', { template: 'christmas', timezone: 'America/Chicago' });
+    assert.match(c.name, /2029$/);
+    assert.equal(c.reveal_at, Date.UTC(2030, 11, 25, 15));
+  });
+
+  test('the default demo is festive and explicit conference campaigns retain their controls', () => {
+    const w = world();
+    for (const template of [undefined, 'cyphercon']) {
+      const demo = w.svc.startDemo(WS, 'user:1', { template });
+      const c = w.svc.campaignRow(WS, demo.id);
+      assert.equal(c.template, template || 'christmas');
+      assert.equal(w.svc.participantCampaign(c).challenge_coins, !!template);
+    }
+  });
+});

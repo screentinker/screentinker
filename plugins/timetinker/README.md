@@ -4,10 +4,15 @@
 
 TimeTinker is a free, open-source digital time capsule for ScreenTinker. People write messages and
 predictions now, by scanning a QR code on a screen or in the dashboard, and they are revealed later:
-on your screens, on their phones, and in the dashboard. Its first outing is CypherCon 2027, revealed
-at CypherCon 2028.
+on your screens, on their phones, and in the dashboard. Try the Christmas demo in three minutes.
 
-Status: **experimental first-party plugin, 1.2.0-experimental.** Optional, off by default, and
+**Before upgrading to 1.2.1** review collecting campaigns with a reveal date and no submission
+deadline. Collection now ends at reveal time. Overdue campaigns can reveal on the first scheduler
+pass after restart. Reschedule them before upgrading if they should stay closed to viewers.
+New Christmas campaigns in the dashboard suggest December 25 of the following year at 9 a.m.
+in the browser's time zone. Check the date and zone before opening collection.
+
+Status: **experimental first-party plugin, 1.2.1-experimental.** Optional, off by default, and
 independent of the ScreenTinker release it ships beside. No core ScreenTinker code is changed.
 
 - No licence system, no paywall, no external service, no AI, no telemetry. Works on a LAN with no

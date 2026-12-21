@@ -190,10 +190,16 @@ function canTransition(from, to) {
  * May a participant submit right now? A pure function of the stored row and the server clock.
  * Returns null when yes, or the reason code.
  */
+// An omitted submission deadline follows the reveal, including after rescheduling.
+function collectionEnded(c, now) {
+  return (c.closes_at != null && now >= c.closes_at) ||
+    (c.reveal_at != null && now >= c.reveal_at);
+}
+
 function submissionBlocker(c, now) {
   if (c.status !== 'collecting') return c.status === 'draft' ? 'not_open' : 'closed';
   if (c.opens_at != null && now < c.opens_at) return 'not_open';
-  if (c.closes_at != null && now >= c.closes_at) return 'closed';
+  if (collectionEnded(c, now)) return 'closed';
   return null;
 }
 
@@ -202,7 +208,7 @@ function submissionBlocker(c, now) {
  * 'seal' (submission window ended), 'reveal' (reveal time passed), 'archive' (expiry passed).
  */
 function dueAction(c, now) {
-  if (c.status === 'collecting' && c.closes_at != null && now >= c.closes_at) return 'seal';
+  if (c.status === 'collecting' && collectionEnded(c, now)) return 'seal';
   if ((c.status === 'sealed' || c.status === 'scheduled') && c.reveal_at != null && now >= c.reveal_at) return 'reveal';
   if (c.status === 'revealed' && c.expires_at != null && now >= c.expires_at) return 'archive';
   return null;
@@ -220,6 +226,7 @@ function parseJson(s, dflt) {
 }
 
 module.exports = {
+  collectionEnded,
   LIMITS, CAMPAIGN_STATUSES, CAPSULE_TYPES, VISIBILITIES, PUBLIC_VISIBILITIES, PORTABLE_VISIBILITIES, MODERATION, MOD_ACTIONS,
   MOD_RULES, VOTE_CATEGORIES, ENTRY_KINDS, TRANSITIONS,
   HttpError, bad, notFound, conflict, forbidden,

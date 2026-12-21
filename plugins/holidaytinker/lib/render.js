@@ -39,13 +39,14 @@ const QUALITY_FIELD = { name: 'quality', type: 'select', label: 'Visual quality'
   { value: 'standard', label: 'Standard' }, { value: 'low', label: 'Low power' }, { value: 'static', label: 'Static (no animation)' }] };
 const CABIN = [
   { name: 'cabin', type: 'checkbox', label: 'Christmas cabin artwork (fireplace and countdown)', default: true },
-  { name: 'sock_count', type: 'number', label: 'Cabin stockings (0 to 16; blank: one per first name)' },
+  { name: 'use_mantel', type: 'checkbox', label: 'Follow saved mantel in HolidayTinker (overrides the settings below when saved)', default: true },
+  { name: 'sock_count', type: 'number', label: 'Cabin stockings (0 to 16; blank: follow names or show 3 plain)' },
   { name: 'stitch', type: 'select', label: 'Stocking embroidery', default: 'auto', options: [
     { value: 'auto', label: 'Automatic (names, or initials when space is short)' }, { value: 'name', label: 'Names' },
     { value: 'initial', label: 'Initials' }, { value: 'blank', label: 'Blank' }] },
 ];
 const MUSIC = [
-  { name: 'audio_content_id', type: 'text', label: 'Music or crackle audio: a content library item id (optional; silent if blank)' },
+  { name: 'audio_content_id', type: 'text', label: 'Audio library item ID (optional). Use widget mute. Player mute may not silence this sound.' },
   { name: 'volume', type: 'number', label: 'Volume (0 to 100; 0 is silent)', default: 40 },
   { name: 'mute', type: 'checkbox', label: 'Mute (keep the audio item and volume)', default: false },
 ];
@@ -372,6 +373,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
     days: DAYS,
     opts: {
       room: cabin,
+      use_mantel: cfg.use_mantel !== false && cfg.use_mantel !== 'false',
       count: cfg.sock_count == null || cfg.sock_count === '' ? -1 : clampInt(cfg.sock_count, 0, 16, -1),
       stitch: ['initial', 'name', 'blank'].includes(cfg.stitch) ? cfg.stitch : 'auto',
       show_seconds: cfg.show_seconds !== false && cfg.show_seconds !== 'false',

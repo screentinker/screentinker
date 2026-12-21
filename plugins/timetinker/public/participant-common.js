@@ -70,7 +70,7 @@
     if (/^#[0-9a-fA-F]{6}$/.test(b.accent || '')) root.setProperty('--accent', b.accent);
     if (/^#[0-9a-fA-F]{6}$/.test(b.background || '')) root.setProperty('--bg', b.background);
     if (/^#[0-9a-fA-F]{6}$/.test(b.text || '')) root.setProperty('--fg', b.text);
-    if (b.theme === 'terminal') document.body.className = 'terminal';
+    document.body.className = b.theme === 'terminal' ? 'terminal' : b.theme === 'festive' ? 'festive' : '';
     document.title = c.name;
   }
   function errorText(status, j, T) {

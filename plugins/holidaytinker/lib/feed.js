@@ -14,6 +14,7 @@
  * the Secret Santa assignments, audit entries, codes, base settings of other experiences.
  */
 
+const crypto = require('crypto');
 const M = require('./model');
 const T = require('./timeline');
 
@@ -105,6 +106,7 @@ function experiencePublic(exp, pack, nowMs) {
     quality: exp.quality, reduced_motion: exp.reduced_motion,
     target: exp.target, target_label: exp.target_label, hold_hours: exp.hold_hours,
     timeline: exp.timeline, default_scene: exp.default_scene, sections: exp.sections, greeting: exp.greeting,
+    mantel: exp.mantel || null,
     names: exp.personalization.enabled ? exp.personalization.names : [],
     dinner: { meal: exp.dinner.meal, at: exp.dinner.at, state: exp.dinner.state, poll: exp.dinner.poll,
       yes: Object.values(exp.dinner.votes || {}).filter((v) => v === 'yes').length, no: Object.values(exp.dinner.votes || {}).filter((v) => v === 'no').length },
@@ -115,6 +117,9 @@ function experiencePublic(exp, pack, nowMs) {
     demo: { state: exp.demo.state, started_at: exp.demo.started_at, position_ms: exp.demo.position_ms },
     demo_data: !!exp.demo_data,
     activity: exp.activity,
+    // A cache revision only. The address and participation credential stay out of the feed.
+    qr_revision: guestsOn && exp.base_url && exp.codes
+      ? crypto.createHash('sha256').update(JSON.stringify([exp.base_url, exp.codes.join])).digest('hex').slice(0, 16) : '',
     guests: { enabled: guestsOn, messages: guestsOn && exp.guests.messages },
   };
 }

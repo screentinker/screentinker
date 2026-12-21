@@ -217,9 +217,9 @@ function renderWidget(type, config, ctx, svc, opts = {}) {
     body = `<div id="tt" class="${esc(b.theme || 'classic')}">${head}<div class="main"><div class="part">`
       // security-ok(server-html-interp): svgMarkup is lib/qr.js output: numbers and validated colors only
       + (svgMarkup ? `<div class="qr" id="qr">${svgMarkup}</div>` : '')
-      + `<div><div class="q">${esc(STRINGS.scan)}</div><div class="txt" id="pq">${esc(questions[0] ? questions[0].text : '')}</div>`
+      + `<div><div class="q" id="scanPrompt">${esc(STRINGS.scan)}</div><div class="txt" id="pq">${esc(questions[0] ? questions[0].text : '')}</div>`
       + `<div class="by" id="pst"></div><div class="by" id="pcl"></div><div class="main" id="main" hidden></div>`
-      + (svgMarkup ? '' : `<div class="small muted">${esc(codes.submit_url || '')}</div>`)
+      + (svgMarkup ? '' : `<div id="submitFallback" class="small muted">${esc(codes.submit_url || '')}</div>`)
       + `</div></div></div><div class="foot" id="foot"></div></div>`;
   } else {
     body = `<div id="tt" class="${esc(b.theme || 'classic')}">${head}<div class="main" id="main"></div><div class="foot" id="foot"></div></div>`;

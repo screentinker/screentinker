@@ -166,13 +166,14 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     if (!tpl) throw bad('unknown template');
     const t = now();
     const id = M.newId();
-    const name = M.cleanText(input.name !== undefined ? input.name : tpl.name, LIMITS.name, 'name');
-    const description = M.cleanText(input.description !== undefined ? input.description : tpl.description, LIMITS.description, 'description', { required: false, multiline: true });
     const timezone = M.cleanTimezone(input.timezone !== undefined ? input.timezone : (tpl.timezone || 'UTC'));
+    const defaultName = templates.campaignName(tpl, t, timezone);
+    const name = M.cleanText(input.name !== undefined ? input.name : defaultName, LIMITS.name, 'name');
+    const description = M.cleanText(input.description !== undefined ? input.description : tpl.description, LIMITS.description, 'description', { required: false, multiline: true });
     const times = {
       opens_at: M.cleanTime(input.opens_at, 'opening time'),
       closes_at: M.cleanTime(input.closes_at, 'submission deadline'),
-      reveal_at: input.reveal_at !== undefined ? M.cleanTime(input.reveal_at, 'reveal time') : templates.suggestedReveal(tpl, t),
+      reveal_at: input.reveal_at !== undefined ? M.cleanTime(input.reveal_at, 'reveal time') : templates.suggestedReveal(tpl, t, timezone),
       expires_at: M.cleanTime(input.expires_at, 'expiry'),
     };
     checkTimes(times);
@@ -286,7 +287,7 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     if (target === 'collecting') {
       const q = db.prepare('SELECT COUNT(*) AS n FROM questions WHERE campaign_id = ? AND active = 1').get(c.id).n;
       if (!q) throw bad('Add at least one active question before opening');
-      if (c.closes_at != null && c.closes_at <= t) throw bad('The submission deadline has passed; move it first');
+      if (M.collectionEnded(c, t)) throw bad('The submission deadline has passed; move it first');
     }
     if (target === 'scheduled' && c.reveal_at == null) throw bad('Set a reveal time before scheduling');
     if (target === 'scheduled' && c.reveal_at <= t) throw bad('The reveal time has passed; set a new one');
@@ -414,6 +415,7 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
     const blocker = M.submissionBlocker(c, t);
     return {
       ...feed.publicCampaign(c, t),
+      challenge_coins: c.template !== 'christmas',
       instructions: s.instructions,
       max_chars: s.max_chars,
       allow_anonymous: s.allow_anonymous,
@@ -1148,16 +1150,18 @@ function createService({ db, secret, now = () => Date.now(), log = () => {} }) {
   function startDemo(ws, actor, input = {}) {
     const collect = M.cleanInt(input.collect_seconds === undefined ? 120 : input.collect_seconds, 30, 3600, 'collect seconds');
     const gap = M.cleanInt(input.reveal_after_seconds === undefined ? 60 : input.reveal_after_seconds, 15, 3600, 'reveal delay');
-    const tplId = input.template === 'christmas' ? 'christmas' : 'cyphercon';
+    const tplId = input.template === 'cyphercon' ? 'cyphercon' : 'christmas';
     const tpl = templates.get(tplId);
     const t = now();
     const c = createCampaign(ws, actor, {
       template: tplId,
+      timezone: input.timezone,
       name: `DEMO: ${tpl.name}`.slice(0, LIMITS.name),
+      description: 'A short practice run. This campaign is separate from your real messages.',
       opens_at: t,
       closes_at: t + collect * 1000,
       reveal_at: t + (collect + gap) * 1000,
-      settings: { voting_enabled: true, require_moderation: true, default_visibility: 'public_anonymous', instructions: `${tpl.instructions} (Demo: revealed a few minutes from now.)` },
+      settings: { voting_enabled: true, require_moderation: true, default_visibility: 'public_anonymous', instructions: 'Write a practice message. Approved public messages appear at the time shown above.' },
       base_url: input.base_url,
       _demo: true,
     });

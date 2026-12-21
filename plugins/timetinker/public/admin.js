@@ -96,20 +96,29 @@
   function zones() {
     try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['UTC', 'America/Chicago', 'America/New_York', 'America/Los_Angeles', 'Europe/London']; }
   }
+  function localZone() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; }
+    catch (e) { return 'UTC'; }
+  }
   function zoneSelect(value) {
     var list = zones(); if (list.indexOf('UTC') < 0) list = ['UTC'].concat(list);
+    if (list.indexOf(value) < 0) list = [value].concat(list);
     return h('select', { name: 'timezone' }, list.map(function (z) { return h('option', { value: z, selected: z === value }, z); }));
   }
 
   /* ------------------------------------------------------------ shell */
+  var advanced = false;
   var TABS = ['overview', 'campaigns', 'moderation', 'predictions', 'reveals', 'capsules', 'coins', 'analytics', 'data', 'settings'];
   function drawTabs() {
     var nav = clear(document.getElementById('tabs'));
     TABS.forEach(function (t) {
       if ((t === 'moderation' || t === 'coins') && !canWrite()) return;
+      if (t === 'coins' && !advanced && state.tab !== 'coins') return;
       nav.appendChild(h('button', { type: 'button', role: 'tab', 'aria-selected': state.tab === t ? 'true' : 'false',
         onclick: function () { state.tab = t; state.campaignId = null; state.capsuleId = null; go(); } }, S.tabs[t]));
     });
+    if (canWrite()) nav.appendChild(h('button', { type: 'button', 'aria-expanded': advanced ? 'true' : 'false',
+      onclick: function () { advanced = !advanced; drawTabs(); } }, advanced ? 'Fewer tools' : 'More tools'));
   }
   function go() {
     drawTabs();
@@ -138,7 +147,7 @@
       if (!total && canWrite()) {
         app.appendChild(h('div', { class: 'card' }, h('h2', {}, S.welcomeTitle), h('p', { class: 'help' }, S.welcomeBody),
           h('h3', {}, S.startFromTemplate),
-          h('div', { class: 'row' }, tpls.map(function (t) {
+          h('div', { class: 'row' }, tpls.filter(function (t) { return t.id !== 'cyphercon'; }).map(function (t) {
             return h('button', { type: 'button', onclick: function () { state.tab = 'campaigns'; state.newTemplate = t.id; go(); } }, t.label);
           })),
           h('h3', {}, S.tryDemo), h('p', { class: 'help' }, S.demoHelp), demoButton()));
@@ -162,7 +171,7 @@
   }
   function demoButton() {
     return h('button', { type: 'button', class: 'primary', onclick: function () {
-      api('POST', '/demo', { base_url: location.origin }).then(function (c) { state.tab = 'campaigns'; state.campaignId = c.id; state.sub = 'screens'; go(); }).catch(fail);
+      api('POST', '/demo', { base_url: location.origin, template: 'christmas', timezone: localZone() }).then(function (c) { state.tab = 'campaigns'; state.campaignId = c.id; state.sub = 'screens'; go(); }).catch(fail);
     } }, S.tryDemo);
   }
 
@@ -188,6 +197,7 @@
     return h('form', { class: 'card', onsubmit: function (ev) {
       ev.preventDefault();
       var body = { template: tplSel.value, base_url: location.origin };
+      if (tplSel.value === 'christmas') body.timezone = localZone();
       if (name.value.trim()) body.name = name.value.trim();
       api('POST', '/campaigns', body).then(function (c) { state.newTemplate = null; state.campaignId = c.id; state.sub = 'settings'; go(); }).catch(fail);
     } }, h('h2', {}, S.newCampaign), h('div', { class: 'row' }, h('label', {}, S.template + ' '), tplSel, name, h('button', { type: 'submit', class: 'primary' }, S.create)));
@@ -229,7 +239,7 @@
       api('DELETE', '/campaigns/' + encodeURIComponent(c.id)).then(function () { state.campaignId = null; go(); }).catch(fail);
     } }, S.del));
     bar.appendChild(actions);
-    bar.appendChild(h('div', { class: 'help' }, S.revealAt + ': ' + fmt(c.reveal_at, c.timezone) + '. ' + S.notCrypto));
+    bar.appendChild(h('div', { class: 'help' }, S.revealAt + ': ' + fmt(c.reveal_at, c.timezone) + ' (' + c.timezone + '). ' + S.notCrypto));
     return bar;
   }
 
@@ -280,6 +290,7 @@
         h('label', { class: 'field' }, S.timezone, f.timezone), h('div', { class: 'help' }, S.timesInZone),
         h('label', { class: 'field' }, S.opensAt, inp('opens_at', 'datetime-local', toLocalInput(c.opens_at, c.timezone))),
         h('label', { class: 'field' }, S.closesAt, inp('closes_at', 'datetime-local', toLocalInput(c.closes_at, c.timezone))),
+        h('div', { class: 'help' }, S.closeHint),
         h('label', { class: 'field' }, S.revealAt, inp('reveal_at', 'datetime-local', toLocalInput(c.reveal_at, c.timezone))),
         h('label', { class: 'field' }, S.expiresAt, inp('expires_at', 'datetime-local', toLocalInput(c.expires_at, c.timezone))),
         h('label', { class: 'field' }, S.retentionDays, inp('retention_days', 'number', s.retention_days, { min: 1 }))),
