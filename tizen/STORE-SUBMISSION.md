@@ -1,7 +1,8 @@
 # Samsung Apps TV — Seller Office submission notes
 
 What to build, what to enter, and what the QA tester needs. Written after the 2026-09-18 pre-test
-failure and a review of the app against Samsung's certification checklist. The checklist itself:
+failure and a review of the app against Samsung's certification checklist; updated 2026-12-14
+after the V2.5.1 document-review rejection and the 3.3.2 resubmission. The checklist itself:
 
 - Mandatory features: https://developer.samsung.com/smarttv/develop/development-checklist/mandatory-features.html
 - Common test cases (CO-xx-nn): https://developer.samsung.com/smarttv/develop/development-checklist/common.html
@@ -12,15 +13,24 @@ failure and a review of the app against Samsung's certification checklist. The c
 ## 1. The package
 
 ```bash
-./build-wgt.sh --store          # -> ScreenTinker-store.wgt (consumer manifest, see README)
-tizen package -t wgt -s <SamsungProfile> -- ScreenTinker-store.wgt   # re-sign with the Samsung cert
+./build-wgt.sh --store ScreenTinker    # -> ScreenTinker-store.wgt (consumer manifest, see README)
 ```
 
+- **Sign with the `ScreenTinker` profile, never `STSamsung`.** Seller Office binds the app ID
+  (3202609048626, `ScrnTinkr1.ScreenTinker`) to the **author certificate** of the first accepted
+  upload: `st_author.p12` (CN ScreenTinker, Milwaukee, issued by Tizen Developers CA, SHA-256
+  `02:5F:15:2C:99:63:E2:6B:…`). Every accepted upload (2.1.4, 2.5.1, 3.3.2) used it. A package
+  signed with the Samsung author certificate (`STSamsung`) fails the pre-test with *"Author Signature:
+  author signature information … is set incorrectly"* (seen 2026-12-14).
+- The same profile's distributor is the SDK's *Tizen Public Distributor Signer* (a test CA, expired
+  in 2022). Seller Office accepts it.
+- ⚠️ **`st_author.p12` expires on 2027-01-01.** Ask Samsung (Seller Office, 1:1 Q&A) how to renew or
+  change the author certificate for this app ID before an upload after that date. If they cannot,
+  the app has to be registered again.
 - Bump `version` in `config.xml` for every upload; Seller Office refuses a version it has seen.
 - `<name>ScreenTinker</name>` must equal the store's default-language title character for character.
-- The package is signed with the SDK test distributor until a Samsung author + distributor
-  certificate exists (Tizen Studio → Certificate Manager → Samsung, seller account). The pre-test
-  passes the manifest either way; the store will not accept the test signature.
+- Check a package before uploading: `unzip -p ScreenTinker-store.wgt author-signature.xml` and read
+  the first `X509Certificate` with `openssl x509 -inform DER -noout -subject -fingerprint -sha256`.
 
 ## 2. The tester cannot pair without an account — solve it in Verification Info
 
@@ -38,21 +48,58 @@ needs, per model group requested:
 Created 2026-09-18 on the hosted server: `qa@screentinker.com` (Enterprise = unlimited displays, no trial, e-mail verified),
 playlist `6320764a-7358-4212-b702-3afa6e3cca7e`. The password is held by the owner, not in the repo.
 
-Put in the *Verification Info* comment and the UI Description "Use Cases":
+Put in the *Verification Info* comment and the UI Description "Use Cases" (fill in the password;
+it is not kept in the repository):
 
-1. Launch the app. The Server URL screen is pre-filled with `https://screentinker.com`; press OK on
-   **Connect** (or Enter in the field).
-2. The pairing screen shows a 6-digit code. In a PC browser sign in at
-   `https://screentinker.com` with the test account → **Displays → "+ Add Display"** (right-hand
-   side) → enter the code. The TV leaves the pairing screen within about five seconds.
-3. Open the new display in the dashboard, select the **Playlist** tab, and assign the
-   **"Samsung QA"** playlist. Playback starts on the TV within seconds.
-4. Playback is full-screen and loops indefinitely — this is a digital-signage player; the screen
-   saver is disabled by design while content plays.
-5. **Return** during playback opens "Exit ScreenTinker?" (Exit / Change server / Cancel).
-   Return on the Server URL screen exits the app. The **Exit** key exits from anywhere.
-6. Unplug the network: a status message appears; cached content keeps playing. Re-plug: the message
-   clears and playback continues.
+```
+ScreenTinker is a digital signage player. The TV shows content that is managed from a web
+dashboard, so testing needs a dashboard account. Test account (hosted service, email verified,
+Enterprise plan, no trial limits, unlimited screens):
+
+  Dashboard: https://screentinker.com
+  Email:     qa@screentinker.com
+  Password:  <PASSWORD>
+
+The account already contains a published playlist named "Samsung QA" (3 images and 1 video with
+audio, 10 seconds each).
+
+1. Launch the app. The Server URL field is already filled in with https://screentinker.com.
+   Do not change it. Press OK on Connect (or Go on the on-screen keyboard).
+   (The address can be edited because some customers run their own ScreenTinker server.)
+2. A 6-digit pairing code appears on the TV, with a QR code.
+3. On a PC, sign in at https://screentinker.com with the test account. Go to Screens, choose
+   "Add screen", and enter the 6-digit code. (Or scan the QR code with a phone and sign in.)
+   The TV leaves the pairing screen within about 5 seconds.
+4. The TV now shows "No content assigned yet". This is expected: the screen is paired but
+   nothing has been assigned to it. In the dashboard, open the new screen and assign the
+   "Samsung QA" playlist. Playback starts on the TV within a few seconds.
+5. Playback is full screen and loops continuously. As a signage player, it keeps the screen
+   saver off while content plays.
+6. If the TV is turned off, or the app is closed before pairing is finished, the same pairing
+   code is shown again on the next launch, until the screen is paired.
+7. Return during playback opens "Exit ScreenTinker?" (Exit / Change server / Cancel).
+   Return on the Server URL screen exits the app. The Exit key exits from anywhere.
+8. Network loss: a "Reconnecting…" message appears and content already downloaded keeps
+   playing. When the network returns, the message clears and the TV reconnects by itself.
+
+Several TVs can be paired to the same account at the same time; each shows its own code.
+Remote keys used: OK, Up/Down, Return, Exit.
+```
+
+Before each submission: sign in as `qa@screentinker.com` once, check that it is still Enterprise
+and verified, and that the "Samsung QA" playlist still exists.
+
+### Why step 6 is spelled out (V2.5.1 rejection, 2026-12-14)
+
+Document review rejected V2.5.1 on 26TV_BASIC5 and 26TV_BASIC2 (Tizen 10): *"The application didn't
+displayed the sync code after connecting on the server."* Cause (QA tv2-1, fixed in #1217): a TV that
+has registered but was never claimed ("half paired") and then restarts got `status: 'online'` from
+the server, and the 2.x player showed "No content assigned yet" instead of the code. Lab TVs keep
+app data between test rounds, so reviewers meet this case. Reproduced on the Tizen 7 emulator
+against a 3.3.2 server: 2.5.1 shows "No content assigned yet"; 3.3.2 shows the same code again after
+a power cycle, on the same device row, and plays once claimed. The 3.3.2 player reads the server's
+`pair_link` as "not claimed", which production 3.3.2 sends because `APP_URL` is set. The server half
+of #1217 (answering `provisioning`) removes that dependency once it is deployed.
 
 ## 3. UI Description form
 
@@ -74,19 +121,17 @@ Put in the *Verification Info* comment and the UI Description "Use Cases":
 - Four 1920×1080 JPG screenshots ≤ 500 kB: setup, pairing, image playback, video playback
 - Privacy-policy URL; support e-mail `support@screentinker.com` (must match `config.xml`)
 
-## 5. Known gaps still open after 2026-09-18
+## 5. Known gaps
 
-Fixed in the same change as this file: multitasking resume (CO-MT-01), Return-key exit popup
-(CO-US-05), unused privileges removed from the store manifest, dead `tizen.power` call removed.
+Fixed: multitasking resume (CO-MT-01), Return-key exit popup (CO-US-05), unused privileges removed
+from the store manifest, dead `tizen.power` call removed (2026-09-18); D-pad focus on the setup
+screen, Up/Down between the address and Connect (CO-UI-06); the pairing code after a restart while
+unclaimed (QA tv2-1, #1217).
 
-Still to do, both documented rejection reasons:
+Still open:
 
-- **Network-loss message (CO-CN-01/02):** today the app toasts "Reconnecting…" on socket loss and
-  never says "no network". Register `webapis.network.addNetworkStateChangeListener` (privilege
-  `network.public`, already declared): on GATEWAY_DISCONNECTED show "No network connection — showing
-  cached content" and stop cycling uncached items through errors; on GATEWAY_CONNECTED dismiss and
-  reconnect.
-- **D-pad focus on the setup/pairing screens (CO-UI-06):** only Enter and Return are handled; the
-  Connect and Change-server buttons are reachable by pointer only, and `body { cursor: none }` may
-  hide the pointer. Add Up/Down focus cycling, or set `pointing-device-support="disable"` and rely
-  on the D-pad.
+- **Network-loss message (CO-CN-01/02):** on socket loss the app shows "Reconnecting…" and keeps
+  playing cached content, but never says "no network". If certification flags it: register
+  `webapis.network.addNetworkStateChangeListener` (privilege `network.public`, already declared); on
+  GATEWAY_DISCONNECTED show "No network connection: showing saved content" and stop cycling uncached
+  items through errors; on GATEWAY_CONNECTED dismiss it and reconnect.
