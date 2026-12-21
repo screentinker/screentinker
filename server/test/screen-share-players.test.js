@@ -131,9 +131,8 @@ test('Android declares remote.screen_share and handles the three events through 
   assert.doesNotMatch(read('android/app/src/main/java/com/remotedisplay/player/remote/ScreenShareProtocol.kt'), /screen-share\/ws\?/);
   assert.match(recv, /MEDIA_TYPE_VIDEO, recv\)/);
   assert.match(recv, /MEDIA_TYPE_AUDIO, recv\)/);
-  // The remote viewer: the overlay is redrawn on top of the capture while a share is up (into the
-  // layer above any native video surface, at the capture's scale).
-  assert.match(read('android/app/src/main/java/com/remotedisplay/player/remote/ScreenshotCapture.kt'), /drawScreenShare\(view, top, scale\)/);
+  // The remote viewer: the overlay is redrawn on top of the capture while a share is up.
+  assert.match(read('android/app/src/main/java/com/remotedisplay/player/remote/ScreenshotCapture.kt'), /drawScreenShare\(view, canvas\)/);
 });
 
 test('the native Pi / Windows / macOS player declares it and loads the server\'s own receiver', () => {

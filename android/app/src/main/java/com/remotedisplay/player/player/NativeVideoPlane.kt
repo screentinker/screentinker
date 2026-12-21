@@ -12,7 +12,7 @@ package com.remotedisplay.player.player
  * ⚠️ WHY IT IS OPT-IN. A SurfaceView is not part of the view hierarchy's drawing, so everything that
  * relies on the video being IN the UI layer stops working for that clip:
  *  - transitions into and out of the video (no frame to grab) -> hard cut;
- *  - plain view draws show black for video; screenshot capture must use PixelCopy for this surface;
+ *  - screenshots / remote view show the video area black;
  *  - view transforms are ignored (rotated stage, video-wall slice, the TV-safe counter-turn);
  *  - the fisheye dewarp renders into its own GL surface.
  * So the setting is per display, and even when it is on a clip only goes to the hardware plane when

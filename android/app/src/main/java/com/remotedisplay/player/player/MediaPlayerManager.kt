@@ -1640,16 +1640,6 @@ class MediaPlayerManager(
     fun isPlayingVideo(): Boolean = currentType == MediaType.VIDEO && !imageAsVideoActive && (exoPlayer?.isPlaying == true)
     fun isPlayingImageAsVideo(): Boolean = imageAsVideoActive
 
-    /**
-     * True while the full-screen item is on the native SurfaceView plane, so screenshots must read
-     * it with PixelCopy (view.draw leaves it black). Covers both 4K clips and 4K images, which play
-     * as a looping server-generated clip (playImageAsVideoVariantFromFile -> mountVideo) on the same
-     * plane. False for audio, and once an image falls back to the ImageView (currentType moves).
-     * Main thread.
-     */
-    fun isUsingNativeVideoPlane(): Boolean =
-        currentType == MediaType.VIDEO && !audioOnly && playerView === nativePlayerView
-
     private fun fallbackFromImageAsVideo(reason: String) {
         if (!imageAsVideoActive) return
         imageAsVideoActive = false
