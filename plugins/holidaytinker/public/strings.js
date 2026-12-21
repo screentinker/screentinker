@@ -36,6 +36,8 @@ window.HT_STR = {
   morning: 'Christmas morning', morning_len: 'Animation length (seconds)', morning_title: 'Title', checklist: 'Checklist (one per line)', humor: 'Funny messages (one per line)', humor_on: 'Include the funny messages',
   morning_greeting: 'Greeting', morning_sub: 'Second line',
   northpole: 'North Pole Operations', np_dep: 'Sleigh departs (month-day and time)', np_arr: 'Arrives (month-day and time)', np_region: 'General area shown as the last stop', np_region_hint: 'A general area only, like "Your neighborhood" or "Maple Street". Never a home address.',
+  np_norad: 'Show NORAD Tracks Santa in the observatory (experimental)',
+  np_norad_help: 'Loads noradsanta.org on connected observatory screens during the North Pole scene. Requires internet. Live tracking is seasonal. Previews stay local. Individual widgets can also enable NORAD separately. The QR code is optional.',
   np_details: 'Fictional delivery details (optional)', np_note: 'North Pole Operations is a playful simulation. It never uses or shows a real location.',
   guests: 'Guest participation', guests_on: 'Guests may join from their phones', guests_messages: 'Guests may send holiday messages', guests_attr: 'Show the nicknames guests choose to share',
   notice: 'Participation notice (shown to guests before they send anything)', retention: 'Keep guest messages for (days)',

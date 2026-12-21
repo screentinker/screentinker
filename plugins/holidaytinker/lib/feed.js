@@ -112,7 +112,7 @@ function experiencePublic(exp, pack, nowMs) {
       yes: Object.values(exp.dinner.votes || {}).filter((v) => v === 'yes').length, no: Object.values(exp.dinner.votes || {}).filter((v) => v === 'no').length },
     morning: { duration_s: exp.morning.duration_s, title: exp.morning.title, checklist: exp.morning.checklist,
       humor: exp.morning.humor_enabled ? exp.morning.humor : [], greeting: exp.morning.greeting, subgreeting: exp.morning.subgreeting, replay_at: exp.morning.replay_at },
-    northpole: { departure: exp.northpole.departure, arrival: exp.northpole.arrival, region: exp.northpole.region, details: exp.northpole.details, greeting: exp.northpole.greeting },
+    northpole: { norad_embed: exp.northpole.norad_embed === true, departure: exp.northpole.departure, arrival: exp.northpole.arrival, region: exp.northpole.region, details: exp.northpole.details, greeting: exp.northpole.greeting },
     override: exp.override && (exp.override.until === null || exp.override.until > nowMs) ? exp.override : null,
     demo: { state: exp.demo.state, started_at: exp.demo.started_at, position_ms: exp.demo.position_ms },
     demo_data: !!exp.demo_data,

@@ -1045,6 +1045,19 @@ SCENES.closing = function () {
 };
 
 /* ---------------------------------------------------------------- audio (silent unless chosen) */
+// Only a compatible fullscreen player adds this fragment. Older players,
+// standalone widgets and zones retain their own audio and retry behaviour.
+function playerSound(scene) {
+  if (CFG.preview || W.parent === W || !/(?:#|&)st-holiday-v1=1(?:&|$)/.test(W.location.hash)) return false;
+  var opts = CFG.opts, local = opts.audio_url || '', radio = opts.radio_url || '';
+  var stop = scene === 'unavailable' || opts.audio_muted;
+  var legacy = local && (!/^\/uploads\/content\/[a-zA-Z0-9_.-]+$/.test(local) || local.indexOf('..') >= 0);
+  var mode = stop || legacy ? 'stop' : (radio || local ? 'play' : 'inherit');
+  W.parent.postMessage({ type: 'st-holiday-audio-v1', mode: mode,
+    radio: radio, local: legacy ? '' : local, volume: opts.volume }, '*');
+  return !legacy || stop;
+}
+
 /*
  * Music or crackle for the fireplace: the operator's own content item (lib/render.js resolves it and
  * leaves audio_url empty when it is muted, at volume 0 or not set, so nothing is requested then).
@@ -1164,7 +1177,7 @@ function presentation(d) {
   return JSON.stringify([e.household, e.greeting, cabin ? m : null,
     d.scene === 'greeting' || d.scene === 'morning' || (fireplace && !CFG.opts.room) ? e.names : null,
     e.guests && e.guests.enabled, e.guests && e.guests.messages, e.qr_revision, e.target_label,
-    d.scene === 'northpole' ? e.northpole : null, d.scene === 'morning' ? e.morning : null]);
+    (d.scene === 'northpole' || d.scene === 'arrival') ? e.northpole : null, d.scene === 'morning' ? e.morning : null]);
 }
 function swap(d) {
   CUR.presentation = presentation(d);
@@ -1185,7 +1198,8 @@ function swap(d) {
   CUR.scene = sc;
   // Keep one live connection through scheduled scene swaps. Library-only playback
   // on the original whole-experience widget remains confined to the fireplace.
-  if (d.scene === 'unavailable') { stopAudio(); R.radioExhausted = false; R.radioAttempts = 0; R.useLocal = false; }
+  if (playerSound(d.scene)) stopAudio();
+  else if (d.scene === 'unavailable') { stopAudio(); R.radioExhausted = false; R.radioAttempts = 0; R.useLocal = false; }
   else if (CFG.opts.radio_url || d.scene === 'fireplace') startAudio();
   else stopAudio();
   safe(function () { setBackground(sc.bg()); }, 'background');

@@ -89,7 +89,7 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
         duration_s: p.morning.duration_seconds, title: p.morning.title, checklist: p.morning.checklist.slice(),
         humor_enabled: true, humor: p.morning.humor.slice(), greeting: p.morning.greeting, subgreeting: p.morning.subgreeting, replay_at: null,
       },
-      northpole: { departure: p.northpole.departure, arrival: p.northpole.arrival, region: p.northpole.region, details: '', greeting: '' },
+      northpole: { norad_embed: false, departure: p.northpole.departure, arrival: p.northpole.arrival, region: p.northpole.region, details: '', greeting: '' },
       guests: { enabled: false, messages: true, attribution: true, notice: '', retention_days: 30 },
       override: null,
       demo: { state: 'stopped', started_at: null, position_ms: 0, speed: 1 },
@@ -163,6 +163,7 @@ function createService({ store, packs, codes, log = () => {}, now = () => Date.n
     if (b.northpole !== undefined) {
       const x = b.northpole || {};
       const n = e.northpole;
+      if (x.norad_embed !== undefined) n.norad_embed = M.cleanBool(x.norad_embed, 'NORAD tracker');
       if (x.departure !== undefined) n.departure = M.cleanMoment(x.departure, 'departure');
       if (x.arrival !== undefined) n.arrival = M.cleanMoment(x.arrival, 'arrival');
       if (x.region !== undefined) n.region = M.cleanText(x.region, L.region, 'general area');

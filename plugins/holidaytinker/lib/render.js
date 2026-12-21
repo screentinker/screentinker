@@ -48,7 +48,7 @@ const CABIN = [
 ];
 const PINE = { name: 'pine_art', type: 'checkbox', label: 'Lakeside Christmas tree artwork', default: true };
 const POLE = [
-  { name: 'norad_embed', type: 'checkbox', label: 'Try NORAD website in observatory (external, experimental, requires internet)', default: false },
+  { name: 'norad_embed', type: 'checkbox', label: 'NORAD Tracks Santa — enable on this widget even when off in Christmas settings (experimental)', default: false },
   { name: 'observatory', type: 'checkbox', label: 'Santa’s observatory (off for classic operations map)', default: true },
   { name: 'norad', type: 'checkbox', label: 'Observatory QR to noradsanta.org (official tracking on Dec 24)', default: false },
 ];
@@ -336,7 +336,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
     const full = feed.display(state, exp, pack, nowMs, svc.codesFor);
     // Pages are cached by players for up to a year: no guest content and no personal names either
     // (first names, roulette names, the people in Secret Santa); they arrive from the feed at run time.
-    snapshot = { ...full, exp: { ...full.exp, names: [] }, messages: [], photos: [], memories: [], mem_page: null, trivia: { state: 'idle' }, poll: null, guesswho: null,
+    snapshot = { ...full, exp: { ...full.exp, northpole: { ...full.exp.northpole, norad_embed: false }, names: [] }, messages: [], photos: [], memories: [], mem_page: null, trivia: { state: 'idle' }, poll: null, guesswho: null,
       roulette: { names: [], current: null, remaining: 0, turns: 0 }, bingo: { phrases: 0, called: [], called_count: 0, players: 0 }, santa: { drawn: false, people: 0 } };
   }
   if (!snapshot) {
@@ -421,7 +421,7 @@ function renderPage({ type, config, ctx, svc, codes, packs, opts = {} }) {
       lights: ['twinkle', 'chase', 'steady', 'rainbow', 'warm'].includes(cfg.lights) ? cfg.lights : 'twinkle',
       ornament_per_message: cfg.ornament_per_message === true || cfg.ornament_per_message === 'true',
       ornament_per_guest: cfg.ornament_per_guest === true || cfg.ornament_per_guest === 'true',
-      audio_url: audioUrl, radio_url: radioUrl,
+      audio_url: audioUrl, radio_url: radioUrl, audio_muted: muted,
       volume: volume / 100,
       family_label: typeof cfg.family_label === 'string' ? cfg.family_label.slice(0, 40) : '',
       family_text: familyText,

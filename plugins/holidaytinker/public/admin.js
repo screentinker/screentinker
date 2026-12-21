@@ -265,6 +265,8 @@
       h('div', { class: 'btns' }, btn(t('save'), function () { act('PATCH', ep(''), { morning: m }); }, 'primary'), btn(t('morning_replay'), function () { act('POST', ep('/morning/replay')); })));
     var n = {};
     var np = h('div', { class: 'card' }, h('h2', { text: t('northpole') }), h('div', { class: 'notice', text: t('np_note') }),
+      checkbox(e.northpole.norad_embed === true, t('np_norad'), { onchange: function (ev) { n.norad_embed = ev.target.checked; } }),
+      h('p', { text: t('np_norad_help') }),
       h('div', { class: 'cols' },
         field(t('np_dep'), input(e.northpole.departure, { maxlength: 11, oninput: function (ev) { n.departure = ev.target.value; } })),
         field(t('np_arr'), input(e.northpole.arrival, { maxlength: 11, oninput: function (ev) { n.arrival = ev.target.value; } })),

@@ -171,6 +171,31 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
     }
   });
 
+  test('Christmas panel toggles the tracker on an open observatory, QR stays off', async () => {
+    world([]);
+    const page = await browser.newPage();
+    try {
+      const urls = [];
+      await page.setRequestInterception(true);
+      page.on('request', (r) => {
+        if (!r.url().startsWith('https:')) return r.continue();
+        urls.push(r.url());
+        return r.respond({ status: 200, contentType: 'text/html', body: '<p>Tracker fixture</p>' });
+      });
+      await page.goto(base + '/blank');
+      await page.setContent(pageHtml('holidaytinker-northpole', {}), { waitUntil: 'load' });
+      await page.waitForSelector('.observatory');
+      assert.equal(urls.length, 0);
+      assert.throws(() => svc.updateExperience(WS, expId, { northpole: { norad_embed: 'yes' } }));
+      svc.updateExperience(WS, expId, { northpole: { norad_embed: true } });
+      await page.waitForSelector('.official-map', { timeout: 5000 });
+      assert.equal(await page.$('.polar-code'), null);
+      svc.updateExperience(WS, expId, { northpole: { norad_embed: false } });
+      await page.waitForSelector('.official-map', { hidden: true, timeout: 5000 });
+      assert.deepEqual(urls, ['https://www.noradsanta.org/?embed=true']);
+    } finally { await page.close(); }
+  });
+
   test('the optional NORAD website is separate, stopped on disconnect and removed on swap', async () => {
     world([]);
     const page = await browser.newPage();

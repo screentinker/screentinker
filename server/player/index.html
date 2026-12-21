@@ -234,6 +234,8 @@
       width: 100% !important; height: 100% !important;
       border: none !important; display: block !important;
     }
+    .st-norad-panel { position:absolute; left:2%; top:4%; width:49%; height:92%; overflow:hidden; border-radius:1.2vmin; }
+    @media(max-aspect-ratio:1/1) { .st-norad-panel { width:96%; height:42%; top:1%; } }
     .zone { position: absolute; overflow: hidden; }
     .zone video { width: 100%; height: 100%; object-fit: cover; }
     .zone img { width: 100%; height: 100%; object-fit: cover; }
@@ -1555,7 +1557,7 @@
          */
         for (const it of all) {
           if (!it || (it.widget_type !== 'slide' && !it.widget_offline) || !it.widget_id) continue;
-          fetch(`${config.serverUrl}/api/widgets/${it.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${it.widget_rev||0}${it.transparent_bg ? '&transparent=1' : ''}`,
+          fetch(`${config.serverUrl}/api/widgets/${it.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${it.widget_rev||0}${it.transparent_bg ? '&transparent=1' : ''}${/^holidaytinker-/.test(it.widget_type) ? '&htAudio=1' : ''}`,
             { credentials: ((typeof previewSession === 'function' && previewSession()) ? 'same-origin' : 'omit') }).catch(() => {});
         }
         for (const it of all) {
@@ -3104,6 +3106,155 @@
     let bedEl = null;
     let bedTrackId = null;
 
+    // htAudio=1 separates these renders from year-cached, frame-only versions.
+    // The player outlives buffered widget frames. Keep one bed for a contiguous
+    // HolidayTinker/TimeTinker run, only while its source is still scheduled.
+    let festiveBed = null;
+    let festiveFrame = null;
+    function festiveItem(item) {
+      return item && item.widget_id && /^(holidaytinker|timetinker)-/.test(item.widget_type)
+        && !item.zone_id && !item.interrupt && !wallConfig && !(layout && layout.zones && layout.zones.length > 1);
+    }
+    function festiveLevel(level) {
+      return baseAudioSuppressed ? 0 : festiveBed.volume * (typeof level === 'number' ? level : 1);
+    }
+    function endFestiveRun() {
+      if (festiveFrame && festiveFrame.panel) festiveFrame.panel.remove();
+      festiveFrame = null;
+      if (festiveBed) stopSlideBed();
+    }
+    function syncFestiveBed(item) {
+      if (!festiveBed) return;
+      bedEl.volume = festiveLevel(mediaVolume);
+      bedEl.muted = applyMuteWanted(item);
+      const prompt = document.getElementById('festiveSound');
+      if (baseAudioSuppressed || !window.MediaMute || !window.MediaMute.shouldOfferUnmute(muteState(item))) {
+        if (prompt) prompt.remove();
+      } else if (!prompt) {
+        const button = document.createElement('button');
+        button.id = 'festiveSound';
+        button.textContent = '♫ Enable music';
+        button.style.cssText = 'position:fixed;bottom:2rem;right:2rem;z-index:10000;background:#132322;color:white;border:0;border-radius:2rem;padding:1rem;font-size:1rem';
+        // The existing document click handler unlocks and resumes slide audio.
+        button.onclick = () => button.remove();
+        document.body.appendChild(button);
+      }
+    }
+    function playFestiveSource(state, url) {
+      if (state !== festiveBed) return;
+      const el = bedEl;
+      const live = url === state.radio;
+      const attempt = ++state.attempt;
+      const current = () => festiveBed === state && attempt === state.attempt;
+      function failed() {
+        if (!current()) return;
+        ++state.attempt;
+        clearTimeout(state.timer);
+        el.onerror = el.onended = el.onwaiting = el.onplaying = null;
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+        if (live && state.local) return playFestiveSource(state, state.local);
+        if (live && state.tries < 2) {
+          state.timer = setTimeout(() => playFestiveSource(state, url), 5000 * ++state.tries);
+        } else stopSlideBed();
+      }
+      el.loop = !live;
+      el.onerror = failed;
+      el.onended = live ? failed : null;
+      el.onplaying = () => {
+        if (!current()) return;
+        state.tries = 0;
+        clearTimeout(state.timer);
+      };
+      el.onwaiting = () => {
+        if (!current()) return;
+        clearTimeout(state.timer);
+        state.timer = setTimeout(failed, 20000);
+      };
+      syncFestiveBed(playlist[currentIndex]);
+      el.src = url;
+      el.onwaiting();
+      const p = el.play();
+      if (p && p.catch) p.catch(error => {
+        if (!current() || error.name === 'AbortError') return;
+        if (error.name !== 'NotAllowedError') return failed();
+        clearTimeout(state.timer);
+        syncFestiveBed(playlist[currentIndex]);
+      });
+    }
+    function acceptFestiveSound(reg, d) {
+      const item = playlist[currentIndex];
+      if (reg !== festiveFrame || !reg.frame.parentNode || !festiveItem(item) ||
+          item.widget_id !== reg.id || item.widget_rev !== reg.rev || screenIsOff || accountSuspension) return;
+      if (d.mode === 'stop') { if (festiveBed) stopSlideBed(); return; }
+      if (d.mode === 'inherit') {
+        // A source edited to Off must not keep playing its previous selection.
+        if (festiveBed && festiveBed.id === reg.id) stopSlideBed();
+        return;
+      }
+      if (d.mode !== 'play' || !Number.isFinite(d.volume) || d.volume <= 0 || d.volume > 1) return;
+      // Never accept arbitrary URLs from sandboxed frames. Only the two preset
+      // stations and the server's single-file upload path are player sources.
+      const radio = typeof d.radio === 'string' && /^https:\/\/stream\.halloweenradio\.net\/listen\/(happy|merry)_christmas_radio\/mp3$/.test(d.radio) ? d.radio : '';
+      const local = typeof d.local === 'string' && /^\/uploads\/content\/[a-zA-Z0-9_.-]+$/.test(d.local) &&
+        !d.local.includes('..') && !d.local.endsWith('/.') ? new URL(d.local, config.serverUrl || location.href).href : '';
+      if (!radio && !local) return;
+      const key = radio || local;
+      if (festiveBed && festiveBed.key === key) {
+        festiveBed.id = reg.id;
+        festiveBed.rev = reg.rev;
+        festiveBed.volume = d.volume;
+        if (local) festiveBed.local = local;
+        syncFestiveBed(item);
+        return;
+      }
+      stopSlideBed();
+      festiveBed = { key, radio, local, id: reg.id, rev: reg.rev, volume: d.volume, attempt: 0, tries: 0 };
+      bedEl = document.createElement('audio');
+      document.body.appendChild(bedEl);
+      playFestiveSource(festiveBed, key);
+    }
+    // The official site reads its own storage. Nesting inside the opaque
+    // widget would inherit its sandbox. Only the player can mount this fixed
+    // cross-origin sibling. No URL, HTML or permissions come from the widget.
+    function showHolidayTracker(reg, show) {
+      const item = playlist[currentIndex];
+      if (reg !== festiveFrame || !reg.frame.parentNode || !festiveItem(item) ||
+          item.widget_id !== reg.id || item.widget_rev !== reg.rev) return;
+      if (!show) {
+        if (reg.panel) reg.panel.remove();
+        reg.panel = null;
+        return;
+      }
+      if (reg.panel || screenIsOff || accountSuspension || PREVIEW_MODE ||
+          !/^holidaytinker-(experience|northpole|demo)$/.test(item.widget_type)) return;
+      const panel = document.createElement('div');
+      panel.className = 'st-norad-panel';
+      const tracker = document.createElement('iframe');
+      tracker.title = 'NORAD Tracks Santa';
+      tracker.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+      tracker.setAttribute('allow', "autoplay 'none'; geolocation 'none'; camera 'none'; microphone 'none'");
+      tracker.referrerPolicy = 'no-referrer';
+      tracker.src = 'https://www.noradsanta.org/?embed=true';
+      panel.appendChild(tracker);
+      reg.frame.parentNode.appendChild(panel);
+      reg.panel = panel;
+    }
+    window.addEventListener('message', event => {
+      const reg = festiveFrame;
+      if (!reg || !event.source || event.source !== reg.frame.contentWindow ||
+          !event.data) return;
+      if (event.data.type === 'st-holiday-tracker-v1') {
+        reg.tracker = event.data.show === true;
+        if (reg.ready) showHolidayTracker(reg, reg.tracker);
+        return;
+      }
+      if (event.data.type !== 'st-holiday-audio-v1') return;
+      if (!reg.ready) reg.pending = event.data;
+      else acceptFestiveSound(reg, event.data);
+    });
+
     function stopSlideVo() {
       if (!voEl) return;
       try { voEl.pause(); voEl.remove(); } catch (e) { /* already gone */ }
@@ -3111,6 +3262,16 @@
     }
 
     function stopSlideBed() {
+      if (festiveBed) {
+        clearTimeout(festiveBed.timer);
+        festiveBed = null;
+        const prompt = document.getElementById('festiveSound');
+        if (prompt) prompt.remove();
+        bedEl.onerror = bedEl.onended = bedEl.onplaying = bedEl.onwaiting = null;
+        bedEl.pause();
+        bedEl.removeAttribute('src');
+        bedEl.load();
+      }
       if (!bedEl) return;
       try { bedEl.pause(); bedEl.remove(); } catch (e) { /* already gone */ }
       bedEl = null;
@@ -3132,6 +3293,7 @@
       const item = playlist[currentIndex];
       for (const el of [voEl, bedEl]) {
         if (!el) continue;
+        if (festiveBed && el === bedEl && !el.hasAttribute('src')) continue;
         try { el.muted = applyMuteWanted(item); } catch (e) { /* torn down */ }
         if (el.paused) el.play().catch(() => { /* still refused; a later gesture may succeed */ });
       }
@@ -3262,9 +3424,16 @@
       offerSlideUnmute(item);
 
       // ---- bed: continuous for as long as consecutive items name the same track.
+      if (festiveFrame && festiveFrame.panel) festiveFrame.panel.remove();
+      festiveFrame = null;
+      if (festiveBed && !a.music_id && !a.vo_url && festiveItem(item) &&
+          playlist.some(x => x && x.widget_id === festiveBed.id && x.widget_rev === festiveBed.rev)) {
+        syncFestiveBed(item);
+        return;
+      }
       if (!a.music_id) { stopSlideBed(); return; }
 
-      if (a.music_id !== bedTrackId) {
+      if (festiveBed || a.music_id !== bedTrackId) {
         /*
          * A DIFFERENT track (or the first). Only here does the music restart — which is why publish
          * stamps one id across a whole deck: every slide agrees, so this branch is taken once when
@@ -3291,6 +3460,7 @@
 
     function applyMute(item) {
       if (item !== undefined) activeMuteItem = item;
+      if (festiveBed) syncFestiveBed(activeMuteItem);
       const want = window.MediaMute
         ? window.MediaMute.resolveMuted(muteState(activeMuteItem))
         : true;   // no resolver loaded => stay silent rather than blare
@@ -3385,6 +3555,7 @@
       if (baseAudioSuppressed === !!on) return;
       baseAudioSuppressed = !!on;
       if (on) {
+        if (festiveBed) syncFestiveBed(playlist[currentIndex]);
         document.querySelectorAll('video, audio').forEach((el) => {
           if (isOverlayMedia(el)) return;
           /*
@@ -9064,7 +9235,7 @@
       discardPendingSwap();
 
       const iframe = document.createElement('iframe');
-      iframe.src = `${config.serverUrl}/api/widgets/${item.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${item.widget_rev||0}${item.transparent_bg ? '&transparent=1' : ''}${(item.widget_panel ? '#panel=' + encodeURIComponent(item.widget_panel) : '') + (endAt ? (item.widget_panel ? '&' : '#') + 'st-end=' + endAt : '')}`;
+      iframe.src = `${config.serverUrl}/api/widgets/${item.widget_id}/render?device=${encodeURIComponent(config.deviceId||'')}&rev=${item.widget_rev||0}${item.transparent_bg ? '&transparent=1' : ''}${/^holidaytinker-/.test(item.widget_type) ? '&htAudio=1' : ''}${(item.widget_panel ? '#panel=' + encodeURIComponent(item.widget_panel) : '') + (endAt ? (item.widget_panel ? '&' : '#') + 'st-end=' + endAt : '')}`;
       // Positioned + sized by the `#playerContainer > iframe` CSS rule. Hidden while it loads, so
       // the outgoing content stays up until it is ready. No background of its own (#660): a
       // see-through widget shows the screen's background colour, the way it does in a zone.
@@ -9073,6 +9244,11 @@
       // Sandbox into a unique origin so widget scripts can't read window.parent state.
       iframe.setAttribute('sandbox', widgetSandboxAttr(item));
 
+      festiveFrame = null;
+      if (festiveItem(item) && /^holidaytinker-/.test(item.widget_type)) {
+        iframe.src += (iframe.src.indexOf('#') < 0 ? '#' : '&') + 'st-holiday-v1=1';
+        festiveFrame = { frame: iframe, id: item.widget_id, rev: item.widget_rev, ready: false };
+      }
       const reveal = () => {
         if (!pendingWidgetSwap || pendingWidgetSwap.iframe !== iframe) return; // superseded / discarded
         clearTimeout(pendingWidgetSwap.timer);
@@ -9089,6 +9265,12 @@
         const keepFocus = !!(ae && ae !== iframe && ae.tagName === 'IFRAME' && container.contains(ae)
           && String(ae.src || '').includes(`/api/widgets/${item.widget_id}/render`));
         teardownCurrentMedia(iframe);   // remove the outgoing content, keep this iframe
+        if (festiveFrame && festiveFrame.frame === iframe) {
+          festiveFrame.ready = true;
+          if (festiveFrame.tracker) showHolidayTracker(festiveFrame, true);
+          if (festiveFrame.pending) acceptFestiveSound(festiveFrame, festiveFrame.pending);
+          festiveFrame.pending = null;
+        }
         if (keepFocus) { try { iframe.focus(); } catch (e) { /* best effort */ } }
         if (PREVIEW_MODE && item.widget_type === 'webpage') addWebpageNote(container); // #104
       };
@@ -10161,6 +10343,7 @@
         }
         return;
       }
+      if (!festiveItem(item)) endFestiveRun();
       if (item && item.widget_id && !isZones && !wallConfig) {
         /*
          * Exits get an end only where THIS timer is what ends the item: not a held solo widget
@@ -10631,6 +10814,7 @@
     }
 
     function renderZones(container, defaultItem, prev) {
+      endFestiveRun();
       if (!prev) clearZoneTimers();
       // The zones replace whatever played fullscreen (an emergency alert that just cleared, QA
       // fresh-4): its play ends here, since this path never reaches nextItem or playCurrentItem.
@@ -11318,6 +11502,7 @@
       if (PREVIEW_MODE) { try { window.__stCampaignStep = { index: idx, type: s.type, layout_id: s.type === 'layout' ? s.layout.id : null }; } catch (e) {} }
     }
     function startCampaign(c) {
+      endFestiveRun();
       if (typeof accountSuspension !== 'undefined' && accountSuspension) return;   // a cached or pushed campaign waits for the suspension to lift
       stopCampaign();
       // The single-item engine stands down: its timers and its stage go.
@@ -12247,7 +12432,7 @@
       // Wall followers stay silent by design; don't override that.
       try { if (typeof isWallFollower === 'function' && isWallFollower()) return; } catch (e) { /* not a wall */ }
       document.querySelectorAll('video, audio').forEach((el) => {
-        try { el.volume = v; } catch (e) { /* element torn down mid-call */ }
+        try { el.volume = festiveBed && el === bedEl ? festiveLevel(v) : v; } catch (e) { /* element torn down mid-call */ }
       });
       // Volume is a LEVEL. Mute is a separate decision with four inputs and a fixed order
       // (lib/media-mute.js), already resolved when the element was mounted, and this function does
@@ -12292,7 +12477,7 @@
       // Level only — see setMediaVolume: the mount path has already resolved this element's mute
       // from media-mute.js, and re-deciding it here from the volume number alone would undo a
       // per-item mute (and, without a user gesture, the playback itself).
-      try { el.volume = mediaVolume; } catch (err) { /* gone */ }
+      try { el.volume = festiveBed && el === bedEl ? festiveLevel(mediaVolume) : mediaVolume; } catch (err) { /* gone */ }
     }, true);
 
     // Screen-off state, tracked because the playlist keeps advancing while the screen is "off"
@@ -12305,6 +12490,7 @@
     // it. Pausing and hiding the element is what actually blanks the screen there, and it is
     // harmless everywhere else.
     function suppressMedia(off) {
+      if (off) endFestiveRun();
       if (!off) {
         // Coming back: re-mount current content rather than trying to resurrect a torn-down
         // element. nextItem() rebuilds from scratch, which is the same path a normal advance uses.

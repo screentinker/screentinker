@@ -97,9 +97,14 @@ function winterBackground(kind, fallback) {
 
 function observatoryScene() {
   var status, next, eta, fill, frame, slot;
+  var hosted=W.parent!==W && /(?:#|&)st-holiday-v1=1(?:&|$)/.test(W.location.hash);
+  function tracker(show) {
+    W.parent.postMessage({type:'st-holiday-tracker-v1',show:show},'*');
+  }
   var route=CFG.pack.northpole.route || [];
   function connect() {
     if (frame || !slot || W.navigator.onLine===false || R.dead) return;
+    if (hosted) { tracker(true); return; }
     frame=el('iframe','official-map');
     frame.title='NORAD Tracks Santa';
     frame.setAttribute('sandbox','allow-scripts');
@@ -109,6 +114,7 @@ function observatoryScene() {
     slot.appendChild(frame);
   }
   function disconnect() {
+    if (hosted && slot) tracker(false);
     if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
     frame=null;
   }
@@ -137,7 +143,9 @@ function observatoryScene() {
         link.appendChild(label);panel.appendChild(link);
       }
       parent.appendChild(root);
-      if (CFG.norad_embed && !CFG.preview) {
+      // A cached snapshot must never turn on an external connection on its own.
+      var enabledByFeed = FEED !== CFG.snapshot && (exp().northpole || {}).norad_embed === true;
+      if ((CFG.norad_embed || enabledByFeed) && !CFG.preview) {
         slot=el('div','polar-slot');root.appendChild(slot);
         on(W,'online',connect); on(W,'offline',disconnect); connect();
       }
