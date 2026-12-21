@@ -11605,6 +11605,7 @@ export default {
   'activity.ev.ai_settings_update': "ने AI सेटिंग बदली",
   'activity.ev.alert_device_offline': "स्क्रीन ऑफ़लाइन हो गई (अलर्ट भेजा गया)",
   'activity.ev.approval_reviewers_changed': "ने समीक्षक बदले",
+  'activity.ev.approval_no_reviewer': "स्वीकृति बिना समीक्षक के छोड़ी",
   'activity.ev.approval_submitted': "ने समीक्षा के लिए सबमिट किया",
   'activity.ev.approval_withdrawn': "ने एक समीक्षा अनुरोध वापस लिया",
   'activity.ev.audience_settings_updated': "ने दर्शक सेटिंग बदली",

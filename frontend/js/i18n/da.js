@@ -11558,6 +11558,7 @@ export default {
   'activity.ev.ai_settings_update': "ændrede AI-indstillingerne",
   'activity.ev.alert_device_offline': "skærm gik offline (advarsel sendt)",
   'activity.ev.approval_reviewers_changed': "ændrede korrekturlæserne",
+  'activity.ev.approval_no_reviewer': "efterlod godkendelse uden bedømmer",
   'activity.ev.approval_submitted': "sendte til godkendelse",
   'activity.ev.approval_withdrawn': "trak en anmodning om godkendelse tilbage",
   'activity.ev.audience_settings_updated': "ændrede publikumsindstillingerne",

@@ -42,6 +42,7 @@ function harness() {
   const shown = [];
   const fns = new Function(
     'elToast', 'socket', 'elUrl', 'elSetupStatus', 'elSetup', 'show', 'teardownSession', 'stopHeartbeat', 'mono', 'serverUrl', 'navigator', 'setTimeout', 'clearTimeout',
+    'offlinePlaysLinkChanged',
     `var authenticated = true, disconnectedAtMono = 0, linkLostDuringGap = false;
      ${toastSrc}
      ${onDisconnect}
@@ -49,7 +50,7 @@ function harness() {
      ${backSrc}
      return { toast: toast, backToServerPrompt: backToServerPrompt };`,
   )(elToast, socket, elUrl, elSetupStatus, 'setup', (el) => shown.push(el), () => {}, () => {}, () => 1, 'http://x', { onLine: true },
-    () => 1, () => {});
+    () => 1, () => {}, () => {});
   return { ...fns, elToast, elSetupStatus, elUrl, handlers, shown, toastVisible: () => !elToast.classList.contains('hidden') };
 }
 

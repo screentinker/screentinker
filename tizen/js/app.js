@@ -311,6 +311,8 @@
     keepAwake();
     if (socket) { try { socket.disconnect(); } catch (e) {} socket = null; }
     if (registerTimer) { clearTimeout(registerTimer); registerTimer = null; } // H4: a fresh connect supersedes any pending re-register
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    refusedForGood = false;   // a deliberate connect (setup, resume, watchdog) may try again, once
 
     var base = serverUrl.replace(/\/+$/, '');
     socket = io(base + '/device', {
@@ -338,6 +340,7 @@
       // flag and kill any heartbeat carried over from the previous socket, so a beat can't
       // fire on this fresh, unregistered connection (TV sleep/wake reconnects often).
       authenticated = false;
+      offlinePlaysLinkChanged();
       stopHeartbeat();
       clearToast();
       register();
@@ -354,8 +357,29 @@
         toast('Reconnecting…', true);
       }
     });
-    socket.on('disconnect', function () {
+    socket.on('disconnect', function (reason) {
       authenticated = false; // #118
+      offlinePlaysLinkChanged();
+      /*
+       * socket.io does not reconnect after the SERVER closed the socket ('io server disconnect'):
+       * a throttle, a replica waiting for its primary (device:throttled, M-1), an eviction. Nothing
+       * else watches a closed socket here (the watchdog needs a connected one), so the TV stayed
+       * offline until it was relaunched. Reconnect after the hold the server asked for, else 3 s.
+       */
+      /*
+       * N-1: never after a definite refusal (a blocked device, a refused identity): that TV was
+       * refused for good, and reconnecting made it knock every few seconds for ever. And back off:
+       * 3 s, 6 s, 12 s ... up to 5 minutes, with +-20% jitter so a fleet does not come back in step,
+       * reset by a successful registration. A longer hold asked by device:throttled wins.
+       */
+      if (reason === 'io server disconnect' && !refusedForGood) {
+        var backoffMs = Math.min(300000, Math.round(3000 * Math.pow(2, Math.min(serverCloseCount, 10)) * (0.8 + Math.random() * 0.4)));
+        serverCloseCount++;
+        var holdMs = Math.min(300000, Math.max(backoffMs, throttleHoldUntil - Date.now()));
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(function () { reconnectTimer = null; connect(); }, holdMs);
+      }
+      throttleHoldUntil = 0;
       stopHeartbeat();        // #118: no beats on a dead socket
       // feat/offline-cause-log: open an offline gap so the next reconnect can report cause.
       if (!disconnectedAtMono) {
@@ -366,6 +390,7 @@
     });
 
     socket.on('device:registered', function (data) {
+      serverCloseCount = 0; refusedForGood = false;   // N-1: a good registration resets the backoff
       deviceId = data.device_id; deviceToken = data.device_token;
       set(LS.id, deviceId); set(LS.token, deviceToken);
       authenticated = true; // #118: this socket may now send post-register events
@@ -445,6 +470,7 @@
         return;
       }
       toast(err || 'Auth error', false);
+      refusedForGood = true;   // N-1: no automatic reconnect when the server then closes the socket
       // Bad/stale token or fingerprint-reclaim block: drop creds and re-pair.
       del(LS.id); del(LS.token); del(LS.payload); // A2: clear cached content when identity is lost
       clearOfflinePlan();                         // #825: and the schedule plan with it
@@ -453,7 +479,14 @@
       scheduleRegister(3000);
     });
 
+    // #314: the server asks for a pause before the next try; honoured when it closes the socket.
+    socket.on('device:throttled', function (d) {
+      var ms = Math.min(5 * 60 * 1000, Math.max(1000, (d && Number(d.retry_after_ms)) || 0));
+      throttleHoldUntil = Date.now() + ms;
+    });
     socket.on('device:playlist-update', onLivePlaylist);
+    // #299: the server names the offline plays it settled; only those leave the queue.
+    socket.on('device:play-offline-ack', onOfflinePlaysAck);
     // #473 v2: the server names the usage records it stored; only those leave the queue.
     socket.on('device:kiosk-sessions-ack', function (d) { if (kioskOutbox) kioskOutbox.onAck(d); });
 
@@ -982,6 +1015,10 @@
   // H4 (teardown hygiene): TRACK the register re-try so a reset/reconnect can cancel a pending late
   // register (Lens 2 found it untracked -> a stray register could fire on a fresh socket).
   var registerTimer = null;
+  var reconnectTimer = null;      // reconnect after the server closed the socket (see 'disconnect')
+  var throttleHoldUntil = 0;      // epoch ms until which the server asked us to wait (device:throttled)
+  var serverCloseCount = 0;       // server-closed sockets since the last good registration (backoff)
+  var refusedForGood = false;     // a definite auth-error: the server-closed reconnect is not attempted
   function scheduleRegister(delay) {
     if (registerTimer) clearTimeout(registerTimer);
     registerTimer = setTimeout(function () { registerTimer = null; register(); }, delay);
@@ -998,6 +1035,7 @@
     try { wallZones.clear(); } catch (e) {}
     stageOwner = ''; // #162: stage cleared — next playlist must repaint
     if (registerTimer) { clearTimeout(registerTimer); registerTimer = null; }
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     authenticated = false;
   }
 
@@ -1013,7 +1051,7 @@
   var OFFLINE_PLAY_KEY = 'st_offline_plays';
   var offlinePlays = new OfflinePlayQueue();
   var offlinePlayOpen = null;
-  var offlinePlayFlushing = false;
+  var offlineFlushTimer = null;   // resends a batch that got no reply (offline-play-queue.js nextBatch)
   try { offlinePlays.restore(get(OFFLINE_PLAY_KEY)); } catch (e) {}
   if (offlinePlays.size()) console.log('[play] offline backlog restored: ' + offlinePlays.size());
 
@@ -1025,27 +1063,40 @@
   try { window.addEventListener('pagehide', function () { if (offlinePlays.size()) persistOfflinePlays(true); }); } catch (e) {}
   try { window.addEventListener('unload', function () { if (offlinePlays.size()) persistOfflinePlays(true); }); } catch (e) {}
 
+  /*
+   * Send the backlog, one batch at a time, each kept until the server's reply accounts for it
+   * (offline-play-queue.js nextBatch / onAck). A batch with no reply is sent again after a timeout;
+   * the server de-duplicates by client_event_id, so a resend never double-counts.
+   * NEVER clear on a timer: until 3.4.x a batch was dropped 4 s after sending, reply or not, and a
+   * send into a dying socket or a refused write lost up to 500 plays for good.
+   */
   function flushOfflinePlays() {
-    if (offlinePlayFlushing || !offlinePlays.size()) return;
-    if (!socket || !socket.connected || !deviceId) return;
-    var batch = offlinePlays.peekBatch();
-    if (!batch.length) return;
-    offlinePlayFlushing = true;
-    try {
-      socket.emit('device:play-event', { device_id: deviceId, event: 'play_offline', plays: batch });
-    } catch (e) { offlinePlayFlushing = false; return; }
-    /*
-     * Cleared only after the server has had its say — dropping at send time would turn a flush
-     * into a dead socket back into the same silent loss. A partly-rejected batch still clears, or
-     * one unusable entry would wedge everything behind it.
-     */
-    setTimeout(function () {
-      offlinePlays.ack(batch.map(function (p) { return p.client_event_id; }));
-      persistOfflinePlays();
-      offlinePlayFlushing = false;
-      if (offlinePlays.size()) flushOfflinePlays();
-    }, 4000);
-    console.log('[play] flushed ' + batch.length + ' offline plays, ' + offlinePlays.size() + ' queued');
+    if (offlineFlushTimer) { clearTimeout(offlineFlushTimer); offlineFlushTimer = null; }
+    if (!offlinePlays.size()) return;
+    // Registered on THIS socket: a flush racing the register is refused by the server (no reply).
+    if (!socket || !socket.connected || !deviceId || !authenticated) return;
+    var out = offlinePlays.nextBatch(Date.now());
+    if (out) {
+      try {
+        socket.emit('device:play-event', { device_id: deviceId, event: 'play_offline', plays: out.plays, batch_id: out.batch_id });
+        console.log('[play] sent ' + out.plays.length + ' offline plays, ' + offlinePlays.size() + ' queued');
+      } catch (e) { /* kept: the timeout below sends it again */ }
+    }
+    var wait = offlinePlays.waitMs(Date.now());
+    if (wait >= 0) offlineFlushTimer = setTimeout(flushOfflinePlays, wait + 50);
+  }
+
+  // device:play-offline-ack: drop what the server settled, then send the next batch (if any).
+  function onOfflinePlaysAck(d) {
+    try { if (offlinePlays.onAck(d)) persistOfflinePlays(); } catch (e) {}
+    flushOfflinePlays();
+  }
+
+  // A connect or disconnect: a reply to a batch sent before it can no longer arrive, so that batch
+  // is forgotten (its plays stay queued) and the next flush starts afresh.
+  function offlinePlaysLinkChanged() {
+    if (offlineFlushTimer) { clearTimeout(offlineFlushTimer); offlineFlushTimer = null; }
+    try { offlinePlays.connectionChanged(); } catch (e) {}
   }
 
   /*
@@ -1064,7 +1115,9 @@
   // Proof-of-play: forward the player's device:play-event to the server (populates play_logs / Reports).
   player.onPlayEvent = function (payload) {
     try {
-      if (socket && socket.connected && deviceId) {
+      // Live only once THIS socket is registered (M-5): the server refuses a play event before
+      // device:registered ("Not authenticated"), so such a play is recorded the offline way.
+      if (socket && socket.connected && deviceId && authenticated) {
         /*
          * QA pass 7 devices-p7-4: started offline, ended online. The server never saw the start, so
          * a bare play_end would close nothing and the play was lost (one per outage). Queue it

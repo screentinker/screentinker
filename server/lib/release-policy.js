@@ -133,7 +133,14 @@ function assertReleasable(db, { workspaceId, type, id }) {
                           ORDER BY decided_at DESC, submitted_at DESC LIMIT 1`).get(type, id);
   if (!sub) {
     const open = db.prepare(`SELECT status, comment FROM submissions WHERE resource_type = ? AND resource_id = ? AND status IN ('submitted','changes_requested') ORDER BY submitted_at DESC LIMIT 1`).get(type, id);
-    if (open && open.status === 'submitted') throw new ReleaseError('This is waiting for review. It can be published once a reviewer approves it.', 'awaiting_review');
+    if (open && open.status === 'submitted') {
+      // Nobody left who could approve it (approvals.approvalGap): say what unblocks it instead of
+      // "once a reviewer approves", which would never happen.
+      if (require('./approvals').approvalGap(db, workspaceId).length) {
+        throw new ReleaseError('This is waiting for review, but nobody in this workspace can review it right now: no assigned reviewer still has edit access. A workspace admin can assign a reviewer (Members, Content approval) or turn approval off.', 'awaiting_review');
+      }
+      throw new ReleaseError('This is waiting for review. It can be published once a reviewer approves it.', 'awaiting_review');
+    }
     if (open && open.status === 'changes_requested') {
       // The reviewer's comment travels with the refusal (QA pass 8 fresh8-5): the editor who presses
       // Publish learns what to change without opening Reviews. A comment is mandatory on this decision.

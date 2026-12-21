@@ -6229,6 +6229,12 @@ export default {
   'approval.enable_confirm': 'Enable approval? Live content keeps playing. From now on, publishing needs a reviewer.',
   'approval.disable_confirm': 'Disable approval? {n} pending submission(s) will be cancelled. Nothing is auto-published; their drafts and history are kept, and editors can publish them directly afterwards.',
   'approval.toast.saved': 'Approval settings saved.',
+  'approval.stranded_no_reviewer': 'Approval is required, but nobody here can approve anything: no assigned reviewer still has edit or admin access. {n} submission(s) are waiting. Screens keep playing what was last approved. Tick a reviewer below and save, or turn approval off.',
+  'approval.stranded_single_user': 'Approval is required, but only one member has edit or admin access, so nobody can review their changes. Add a second editor or admin and make them a reviewer, or turn approval off. Screens keep playing what was last approved.',
+  'approval.lapsed_reviewers': 'Assigned but no longer able to review (not an editor or admin here): {names}',
+  'approval.toast.left_without_reviewer': 'Content approval is on and nobody can approve now. Assign a reviewer in Content approval below, or turn approval off.',
+  'approval.banner.blocked': 'Content approval is on, but nobody in this workspace can approve. Publishing is waiting.',
+  'approval.banner.open': 'Fix in Members',
 
   // Templates library (#/templates). See frontend/js/views/templates.js. Names, descriptions and
   // labels of templates are third-party text and are never part of these strings.
@@ -11485,6 +11491,9 @@ export default {
   'api.err.upload_failed': 'Upload failed',
   'api.err.upload_partial_one': '{error} ({done} of {n} file were uploaded before this failed)',
   'api.err.upload_partial_other': '{error} ({done} of {n} files were uploaded before this failed)',
+  'api.err.upload_ws_fallback': 'the workspace you started in',
+  'api.err.upload_workspace_changed': 'The workspace was switched in another tab, so this was not uploaded. Switch back to {workspace} and upload it again.',
+  'api.err.upload_workspace_changed_partial': 'Upload stopped after {done} of {n} files: the workspace was switched in another tab. Those {done} are in {workspace}; the rest were not uploaded.',
   'api.err.image_unavailable': 'Image unavailable',
   'api.err.preview_unavailable': 'Preview unavailable',
   'api.err.revision_media_gone': 'The media for this revision is no longer retained',
@@ -11853,6 +11862,7 @@ export default {
   'activity.ev.ai_settings_update': "changed the AI settings",
   'activity.ev.alert_device_offline': "screen went offline (alert sent)",
   'activity.ev.approval_reviewers_changed': "changed the reviewers",
+  'activity.ev.approval_no_reviewer': "left approval with no reviewer",
   'activity.ev.approval_submitted': "submitted for review",
   'activity.ev.approval_withdrawn': "withdrew a review request",
   'activity.ev.audience_settings_updated': "changed the audience settings",

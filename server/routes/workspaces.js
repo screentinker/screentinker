@@ -830,6 +830,23 @@ function memberRef(userId) {
 }
 const maskedAddress = (email) => require('../lib/log-privacy').maskEmail(email);
 
+/*
+ * Approval on, and this member change left nobody who can approve (lib/approvals.js approvalGap): the
+ * change still happens (refusing would keep a departing person's access), nothing about approval
+ * changes, and the answer and the activity log say so, so the admin who made it learns it now
+ * rather than when an editor's publish waits forever. `before` is the gap before the change.
+ */
+function approvalGapNotice(req, ws, before) {
+  let after = [];
+  try { after = require('../lib/approvals').approvalGap(db, ws.id); } catch (_) { return {}; }
+  if (!after.length) return {};
+  if (!before.length) {
+    logActivity(req.user.id, 'approval:no_reviewer', `${ws.name}: approval is required but nobody can approve (${after.join(', ')}); assign a reviewer or turn approval off`, null, getClientIp(req), ws.id);
+  }
+  return { approval_blocked: after };
+}
+const approvalGapNow = (wsId) => { try { return require('../lib/approvals').approvalGap(db, wsId); } catch (_) { return []; } };
+
 // PUT /:id/members/:userId - admin only. Change role.
 router.put('/:id/members/:userId', (req, res) => {
   const ws = loadWorkspace(req, res, true);
@@ -862,12 +879,13 @@ router.put('/:id/members/:userId', (req, res) => {
       return res.status(409).json({ error: 'Cannot demote the last admin' });
     }
   }
+  const gapBefore = approvalGapNow(ws.id);
   db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?')
     .run(newRole, ws.id, req.params.userId);
   if (member.role !== newRole) {
     logActivity(req.user.id, 'workspace:member_role_changed', `${ws.name}: ${memberRef(req.params.userId)} from ${member.role} to ${newRole}`, null, getClientIp(req), ws.id);
   }
-  res.json({ user_id: req.params.userId, role: newRole });
+  res.json({ user_id: req.params.userId, role: newRole, ...approvalGapNotice(req, ws, gapBefore) });
 });
 
 // DELETE /:id/members/:userId - admin only. Removes the workspace_members
@@ -904,6 +922,7 @@ router.delete('/:id/members/:userId', (req, res) => {
   // REST-hook subscriptions) - lib/user-deletion.js releaseWorkspaceMember.
   let released = null;
   const who = memberRef(req.params.userId);   // before the row goes (the account stays; read it first anyway)
+  const gapBefore = approvalGapNow(ws.id);
   db.transaction(() => {
     db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
       .run(ws.id, req.params.userId);
@@ -913,7 +932,7 @@ router.delete('/:id/members/:userId', (req, res) => {
   // Their open dashboards joined this workspace's socket room at connect; take them out of it.
   try { require('../ws/dashboardSocket').dropUserFromWorkspace(req.params.userId, ws.id); } catch (_) { /* best-effort: writes are re-checked live anyway */ }
   logActivity(req.user.id, self ? 'workspace:member_left' : 'workspace:member_removed', `${ws.name}: ${who} (was ${member.role})`, null, getClientIp(req), ws.id);
-  res.json({ success: true });
+  res.json({ success: true, ...approvalGapNotice(req, ws, gapBefore) });
 });
 
 /*
