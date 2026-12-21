@@ -6,7 +6,7 @@
  *   - an imported video wall's waiting panels get "Pair a player" on the wall card,
  *   - the emergency banner counts an organization-wide drill's screens in every workspace,
  *   - a screen whose language a head office playlist overrides gets a hint on the Translate page,
- *   - every new string is in all 13 locale files.
+ *   - every new string is in all locale files.
  */
 
 const { test } = require('node:test');
@@ -42,7 +42,7 @@ test('the Translate page hints when head office overrides a screen language', ()
 test('the new strings are in every locale', () => {
   const dir = path.join(FE, 'i18n');
   const files = fs.readdirSync(dir).filter((f) => /^[a-z]{2}\.js$/.test(f));
-  assert.equal(files.length, 13);
+  assert.equal(files.length, require('../lib/account-prefs').LANGUAGES.length);
   for (const f of files) {
     const s = fs.readFileSync(path.join(dir, f), 'utf8');
     for (const k of ['emergency_now.live_org_one', 'emergency_now.live_org_other', 'translate.screen_head_office']) {

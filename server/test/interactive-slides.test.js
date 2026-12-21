@@ -191,6 +191,7 @@ test('payload: a waiting slide becomes an interactive webpage at its own address
 });
 
 test('the Back bar over a web page speaks the screen\'s language', () => {
+  assert.equal(tap.backLabel('nb-NO'), 'Tilbake');
   assert.equal(tap.backLabel('de'), 'Zurück');
   assert.equal(tap.backLabel('pt-BR'), 'Voltar');
   assert.equal(tap.backLabel('zh-Hans'), '返回');

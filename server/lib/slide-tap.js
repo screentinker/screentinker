@@ -35,7 +35,7 @@ const IDLE_MAX = 3600;
  */
 const BACK_LABELS = Object.freeze({
   en: 'Back', da: 'Tilbage', de: 'Zurück', es: 'Atrás', fr: 'Retour', hi: 'वापस', it: 'Indietro',
-  ja: '戻る', nl: 'Terug', pl: 'Wstecz', pt: 'Voltar', ru: 'Назад', zh: '返回',
+  ja: '戻る', nb: 'Tilbake', nl: 'Terug', pl: 'Wstecz', pt: 'Voltar', ru: 'Назад', zh: '返回',
 });
 function backLabel(lang) {
   const base = typeof lang === 'string' ? lang.toLowerCase().split('-')[0] : '';

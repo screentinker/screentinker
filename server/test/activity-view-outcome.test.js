@@ -133,7 +133,7 @@ test('the raw request actions read as words, not route templates', () => {
 test('no request action is left with a route template in any language', () => {
   const actions = ['POST /api/schedules/', 'PUT /api/walls/:id/devices', 'DELETE /api/walls/:id', 'POST /api/playlists/:id/assign',
     'POST /api/playlists/:id/items', 'POST /api/workspaces/:id/invites', 'POST /api/member-groups/', 'POST /api/provision/pair'];
-  for (const lang of ['en', 'de', 'es', 'fr', 'it', 'nl', 'da', 'pt', 'pl', 'ru', 'ja', 'zh', 'hi']) {
+  for (const lang of require('../lib/account-prefs').LANGUAGES) {
     const { formatAction } = load(locale(lang));
     for (const a of actions) {
       for (const failed of [false, true]) {

@@ -66,7 +66,7 @@ test('verify-j1: the wall editor refits on Add to wall and on a drop, and warns 
 
 const PLURAL_KEYS = ['device.playlist_picker.with_count', 'device.playlist_picker.with_auto',
   'device.copy.toast', 'schedule.group_devices_count', 'wall.grid_summary'];
-const LOCALES = ['en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'da', 'ja', 'zh', 'hi', 'pl', 'ru'];
+const LOCALES = require('../lib/account-prefs').LANGUAGES;
 
 test('verify-j2: the picker reads "1 item", and every locale has both plural forms', async () => {
   const store = new Map([['rd_lang', 'en']]);
