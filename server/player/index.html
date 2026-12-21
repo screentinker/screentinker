@@ -8034,7 +8034,7 @@
       // Preload the next item: top-level like default_content, sent only when an operator chose a
       // stage. Absent (or anything unknown) is Standard, never "off".
       preloadMode = (data.preload_mode === 'off' || data.preload_mode === 'images' || data.preload_mode === 'all') ? data.preload_mode : null;
-      if (preloadStage() !== 'all') releaseVideoWarm();
+      if (preloadStage() !== 'all' && !videoLookaheadAllowed()) releaseVideoWarm();   // #1240: a clip warmed near the end stays while allowed
       setTimeout(maybeReportPreload, 0);   // after this payload also set its wall / group sync
       if (data.orientation) {
         // On BrightSign, rotate the OUTPUT first. Video decodes onto a hardware plane the DOM
@@ -9182,6 +9182,7 @@
       clearZoneTimers();
       if (typeof endZonePlays === 'function') endZonePlays();   // the zones' last items leave the screen
       zoneState = null;
+      if (typeof releaseZoneVideoWarm === 'function') releaseZoneVideoWarm();   // #1240: a zone clip loaded ahead
       stopWallZones();
       const container = document.getElementById('playerContainer');
       if (container) {
@@ -9555,6 +9556,130 @@
       if (!w || !w.el || w.key !== key) { releaseVideoWarm(); return null; }
       videoWarm = null;
       return w;
+    }
+    /*
+     * #1240: video into video with a Transition, on Standard. The next clip used to load only at
+     * the change, so the outgoing clip's last frame stood still for that load before the wipe began
+     * (the reporter: "waits for the video to end, pauses, runs the transition"). Measured in
+     * headless Chrome on a desktop with 5 MB 1080p clips: about 0.2 s full screen and in a zone,
+     * against under 0.08 s with the clip loaded ahead; a TV stick takes longer. A wipe into a clip
+     * is the one change that wants the clip coming in ready while the outgoing frame is still up,
+     * so for that change only the next clip starts loading nearEndWarmS() seconds before the current one
+     * ends, in one hidden element (full screen: the one "Images and videos" uses, warmNextVideo).
+     *
+     * Allowed: "Images and videos" (chosen), and Standard where the browser says it has at least
+     * 4 GB (navigator.deviceMemory). "Off" and "Images only" chose less. A browser that does not
+     * report its memory, or a small device (a 2 GB TV stick), keeps loading at the change, as
+     * before: there a second decoder for the last seconds of a clip can cost the clip on screen.
+     * Never where a second clip is never warmed (videoWarmBlocked: Vega, a wall, group sync, video
+     * played natively).
+     */
+    // A function, not a const: zones can render from the cold-start restore, above this line.
+    function nearEndWarmS() { return 3; }
+    function videoLookaheadAllowed() {
+      if (videoWarmBlocked()) return false;
+      if (preloadMode === 'all') return true;
+      if (preloadMode !== null) return false;
+      const mem = (typeof navigator !== 'undefined' && navigator) ? Number(navigator.deviceMemory) : 0;
+      return mem >= 4;
+    }
+    function itemWantsWipe(it) {
+      const t = it && it.transition;
+      return !!(t && Array.isArray(t.effects) && t.effects.length && transitionRuntimeReady());
+    }
+    function isPlainVideoItem(it) {
+      return !!(it && typeof it.mime_type === 'string' && it.mime_type.indexOf('video/') === 0
+        && it.mime_type !== 'video/youtube' && it.mime_type !== 'video/hls');
+    }
+    // Calls onNear() once, when `video` is within nearEndWarmS() seconds of its end (or at once for a
+    // shorter clip), unless stillCurrent() says it has left the screen by then.
+    function onNearVideoEnd(video, stillCurrent, onNear) {
+      const check = () => {
+        if (!stillCurrent()) { video.removeEventListener('timeupdate', check); return; }
+        const d = Number(video.duration);
+        if (!isFinite(d) || !(d > 0) || d - (Number(video.currentTime) || 0) > nearEndWarmS()) return;
+        video.removeEventListener('timeupdate', check);
+        onNear();
+      };
+      video.addEventListener('timeupdate', check);
+    }
+    // Full screen, Standard: warm the next clip near the end of this one when the change into it
+    // wipes. ("Images and videos" warmed it at the mount already.)
+    function armNearEndVideoWarm(video) {
+      if (video.loop || !videoLookaheadAllowed()) return;
+      onNearVideoEnd(video, () => currentVideoEl === video, () => {
+        if (!videoLookaheadAllowed()) return;
+        const nextIdx = commitNextIndex(currentIndex);   // committed, so the change plays this same item
+        if (nextIdx < 0 || nextIdx === currentIndex) return;
+        const it = playlist[nextIdx];
+        if (isPlainVideoItem(it) && itemWantsWipe(it)) warmNextVideo(it);
+      });
+    }
+    // zoneNextActive without moving the zone on: a shuffle bag is drawn from a copy.
+    function zonePeekNext(items, from, zoneId) {
+      const had = Object.prototype.hasOwnProperty.call(zoneOrderState, zoneId);
+      const saved = zoneOrderState[zoneId];
+      if (saved) zoneOrderState[zoneId] = Object.assign({}, saved, { bag: Array.isArray(saved.bag) ? saved.bag.slice() : saved.bag });
+      try { return zoneNextActive(items, from, zoneId); }
+      finally { if (had) zoneOrderState[zoneId] = saved; else delete zoneOrderState[zoneId]; }
+    }
+    /*
+     * #1240 in a zone: a zone crossfades into a clip only once that clip has loaded, so the
+     * outgoing clip's last frame stood still for the load first (about 0.2 s for a 5 MB 1080p clip
+     * on a desktop). As full screen (armNearEndVideoWarm, same rules: videoLookaheadAllowed), the
+     * next clip of a zone whose change into it fades is loaded nearEndWarmS() seconds before the current
+     * one ends, in a hidden element that showZoneItem then moves into its layer. One such clip for
+     * the whole screen at a time; one not taken is dropped after a while. The slot lives on the
+     * function object, not in a `let`: the cold-start restore can render zones from above this line.
+     */
+    function releaseZoneVideoWarm() {
+      const w = releaseZoneVideoWarm.cur;
+      releaseZoneVideoWarm.cur = null;
+      if (!w) return;
+      clearTimeout(w.timer);
+      try { w.el.pause(); w.el.removeAttribute('src'); w.el.load(); w.el.remove(); } catch (e) {}
+    }
+    // The clip warmed for this zone's item `a` (the caller mounts it), or null. A warm this zone
+    // holds for anything else is dropped.
+    function takeZoneVideoWarm(div, a) {
+      const w = releaseZoneVideoWarm.cur;
+      if (!w || w.div !== div) return null;
+      if (!isPlainVideoItem(a) || a.widget_id || w.src !== mediaUrl(a) || w.el.error) { releaseZoneVideoWarm(); return null; }
+      releaseZoneVideoWarm.cur = null;
+      clearTimeout(w.timer);
+      return w.el;
+    }
+    function zoneItemFades(it) {
+      const t = it && it.transition;
+      return !!(t && Array.isArray(t.effects) && t.effects.length);
+    }
+    function armZoneNearEndWarm(zone, div, items, index, video) {
+      if (div.__stOverlay || !videoLookaheadAllowed()) return;
+      const shown = div.__stItem;
+      onNearVideoEnd(video, () => div.__stItem === shown && div.contains(video), () => {
+        if (!videoLookaheadAllowed()) return;
+        const cur = releaseZoneVideoWarm.cur;
+        if (cur && cur.div !== div && cur.div.isConnected !== false) return;   // another zone holds the one slot
+        const n = zonePeekNext(items, index + 1, zone.id);
+        if (n < 0) return;
+        const it = items[n % items.length];
+        if (!isPlainVideoItem(it) || !zoneItemFades(it)) return;
+        const src = mediaUrl(it);
+        if (!src || src === mediaUrl(shown)) return;
+        if (cur && cur.div === div && cur.src === src) return;
+        releaseZoneVideoWarm();
+        try {
+          const v = newVideoElement();
+          v.muted = true; v.playsInline = true; v.preload = 'auto';
+          v.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px';
+          // security-ok(url-sink): mediaUrl(it), the same source showZoneItem sets on this item's <video>
+          v.src = src;
+          document.body.appendChild(v);
+          const rec = { div: div, src: src, el: v, timer: 0 };
+          rec.timer = setTimeout(() => { if (releaseZoneVideoWarm.cur === rec) releaseZoneVideoWarm(); }, (nearEndWarmS() + 15) * 1000);
+          releaseZoneVideoWarm.cur = rec;
+        } catch (e) { /* the change loads it then, as before */ }
+      });
     }
     // Plain hard-cut mount: tear down the outgoing frame, show the incoming image, arm the dwell.
     function mountImage(img, item) {
@@ -10234,8 +10359,10 @@
           role: wallConfig ? (wallConfig.is_leader ? 'leader' : 'follower') : (groupSync ? 'group' : 'solo'),
         });
         // 'all' warms the next item from a video too. Other stages keep the old rule (images only
-        // look ahead from an image), so Standard behaves exactly as before.
+        // look ahead from an image); Standard adds only the clip a wipe goes into (#1240).
         if (preloadStage() === 'all') preloadNextImage();
+        // #1240: a wipe into the next clip finds it loaded. typeof: tests extract this function alone.
+        else if (typeof armNearEndVideoWarm === 'function') armNearEndVideoWarm(video);
       };
       // First PRESENTED frame reached (or fallback/watchdog): wipe if we have from+to, else hard-cut.
       const onFirstFrame = () => {
@@ -11025,6 +11152,9 @@
       const a = items[index % items.length];
       div.__stIdx = index % items.length;   // #790: renderZones keeps this place on a revision-only change
       div.__stItem = a;
+      // #1240: this item's clip, when it was loaded ahead near the end of the last one (a warm this
+      // zone holds for anything else is dropped here). typeof: showZoneItem is extracted in tests.
+      const warmedClip = (typeof takeZoneVideoWarm === 'function') ? takeZoneVideoWarm(div, a) : null;
       // Scheduled zones must cycle (even a lone active item) so windows re-evaluate
       // at each transition rather than a loop ignoring the window end.
       const multi = items.length > 1 || items.some(it => (it.schedules && it.schedules.length) || it.play_from || it.play_until || it.play_when);
@@ -11062,6 +11192,7 @@
         && a.mime_type !== 'video/youtube' && a.mime_type !== 'video/hls' && div.children && div.children.length > 0)
         ? Math.max(150, Math.min(3000, Number(zt.durationMs) || 800)) : 0;
       let host = div;
+      let revealLayer = null;   // the fade's reveal, for a clip that loaded before it was mounted (#1240)
       if (fadeMs) {
         const prior = Array.prototype.slice.call(div.children);
         // The outgoing media stays on screen through the fade, but must not move the zone on, and
@@ -11101,6 +11232,7 @@
           if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(go));
           else setTimeout(go, 16);
         };
+        revealLayer = reveal;
         // load/loadeddata/error don't bubble, but they do reach an ancestor's capture listener.
         // An iframe inserted before its src/srcdoc is set (a bundle, while its document is fetched)
         // fires `load` for about:blank first: that is not the content.
@@ -11208,8 +11340,9 @@
           }
         }
       } else if (isVideo) {
-        const video = newVideoElement();
-        video.src = src;
+        // A clip loaded ahead (#1240) is moved here from where it waited, with its source set.
+        const video = warmedClip || newVideoElement();
+        if (!warmedClip) video.src = src;
         video.autoplay = true;
         // Propagate the overlay latch from the container: this same function renders BOTH real
         // zones and the synthetic '__trigger__' zone, and audio suppression must be able to tell
@@ -11262,6 +11395,10 @@
         setTimeout(() => {
           try { if (video.paused && video.isConnected !== false) { video.muted = true; video.play().catch(() => {}); } } catch (e) {}
         }, 2000);
+        // A clip loaded ahead already fired 'loadeddata', which the fade waits for: fade it in now.
+        if (revealLayer && video.readyState >= 2) revealLayer();
+        // #1240: the next clip loads near the end of this one when the change into it fades.
+        if (multi && typeof armZoneNearEndWarm === 'function') armZoneNearEndWarm(zone, div, items, index, video);
       } else {
         const img = document.createElement('img');
         img.src = src;
