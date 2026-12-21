@@ -4403,6 +4403,7 @@ export default {
   'widget.toast.deleted': 'Widget deleted',
   'widget.toast.preview_failed': 'Preview failed',
   // Widget types
+  'widget.type.slide.name': 'Slide',
   'widget.type.clock.name': 'Clock',
   'widget.type.clock.desc': 'Digital clock with date',
   'widget.type.weather.name': 'Weather',
