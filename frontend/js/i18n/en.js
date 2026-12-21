@@ -2188,6 +2188,7 @@ export default {
   'library.nav.new_folder': 'New folder',
   'library.nav.recent': 'Recently added',
   'library.nav.recent_note': 'Recently added: the last {days} days.',
+  'library.nav.root': 'Root',
   'library.nav.unused': 'Unused',
   'library.next_page': 'Next page',
   'library.page_n': 'Page {n}',

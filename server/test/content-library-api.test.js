@@ -177,6 +177,24 @@ test('the navigation counts match the lists they label', async () => {
   assert.deepEqual([s.all, s.recent, s.unused], [2, 1, 1], 'expired is outside every count, as it is outside the default list');
 });
 
+test('the library root lists only unfiled items as files move in and out', async () => {
+  const ids = [mk('a.png'), mk('b.mp4', { mime: 'video/mp4' })];
+  mk('page-1.png', { extra: { folder_id: 'f-lib' } });
+  mk('expired.png', { extra: { expires_at: 1 } });
+  mk('other.png', { extra: { workspace_id: 'ws-lib-other' } });
+  async function checkRoot(expected) {
+    const page = (await get('/content?envelope=1&folder_id=root&sort=name')).json;
+    assert.deepEqual(page.items.map((c) => c.id), expected);
+    assert.equal(page.total, expected.length);
+  }
+  await checkRoot(ids);
+  assert.equal((await post('/content/batch/move', { ids, folder_id: 'f-lib' })).status, 200);
+  await checkRoot([]);
+  assert.equal((await post('/content/batch/move', { ids, folder_id: null })).status, 200);
+  await checkRoot(ids);
+  db.prepare('DELETE FROM content WHERE workspace_id = ?').run('ws-lib-other');
+});
+
 test('status filter: ready, in review, needs attention, expired; nothing else is accepted', async () => {
   const now = Math.floor(Date.now() / 1000);
   mk('ready.png');
