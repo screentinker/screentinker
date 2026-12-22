@@ -24,7 +24,107 @@ fetching data (#790); and the Discord users who asked about the 40-element slide
 reported the pause between videos (#1240) and the full Android TV disk (#1263), and asked for
 installable iPhone builds (#1270).
 
-<!-- CHRISTMAS-PLUGINS-SECTION -->
+### 🎄 A Christmas gift: TimeTinker and HolidayTinker (optional plugins)
+
+TimeTinker and HolidayTinker are two free, open-source (MIT) plugins, given to the ScreenTinker
+community for Christmas. They are **optional and experimental**, made for **local and self-hosted
+installations**, and they are **not part of the core product**: nothing in this section changes what
+a ScreenTinker server does until an administrator deliberately turns the plugins on. They are **not
+enabled on ScreenTinker Cloud** (the hosted service runs with plugins switched off).
+
+- **TimeTinker 1.2.1-experimental: time capsules.** Collect messages and predictions now and reveal
+  them on a date you choose, for example next Christmas. A campaign moves from draft to collecting,
+  sealed, scheduled, revealed and archived; the reveal runs on the server's clock and survives
+  restarts. Guests take part from their phone by scanning a QR code on a screen: they choose a
+  question, write a message, pick who may see it, give consent and get a receipt and a countdown.
+  Moderators approve, reject, hide or restore entries; predictions keep their original text and can
+  be voted on after the reveal (a show of hands, not verified voting). Signed-in members can also keep
+  personal capsules that only they can open. Screens get six widgets: countdown, scan to take part,
+  reveal, then and now, leaderboard and memories, plus a Christmas snow globe for festive campaigns.
+  Templates include Christmas, New Year's Eve, graduation, anniversary, family memories and more.
+- **HolidayTinker 0.12.0-experimental: Christmas on your screens.** Thirteen scenes and a "whole
+  experience" that follows a Christmas schedule: countdowns, an animated cabin fireplace with
+  stockings, a tree, a photo wall, a message wall, a dinner countdown, trivia and games, memories,
+  North Pole Operations and a Christmas morning reveal, in four themes (Classic, Winter Wonderland,
+  North Pole Operations, Cozy), landscape or portrait. Guests can join from their phones for messages
+  (always held for approval), trivia, polls, bingo, Guess Who, a dinner poll and Secret Santa; guest
+  participation is off until an editor turns it on. Memories can be typed in, kept from this year's
+  messages, or copied from a TimeTinker public archive. "The Five-Minute Christmas" demo runs with
+  fictional data. Optional extras, all off by default: a live Christmas radio stream, the NORAD Tracks
+  Santa website in a frame (experimental) and a QR code to noradsanta.org.
+- **One Christmas soundtrack across a run of plugin screens (core).** Consecutive full-screen
+  HolidayTinker and TimeTinker items in a playlist share one music bed instead of restarting it on
+  every item: Android, Tizen and the native Linux, Windows and macOS players receive it as a slide
+  music bed (when the player declares `playback.slide_audio`), and the web player (browsers,
+  BrightSign, Raspberry Pi kiosk) plays it under the usual mute, wall and emergency rules. Zones,
+  multizone layouts, walls, interrupts, Roku and embedded players are excluded, and an Android app too
+  old to declare the bed keeps the page's own audio (server/lib/festive-audio.js,
+  docs/player-parity.md). Plugins get a `playlistAudio()` hook and `ctx.playerAudio` for this
+  (docs/plugins.md) (#1283).
+
+**Turning them on.** Both plugins ship in the repository's `plugins/` folder, so they are inside the
+3.5.0 Docker image and any git upgrade, but they stay inert behind two gates: the server must run
+with `PLUGINS_ENABLED=true` (otherwise the plugin loader never scans for plugins and the plugin APIs
+answer 404), and a platform administrator must enable each plugin under Admin > Plugins, followed by
+a restart (`plugin_state.enabled` defaults to 0; no migration enables them). On an instance that
+already runs with `PLUGINS_ENABLED=true`, they appear in that list as disabled entries and nothing
+reaches users until they are enabled. See plugins/timetinker/README.md and
+plugins/holidaytinker/README.md.
+
+**Where the data lives.** Each plugin keeps its data in `$DATA_DIR/plugin-data/<plugin>` (a 0700
+directory), not in the main ScreenTinker database: TimeTinker in its own SQLite file (with seven
+daily snapshots), HolidayTinker in one JSON file per workspace plus a photo folder. Disabling a
+plugin keeps its data; re-enabling restores it. ⚠️ **`scripts/backup.sh` does not back up plugin
+data** and it is not in the organisation export: use each plugin's own backup and restore tools.
+Workspaces stay isolated (another workspace's ids answer 404), and deleting a workspace removes its
+plugin data (with a 7-day sweep for leftovers).
+
+**Privacy.** The plugins' server code makes no outbound requests, sends no telemetry or analytics and
+uses no AI; QR codes and fonts are local. Guests' messages need their consent and a moderator's
+approval (moderation can be switched off per TimeTinker campaign, and that change is audited);
+TimeTinker entries are private by default, public display and reuse in a public archive are separate
+opt-ins, and a TimeTinker participant key is stored only as a keyed hash. HolidayTinker removes guest
+messages and sessions after a retention period (30 days by default, 1 to 400 days). Only editors
+upload photos to HolidayTinker (JPEG, PNG or WebP, 8 MB and 40 MP at most); each is re-encoded
+without EXIF or location data and the original is deleted. The optional radio and NORAD frame are
+fetched by the screen itself, so those providers see the screen's IP address and browser. Pages
+cached by players do not carry guest names or entry text; display codes and the household name do
+appear in them.
+
+**Security.** Dashboard APIs run behind ScreenTinker's sign-in, tenancy and scoped-role checks, with
+each plugin checking roles per action (viewers see only approved items; deleting, restoring with
+"replace everything", rotating codes and the Secret Santa draw are admin actions; TimeTinker personal
+capsules are private to their owner even from workspace admins). Screens and phones use a no-login
+door with a per-sender rate limit (240 a minute), a 16 KiB body limit, the workspace LAN fence and
+purpose-bound codes, so screens and phones on the public internet are refused unless an
+administrator lists their addresses in the LAN fence. A person limited by a scoped role (#1192) is
+refused the plugins entirely. Member groups only hide a plugin's sidebar link; they do not restrict
+its API. Screens send their display code in the page address (`?k=`), so it can appear in proxy
+logs; codes can be rotated. Plugins run inside the server process with full privileges (they are
+trusted code, not a sandbox: docs/plugins.md).
+
+**Compatibility and limits.** The screen code is ES5 (checked in the tests), but the plugins have
+been tested in desktop Chrome and on one Android tablet only, **not yet on TVs, BrightSign, Raspberry
+Pi or Fire TV**; on weak players use the Low power or Static quality setting (the HolidayTinker demo
+page is about 2.3 MB, 1.7 MB compressed, with its artwork inlined). Roku and e-paper show a still.
+Screens poll for updates (every 20 s, 4 s during games, for HolidayTinker; 30 s for TimeTinker), so
+guest content needs the server; the decorative scenes keep running from the last known clock. After
+upgrading a plugin, re-save its widgets so players fetch the new page. Other limits: text only in
+TimeTinker, no guest photo uploads in HolidayTinker, English-only plugin dashboards, copies between
+the plugins are not live (use Reconcile after deletions), and the TimeTinker reveal is scheduled, not
+cryptographically time-locked. Full lists: plugins/holidaytinker/docs/KNOWN-LIMITATIONS.md and
+plugins/timetinker/docs/RELEASE-NOTES.md.
+
+**Artwork and licence.** The plugins are MIT licensed like the rest of ScreenTinker and add no
+new dependencies. Their bundled illustrations (HolidayTinker's cabin, stockings, lakeside tree and
+observatory; TimeTinker's snow globe) are AI-generated work, cleared by the project owner for
+distribution with the plugins (plugins/holidaytinker/packs/christmas/assets/PROVENANCE.md,
+plugins/timetinker/docs/ASSETS.md). No audio, fonts, logos or NORAD artwork are bundled.
+
+**Tests.** 21 plugin test files (TimeTinker unit, lifecycle, privacy, snapshot, restore and browser
+tests; HolidayTinker unit, end-to-end, privacy, memories and browser tests; a cross-plugin family
+lifecycle) plus festive-audio and playlist-audio tests; with plugins off, both prove there is no API,
+no kiosk door and no storage. Browser tests skip themselves when Chrome is missing.
 
 ### ⚠️ Security
 

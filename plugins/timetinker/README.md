@@ -87,7 +87,7 @@ version.
 
 Guides: [operator](docs/OPERATOR.md), [participant](docs/PARTICIPANT.md),
 [privacy and retention](docs/PRIVACY.md), [architecture](docs/ADR-0001-architecture.md),
-[testing](docs/TESTING.md), [release notes](docs/RELEASE-NOTES.md).
+[testing](docs/TESTING.md), [release notes](docs/RELEASE-NOTES.md), [artwork provenance](docs/ASSETS.md).
 
 ## Licence
 
