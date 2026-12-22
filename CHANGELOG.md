@@ -1,9 +1,82 @@
 # Changelog
 
-## Unreleased
+## 3.5.0
+
+3.5.0 is the Christmas release. Its core is about who can do what and how screens come on the air:
+a member group can now be limited to some content folders and playlists, screens can add themselves
+to a workspace on first boot with an enrollment key, and players keep about a week of proof of play
+while offline. It also brings smoother video-to-video changes on the web player, steadier video
+walls, a storage report and USB or SD card media storage on Android, an opt-in WebView2 web engine
+for the native Windows player, Norwegian Bokmål, and the fixes from the 3.4.1 release review
+(backups, upgrades, scale-out replicas, and screens that lost their pairing on a slow reconnect). It
+also ships two optional Christmas plugins, described in their own section below.
+
+Thanks to our outside contributors: **@stoivo** authored 6 of the 129 commits in this release
+(#1287-#1291: Norwegian Bokmål, links from playlist items to their sources, the Root folder in the
+Content Library); **@airsay** authored 4 (#1278, #1279: honest proof of play on price checkers and the
+local cover command); **@be090129** authored 3 (#1272-#1274: the Samsung Tizen 4.0 media cache, AVPlay
+and codec reporting); and **@Omniflux** authored 1 (#1280: Android screenshots of the native 4K video
+plane). Thanks also to **@gelir95**, whose custom roles request (#1153) led to scoped roles (#1192);
+**@HenriqueSantosAzevedo** for the device provisioning discussion (#321) behind zero-touch enrollment
+(#1194); **@katelyp** for asking for a week of offline proof of play (#1252); **@AndyN7** for the
+YouTube live report on the Windows player (#1281); **@olchinga-de** for the slide that glitched while
+fetching data (#790); and the Discord users who asked about the 40-element slide cap (#1277),
+reported the pause between videos (#1240) and the full Android TV disk (#1263), and asked for
+installable iPhone builds (#1270).
+
+<!-- CHRISTMAS-PLUGINS-SECTION -->
+
+### ⚠️ Security
+
+- **The screen list no longer hands out an embedded panel's claim secret.** `GET /api/devices` and
+  `GET /api/devices/:id` returned it to every workspace member, viewers and read-only API tokens
+  included. Until the panel first claimed, that value could be redeemed for the panel's device
+  token. It is now withheld with the other device credentials (9bbfdc1a).
+
+### ⚠️ Upgrade notes and behaviour changes
+
+- **Database migrations run on start:** member groups gain a scope (`member_groups.scope_mode`,
+  default "All of the workspace", so existing groups behave exactly as before) and a
+  `member_group_scopes` table (#1296); screens gain a `webview2` setting, off (#1295); Android
+  storage figures (#1263) and trigger and cover rows in the play log (#1278) get new columns.
+- **Scale-out replicas now copy member groups,** their members and their scopes. A replica answers
+  reads of a copied workspace itself, so hidden pages from 3.4.0, and the new folder and playlist
+  limits, now also apply to what a replica serves (#1296).
+- **Slides over the limit are refused, not cut.** A save or publish over the per-slide bounds answers
+  `422 SLIDE_TOO_LARGE`, naming the slide and the counts, instead of silently dropping elements. A
+  slide widget created directly through `/api/widgets` with more than 40 elements is now refused at
+  the default instead of stored and cut at 40 (#1294).
+- **Content approval:** `PUT /api/approvals/settings` answers `400 no_reviewer` to a save that leaves
+  no reviewer while approval stays on. A member role change or removal that leaves nobody able to
+  approve still succeeds, answers `approval_blocked` and is logged (#1271, c9e1cfc4).
+- **`scripts/backup.sh` now fails loudly.** A failed run exits 1 (it used to exit 0), publishes
+  nothing, keeps every earlier set and skips retention; an overlapping run exits 75. It reads
+  `DATA_DIR`, `DB_PATH`, `UPLOADS_DIR`, `CERTS_DIR` and `JWT_SECRET` from its environment, the
+  systemd unit or `server/.env`, and fails rather than back up the in-checkout copy when it cannot
+  tell where the data is. Monitoring that watches its exit code may now see failures that used to be
+  silent. Retention prunes only its own `remote_display-<timestamp>` copies; `upgrade.sh`'s
+  pre-upgrade copies are left to you (6b14480a, 9fc1b2e2, 82aa1ca1; README, docs/operations.md).
+- **Recent incidents on the device page** no longer list brief reconnects or our own restarts as
+  network problems (#1266, see Changed).
+- **The week-long offline queue needs the updated player** on Android, Tizen, BrightSign and the
+  native Pi/Windows players; the web player updates with the server (#1269).
+- **Test servers on a screentinker.com subdomain** (an `APP_URL` other than www), or any server with
+  `SEO_NOINDEX` set, send `X-Robots-Tag: noindex` and withdraw the sitemap. Production, customer
+  domains and self-hosted servers are unchanged (#1293).
 
 ### Added
-- **Zero-touch enrollment (#1194).** A workspace admin makes an enrollment key under Settings,
+
+- **Roles limited to some folders and playlists (#1192).** A member group's new "What they can
+  reach" setting can be "Only these folders and playlists": its editors and viewers then see and
+  change only content in the granted folders (and the folders below them) and the granted playlists.
+  Everything else answers 404 as if it did not exist, through every path, their API tokens and MCP
+  included, and other dashboard areas are refused (403 `scope_restricted`). In this first phase they
+  cannot create, delete or assign playlists, edit smart rules, or approve, and a content change that
+  would alter what a smart playlist outside their reach selects is refused. The dashboard hides the
+  controls they would be refused. Workspace admins, organization owners and admins, and platform
+  staff are never limited; a limited group with nothing granted reaches nothing. Existing groups stay
+  on "All of the workspace" (#1296, docs/scoped-roles.md, docs/member-groups.md).
+- **Zero-touch enrollment (#1194, #1297).** A workspace admin makes an enrollment key under Settings,
   Zero-touch enrollment (or `POST /api/enrollment-keys` with a full-scope token), with an optional use
   limit, expiry, default group, playlist and name pattern. A player started with the key adds itself to
   the workspace on first boot, with no pairing code: the web player at `/player#enroll=<key>`, the
@@ -17,7 +90,130 @@
   only "Low disk space: 0 MB free". A new **Media storage** control (Device Info tab) moves the media to
   a USB drive or SD card; the player falls back to internal storage when the drive is missing and
   moves back when it returns. Some TVs do not let apps use USB drives: see
-  docs/android-troubleshooting.md. Needs the updated Android player.
+  docs/android-troubleshooting.md. Needs the updated Android player (#1263).
+- **Opt-in WebView2 web engine for the native Windows player (new, off by default).** The Windows
+  build's web engine (QtWebEngine) cannot play H.264, so YouTube live streams stay black. The player
+  now says so, and the device page shows "This player's web engine cannot play H.264 video" with a
+  link to the workarounds. A new per-screen switch on the device page (Windows players only; also the
+  `web_engine` admin config or the `ST_WEB_ENGINE` environment variable) shows full-screen YouTube
+  items, HTML bundles and web page widgets in Microsoft Edge WebView2 instead. Zones, slides, walls,
+  groups and rotated screens stay in QtWebEngine, and any WebView2 failure falls back to it. This is
+  early: it has not yet been proven on real Windows screens (#1295, #1281, docs/windows-webview2.md,
+  docs/windows-native-player.md).
+- **Larger slides on capable players.** `SLIDE_MAX_ELEMENTS` sets how much one slide holds, as one of
+  three presets: 40 elements (the default, unchanged, for every player), 120 (x86 mini PCs, recent
+  Android boxes, Pi 4/5) or 400 (strong players only). Text fields and media references scale with it.
+  The editor reads the limit from the server, warns past 40 and stops at the real limit. Lowering the
+  setting never cuts saved decks (#1294, #1277, docs/slides-editor.md).
+- **Native player: log another app's window over the player.** On a price checker or kiosk, the
+  store's own app can tell the native player's local control API `cover_start` and `cover_end`: the
+  item underneath is closed as cut short, the covering window gets its own play row, and the loop
+  moves on or replays when it lifts. Emergency alerts and full-screen trigger overlays now also close
+  the item they cut into as not completed, and each trigger item gets its own play row. Proof-of-play
+  reports leave covers out unless asked (`?include_covers=1`) (#1278, #1279,
+  docs/play-logs-overlays.md).
+- **Norwegian Bokmål** for the dashboard, weather forecasts and interactive slide navigation (#1287).
+- **Playlists link to their sources.** A playlist published from Slides says so and links to its
+  deck ("Go to Slides"); item rows link to the nested playlist, the original image in its library
+  folder, the widget editor, and for a reused slide, that exact slide in its deck. Links respect
+  hidden pages (#1288, #1290).
+- **A Root folder in the Content Library** for files that are in no folder, with breadcrumbs that
+  start at Root and accept drops (#1291).
+- **Android: screenshots of the native 4K video plane.** With "native 4K video" on, the in-app
+  screenshot showed black over the video; it now reads the frame with PixelCopy and layers it with
+  what is drawn above and below. Needs the updated Android player (#1280).
+- **Samsung Tizen 4.0 and older TVs report which video codecs they lack** (AV1, VP9, HEVC), so the
+  H.264 copies from 3.4.0 reach them automatically (#1274).
+- **Pricing and comparison pages.** `/pricing` opens with a four-way comparison of Yodeck™,
+  OptiSigns™, ScreenTinker Cloud and self-hosted ScreenTinker for the number of screens you enter,
+  with or without SAML SSO, monthly or annual, including any running sale exactly as checkout charges it.
+  Self-hosted shows a $0 software fee apart from your own operating estimate. New `/compare/` hub
+  and pages (ScreenTinker vs Anthias vs Xibo, switching from Yodeck, reusing a Yodeck Raspberry Pi,
+  signage without per-screen fees), plan data from one verified source, and a new `/llms-full.txt`
+  next to an updated `llms.txt` and the per-page Markdown copies. The hosted signup records where a
+  new account came from (first and last referring site, landing page, UTM tags), first party only
+  and nothing at all under Global Privacy Control or Do Not Track; the privacy policy says so.
+  ScreenTinker trademark notices are added; Yodeck and OptiSigns are trademarks of their owners
+  (#1293, docs/seo/).
+- **iPhone and iPad builds to TestFlight from CI,** with cloud signing and no Mac needed, for the
+  player and ScreenTinker Manager. The iOS player gets an app icon (#1270, docs/ios-testflight.md).
+
+### Changed
+
+- **Video-to-video transitions on the web player no longer pause.** When the next item is a video
+  with a transition, the player starts loading it 3 s before the current clip ends, now also in
+  zones. The gap before a crossfade drops from about 200 to 300 ms to about 50 to 80 ms full screen
+  (about 80 ms in a zone). It always applies on the "Images and videos" preload setting, and on
+  Standard where the device reports at least 4 GB of memory; never on Off or "Images only", nor on
+  Vega, walls, group sync, SSSP or BrightSign native video. A transition can no longer switch itself off for the rest of a session after one
+  early probe, and a transition that hard-cuts logs why in the device log (#1298, #1262, #1265;
+  #1240, docs/player-preload.md).
+- **Video walls hold together.** Web-player wall followers now lock onto the leader's
+  server-disciplined clock and coast between ticks instead of chasing each relayed tick. On a 3x3
+  wall the median offset from the leader fell from 37.5 ms to 4.2 ms, with 99.9% of frames within
+  one frame. The clock filter also helps group sync (#1268).
+- **Offline proof of play keeps about a week, not 9 hours:** 50,000 plays instead of 2,000, in a
+  compact format (about 1.3 MB a week), uploaded in batches of 500, on Android, the web player,
+  Tizen, BrightSign and the native players (#1269, #1252).
+- **Recent incidents are real incidents.** A reconnect under 60 s is recorded quietly as "Connection
+  dropped for Xs and came back", not as a router or network problem; a reconnect caused by a server
+  restart or by most of the fleet dropping at once is "ScreenTinker server restart or maintenance";
+  three or more short drops in 15 minutes become one "Unstable connection" incident. The device page
+  counts the quiet ones on one muted line. A web player reloading no longer logs "Screen off / sleep"
+  (#1266, troubleshooting guide).
+- **Dependencies:** the server's minor and patch updates (AWS SDK, SimpleWebAuthn,
+  express-rate-limit, jimp, minimatch, nodemailer, Stripe and others), CI actions, and helmet 8 to 9,
+  a major version that needs Node 22 (the server already requires 22.14 or later) (#1259, #1260,
+  #1261, #1264).
+- **Docs:** Samsung Seller Office submission notes after the V2.5.1 rejection and the 3.3.2
+  resubmission (#1284, tizen/STORE-SUBMISSION.md).
+
+### Fixed
+
+- **LG webOS video read as Blank.** LG panels play video on a hardware plane that screenshots as
+  opaque black, so screen verification raised Blank incidents during every video. The player now
+  sends the "cannot be captured" card there, and the server ignores a flat black frame from an LG
+  web player while a video plays (#1258, docs/screen-verification.md).
+- **Live data on slides no longer flashes black on video walls.** A data-source update re-rendered
+  the whole slide instead of patching the changed value in place, and more than ten changed values
+  always reloaded (#1267, #790).
+- **Offline proof of play is no longer lost when the server does not answer.** Players cleared a sent
+  batch after 4 s, reply or not; they now keep it until the server's reply names the plays it stored,
+  and resend without double counting. Scale-out replicas keep a partly stored batch until the
+  primary has all of it (2e19a467, 80f495d8; #1252).
+- **Screens no longer lose their pairing on a slow reconnect.** The web, Android and native players
+  treated the server's "register first, keep your identity" answer as a refusal and unpaired, and
+  every player sent live plays before it was registered, which the server refuses. Tizen TVs now
+  reconnect after the server closes the socket, with backoff, but not after a definite refusal
+  (29badc10, 0834d54f, 31fabaec, 067cdcb6, df7bf00d).
+- **Scale-out replicas:** a stalled primary no longer makes a replica tell screens "Invalid device
+  token", and native players behind a replica cache media again (the proxied responses lost their
+  Content-Length) (f767a9d8, 88e87194, 80f495d8, docs/scale-out.md).
+- **`scripts/upgrade.sh` puts the previous release and its dependencies back** when the install fails
+  part way (a registry timeout used to leave a server that could not start), restores a saved
+  dependency tree only for the attempt that saved it, and never saves a killed attempt's half tree as
+  the previous one (e1960f48, 99975542, ed8bb4a0, docs/operations.md).
+- **`scripts/backup.sh`** no longer deletes the first of two runs in the same minute, backs up the
+  server's real data when `DATA_DIR` is elsewhere, reads quoted systemd values, and prunes correctly
+  with a space in `BACKUP_DIR` (6b14480a, 9fc1b2e2, 82aa1ca1).
+- **Content approval with nobody to approve:** the last reviewer can no longer be removed in the
+  approval settings while approval is on, and when a member change leaves nobody able to approve,
+  the approval card, the Members page and an admin banner say so, and a publish waiting on review
+  explains what unblocks it (#1271, c9e1cfc4, b44ecb4a, docs/approvals-and-history.md).
+- **Uploads stay in the workspace they started in,** even if another tab switches workspace part way
+  through (832ac0b3).
+- **Wall, group and zone timing recover at the next heartbeat after the box's clock steps** (NTP, or
+  a board without a real-time clock), as in 3.4.0 (8fd7b15c).
+- **Samsung Tizen 4.0:** media caching works on Chromium 56 TVs (with the CORS range headers it
+  needs), full-screen video plays through AVPlay with a fallback, and group sync no longer stutters
+  (#1272, #1273).
+- **The slide widget editor's title** read "Edit widget.type.slide.name" (#1289).
+
+### Known open
+
+- #1240: the issue stays open until the reporter's platform and version are known.
+- #1281: WebView2 does not cover a YouTube live stream embedded inside an HTML bundle shown in a zone
+  or slide, and has not yet been proven on real Windows screens.
 
 ## 3.4.0
 
