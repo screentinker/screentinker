@@ -32,4 +32,4 @@ operator guide). A scheduled reveal is enforced by the server, not by cryptograp
   illuminated snow globe holding a wax-sealed letter, with drifting golden light, letter-style
   type and a gentle "unseal" as each entry appears. On by default for festive campaigns
   ("Christmas snow globe artwork" on each widget); other themes are unchanged. Reduced motion stills
-  it. The artwork travels inside the page (about 0.35 MB), so it works offline.
+  it. The artwork travels inside the page (about 0.35 MB), so it needs no extra request.

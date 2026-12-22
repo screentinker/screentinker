@@ -385,6 +385,19 @@ describe('games', () => {
     assert.throws(() => A.setBingoPhrases(e, ['too', 'few'], XMAS), /24/);
   });
 
+  // window.open(url, name, 'noopener') returns null by specification, so a page that writes into
+  // the window it opened never can (the printable bingo cards always said "Allow pop-ups").
+  // plugin-holidaytinker-admin-browser.test.js clicks the real button in Chrome.
+  test('dashboard pages never use the window they open with noopener', () => {
+    const dir = path.join(PLUG, 'public');
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {
+      const src = fs.readFileSync(path.join(dir, f), 'utf8');
+      const re = /=\s*window\.open\(([^)]*)\)/g;
+      let m;
+      while ((m = re.exec(src))) assert.ok(!/noopener|noreferrer/.test(m[1]), `${f}: window.open(${m[1]}) returns null, its result is unusable`);
+    }
+  });
+
   test('Guess Who uses only this experience\'s approved photos, and keeps answers until reveal', () => {
     const e = exp();
     assert.throws(() => A.setGuessRounds(e, [{ photo_id: 'x', choices: ['A', 'B'], answer: 0 }], ['p1']), /approved photos/);

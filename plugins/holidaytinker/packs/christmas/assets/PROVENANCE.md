@@ -1,7 +1,7 @@
 # Christmas pack: asset provenance
 
 The Christmas cabin (fireplace and countdown backgrounds, on by default) uses **two bundled
-illustrations**, embedded in the screen page so it works offline:
+illustrations**, embedded in the screen page so it needs no extra request:
 
 | File | What | Origin |
 | --- | --- | --- |

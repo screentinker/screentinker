@@ -24,7 +24,9 @@ independent of the ScreenTinker release it ships beside. No core ScreenTinker co
 
 ## Install
 
-TimeTinker is bundled in `plugins/timetinker`. On a self-hosted ScreenTinker 3.4.0 or later:
+TimeTinker is bundled with ScreenTinker 3.5.0 and later: in `plugins/timetinker` of a git checkout
+and in `/app/plugins/timetinker` of the Docker image, so there is nothing to copy. On a self-hosted
+server:
 
 1. Set `PLUGINS_ENABLED=true` and restart.
 2. Admin > Plugins: enable **TimeTinker**, restart again.
@@ -33,8 +35,9 @@ TimeTinker is bundled in `plugins/timetinker`. On a self-hosted ScreenTinker 3.4
 
 A **Plugins > TimeTinker** page appears in the sidebar.
 
-On a server without the bundled copy, copy this folder (from the release zip) to
-`$DATA_DIR/plugins/timetinker/` and follow the same steps; a data-dir copy wins over a bundled one.
+Copy this folder (from the release zip) to `$DATA_DIR/plugins/timetinker/` only to run a different
+version than the bundled one, or on a 3.4.x server, then follow the same steps. A data-dir copy
+overrides the bundled one with the same id, also after a ScreenTinker upgrade, until you remove it.
 Dashboard zip upload is not supported: the zip allowlist accepts only `index.js` server-side, and
 TimeTinker keeps its logic in `lib/` on purpose (see [ADR 0001](docs/ADR-0001-architecture.md)).
 
