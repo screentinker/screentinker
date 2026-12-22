@@ -10,7 +10,11 @@
     "",
     "Every released version needs an entry: test/release-notes.test.js fails the build if the",
     "version in VERSION has none, which is what stops this file quietly rotting. Newest first.",
-    "'date' is the release date in YYYY-MM-DD."
+    "'date' is the release date in YYYY-MM-DD.",
+    "",
+    "Optional per entry, for a release that is more than a list of changes: 'type' (standard,",
+    "security or community-gift), 'title', 'intro', 'highlights' and 'availability'. Format and",
+    "limits: RELEASING.md, section 'Release notes (What's new) format'. 'notes' is always required."
   ],
   "releases": [
     {
