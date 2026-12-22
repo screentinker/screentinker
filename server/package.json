@@ -1,6 +1,6 @@
 {
   "name": "screentinker",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "license": "MIT",
   "description": "ScreenTinker - Digital Signage Management Server",
   "main": "server.js",
