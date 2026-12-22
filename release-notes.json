@@ -10,9 +10,43 @@
     "",
     "Every released version needs an entry: test/release-notes.test.js fails the build if the",
     "version in VERSION has none, which is what stops this file quietly rotting. Newest first.",
-    "'date' is the release date in YYYY-MM-DD."
+    "'date' is the release date in YYYY-MM-DD.",
+    "",
+    "Optional per entry, for a release that is more than a list of changes: 'type' (standard,",
+    "security or community-gift), 'title', 'intro', 'highlights' and 'availability'. Format and",
+    "limits: RELEASING.md, section 'Release notes (What's new) format'. 'notes' is always required."
   ],
   "releases": [
+    {
+      "version": "3.5.0",
+      "date": "2026-12-21",
+      "type": "community-gift",
+      "title": "🎄 A Christmas Gift from ScreenTinker",
+      "intro": "A Christmas gift for the ScreenTinker community: TimeTinker and HolidayTinker are two new free, open-source plugins for local and self-hosted installations. Celebrate it this Christmas. Relive it next Christmas. Merry Christmas, Happy Holidays, and here's to everything we'll build together in 2027.",
+      "highlights": [
+        {
+          "name": "HolidayTinker",
+          "description": "Helps you celebrate it this Christmas: countdowns, a cabin fireplace, a tree, photo and message walls, trivia and games, and family memories on your screens, with guests joining from their phones when you invite them.",
+          "link": "https://github.com/screentinker/screentinker/blob/main/plugins/holidaytinker/README.md"
+        },
+        {
+          "name": "TimeTinker",
+          "description": "Lets you rediscover it next Christmas: guests scan a QR code to leave messages and predictions, which stay sealed until a date you choose. Consent and moderation are built in, and entries are private unless the writer chooses otherwise.",
+          "link": "https://github.com/screentinker/screentinker/blob/main/plugins/timetinker/README.md"
+        }
+      ],
+      "availability": "Optional and experimental. Free and open source, for local and self-hosted installations; off until an administrator enables them, and not enabled on ScreenTinker Cloud.",
+      "notes": [
+        "A Christmas gift: two free, optional plugins, HolidayTinker (Christmas scenes, games and memories) and TimeTinker (time capsules), for local and self-hosted installations. They stay off until an administrator enables them.",
+        "Member groups can now be limited to some content folders and playlists. People in a limited group see and change only what they were given, and the dashboard hides what they cannot use.",
+        "Screens can add themselves to a workspace on first boot with an enrollment key, without typing a pairing code. Workspace admins make keys in Settings.",
+        "Players keep about a week of proof of play while offline, instead of a few hours, once they run the updated player apps.",
+        "Video-to-video changes on the web player are smoother, and video walls stay in step more closely.",
+        "Android screens show what fills their storage, and can keep their media on a USB drive or SD card.",
+        "The Windows player can use an optional WebView2 engine, so YouTube live streams and web pages that need H.264 can play. It is new and off unless you switch it on for a screen.",
+        "The dashboard now speaks Norwegian Bokmål, and playlist items link straight to the slide decks, playlists, images and widgets they come from."
+      ]
+    },
     {
       "version": "3.4.0",
       "date": "2026-12-15",

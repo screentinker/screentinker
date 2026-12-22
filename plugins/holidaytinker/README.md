@@ -6,7 +6,10 @@ HolidayTinker turns the screens ScreenTinker already drives (a living-room TV, a
 wall, a tablet on the fridge) into seasonal experiences. **Christmas 2026** is the first experience
 pack: a countdown, a decorated tree, an animated fireplace, North Pole Operations on Christmas Eve, a
 Christmas morning "delivery confirmed" reveal, family photos and messages, and games guests join from
-their phones. The illustrations and simulated journey work offline. Live radio and the experimental NORAD frame are optional external services.
+their phones. The illustrations and the simulated journey travel inside the screen's page and need no
+internet; guests, games and new messages need the ScreenTinker server (see
+[known limitations](docs/KNOWN-LIMITATIONS.md), "Offline"). Live radio and the experimental NORAD frame
+are optional external services.
 
 It is free and open source like the rest of ScreenTinker, optional, and **off by default**.
 
@@ -24,9 +27,11 @@ its own settings. Existing experiences retain their time zone. Check it before t
 
 ## Install and enable
 
-HolidayTinker is split into `lib/` modules, so it installs **bundled** (it ships in `plugins/`) or as
-a **drop-folder** copy in `$DATA_DIR/plugins/holidaytinker`. It cannot be uploaded as a dashboard
-zip (the zip allowlist accepts only `index.js` on the server side).
+HolidayTinker ships **bundled** with ScreenTinker 3.5.0 and later, in `plugins/holidaytinker` of a git
+checkout and of the Docker image (`/app/plugins/holidaytinker`): there is nothing to copy. A
+**drop-folder** copy in `$DATA_DIR/plugins/holidaytinker` is only for running a different version
+than the bundled one (it overrides the bundled copy with the same id) or for a 3.4.x server. It
+cannot be uploaded as a dashboard zip (the zip allowlist accepts only `index.js` on the server side).
 
 1. Set `PLUGINS_ENABLED=true` and restart.
 2. Admin > Plugins > HolidayTinker > Enable, then restart again.

@@ -39,7 +39,8 @@ screen with this experience plays The Five-Minute Christmas.
     id), with its own volume and a mute switch. Mute or volume 0 means nothing is even requested.
     Use only audio you have the rights to play where the screen is.
   - Untick "Christmas cabin artwork" for the drawn fireplace instead (also used automatically if the
-    artwork cannot load). The cabin works offline: the artwork travels inside the screen's page.
+    artwork cannot load). The artwork travels inside the screen's page, so it needs no internet; see
+    KNOWN-LIMITATIONS.md, "Offline", for what a screen does without the server.
 - **Countdown over the cabin:** the countdown on a softly dimmed cabin; the same cabin settings.
 - **Tree:** lakeside illustration or original drawn tree, light patterns (twinkle, chase, steady, rainbow, warm), baubles, a
   glowing star, presents, snow. Optionally an ornament per approved message or trivia player.

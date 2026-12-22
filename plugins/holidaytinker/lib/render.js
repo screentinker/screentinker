@@ -5,11 +5,12 @@
  * players in a sandboxed iframe, and cached by players for up to a year when the URL is rev-pinned.
  *
  * So a rendered page carries ONLY what may safely go stale: the experience's settings (theme,
- * dates, schedule, household name, first names only when personal greetings are on), the pack's
- * own content (strings, greetings, the demo's fictional family) and the display code. It carries
- * NO guest content: messages, photos, memories and game state arrive at run time from the fenced
- * kiosk door (lib/feed.js decides what), so hiding a message or rotating a code takes effect on the
- * next poll instead of living on in a player's cache.
+ * dates, schedule, household name), the pack's own content (strings, greetings, the demo's
+ * fictional family) and the display code. It carries NO personal names and NO guest content:
+ * first names, roulette names, Secret Santa people, messages, photos, memories and game state are
+ * emptied from the baked snapshot (renderPage) and arrive at run time from the fenced kiosk door
+ * (lib/feed.js decides what), so hiding a message or rotating a code takes effect on the next poll
+ * instead of living on in a player's cache.
  *
  * The engine (lib/client/*.js) and the time rules (lib/timeline.js) are inlined: ES5 only, checked
  * by the tests with acorn at ecmaVersion 5.
@@ -77,8 +78,9 @@ const MUSIC = [TUNER,
 ];
 
 /*
- * The cabin artwork (lib/cabin.jpg, lib/socks.jpg) travels inside the page as data: URLs so a screen
- * shows it offline from its cached copy, with no extra request. Built once: a separate script, so
+ * The cabin artwork (lib/cabin.jpg, lib/socks.jpg) travels inside the page as data: URLs, so the
+ * page draws it with no extra request (and from a copy a player still holds, without the server;
+ * see docs/KNOWN-LIMITATIONS.md, "Offline"). Built once: a separate script, so
  * the per-render JSON stays small. A missing or damaged file leaves the cabin off (the procedural
  * fireplace and backgrounds draw instead), never a broken plugin.
  */

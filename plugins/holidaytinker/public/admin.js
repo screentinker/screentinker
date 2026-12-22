@@ -409,11 +409,26 @@
       h('div', { id: 'santa-codes' }, codesBox)));
     return h('div', null, out);
   }
+  /*
+   * The cards are a document the server built with every phrase escaped, and no script. The window
+   * is opened during the click (a pop-up blocker allows that, not one opened after a fetch) and
+   * WITHOUT the 'noopener' feature: with it, window.open() returns null by specification, so the
+   * page could never write the cards and always said "Allow pop-ups". opener = null cuts the
+   * cards window's handle back to this page instead.
+   */
   function printable() {
-    ScreenTinker.api(BASE + ep('/bingo/printable?n=8')).then(function (r) { return r.text(); }).then(function (html) {
-      var w = window.open('', '_blank', 'noopener'); if (!w) { toast('Allow pop-ups to print', true); return; }
+    var w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups to print', true); return; }
+    try { w.opener = null; } catch (er) { /* already detached */ }
+    ScreenTinker.api(BASE + ep('/bingo/printable?n=8')).then(function (r) {
+      return r.text().then(function (txt) {
+        if (r.ok) return txt;
+        var j; try { j = JSON.parse(txt); } catch (er) { j = null; }
+        throw new Error((j && j.error) || t('err'));
+      });
+    }).then(function (html) {
       w.document.open(); w.document.write(html); w.document.close();
-    });
+    }).catch(function (er) { try { w.close(); } catch (e2) { /* */ } toast(er.message, true); });
   }
 
   /* ---------------------------------------------------------------- photos */
