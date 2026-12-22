@@ -511,6 +511,32 @@ describe('storage, backup and restore', () => {
     assert.deepEqual(fs.readdirSync(h.dir).filter((f) => f.endsWith('.tmp')), []);
   });
 
+  test('close() waits for a write already in flight (a SIGTERM right after a change keeps it)', async () => {
+    const h = harness();
+    const id = h.svc.createExperience('ws1', { household: 'Before' });
+    await h.store.flush();
+    // Slow the disk: hold every rename until released, so the timer's write is mid-flight.
+    const realRename = fs.promises.rename;
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    fs.promises.rename = async (...a) => { await gate; return realRename.apply(fs.promises, a); };
+    try {
+      h.svc.demoControl('ws1', id, 'start');
+      await new Promise((r) => setTimeout(r, 40));          // the 5 ms timer has started the write
+      let closed = false;
+      const done = h.store.close().then(() => { closed = true; });
+      await new Promise((r) => setTimeout(r, 40));
+      assert.equal(closed, false, 'close() must not resolve while a write is still in flight');
+      release();
+      await done;
+    } finally {
+      fs.promises.rename = realRename;
+      release();
+    }
+    const again = createStore(() => h.dir, { emptyState, normalise });
+    assert.equal(again.load('ws1').experiences[0].demo.state, 'running', 'the change made just before close() is on disk');
+  });
+
   test('a damaged workspace file fails closed and is not overwritten', async () => {
     const h = harness();
     h.svc.createExperience('ws1', {});
