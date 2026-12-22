@@ -40,6 +40,9 @@ Groups only affect the editor; a screen shows the slide exactly the same either 
 - **Arrow keys** nudge the selection by 1% of the slide; **Shift+arrow** by 10%.
 - **Drag a handle** to resize. Photos and lettering keep their shape; hold **Shift** to free
   them (and to keep the shape of anything else). Hold **Alt/Option** to resize from the centre.
+- Choosing a photo or video on a new element automatically fits its box to the media's natural
+  aspect ratio (keeping roughly the same size). Use **Match original aspect ratio** on the
+  **Style** tab to restore the media's proportions after reshaping.
 - While you drag, edges and centres **snap** to the slide's edges and centre and to the other
   elements, and a pink guide line shows what lined up. Hold **Alt/Option** while moving, or
   switch off the magnet button in the toolbar, to place freely.

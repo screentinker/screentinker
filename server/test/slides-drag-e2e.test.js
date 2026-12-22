@@ -19,8 +19,46 @@
 const { test, before, after, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { SKIP, sleep, waitFor, startServer, launch } = require('./helpers/web-player-e2e');
+
+/** Minimal valid solid-colour PNG of exact pixel dimensions (w x h), no external deps. */
+function makePng(w, h) {
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[n] = c >>> 0;
+  }
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const t = Buffer.from(type, 'ascii');
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+    const out = Buffer.alloc(4); out.writeUInt32BE(crc(Buffer.concat([t, data])), 0);
+    return Buffer.concat([len, t, data, out]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+  const raw = Buffer.alloc(h * (1 + w * 3));
+  for (let y = 0; y < h; y++) {
+    const row = y * (1 + w * 3);
+    raw[row] = 0;
+    for (let x = 0; x < w; x++) { raw[row + 1 + x * 3] = 40; raw[row + 2 + x * 3] = 140; raw[row + 3 + x * 3] = 220; }
+  }
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 const ROOT = path.join(__dirname, '..', '..');
 let srv, browser, page;
@@ -406,6 +444,70 @@ describe('Slides editor: PowerPoint-style editing', { skip: SKIP }, () => {
     await dragFrom(await handleAt('e'), -80, 0);
     now = boxesOf(await saveAndGet(id));
     assert.ok(now[0].w < t0.w - 3 && now[0].h === undefined, 'a text box narrows and stays auto-height');
+  });
+
+  test('inserting a photo snaps to its natural aspect ratio, Shift-drag reshapes it, and Match ratio restores it', async () => {
+    const uploadSized = async (name, w, h) => {
+      const f = path.join(os.tmpdir(), `${process.pid}-${name}`);
+      fs.writeFileSync(f, makePng(w, h));
+      try { return await srv.upload(f, 'image/png'); } finally { fs.unlinkSync(f); }
+    };
+    const portrait = await uploadSized('portrait-1x2.png', 100, 200);
+    const wide = await uploadSized('wide-4x1.png', 400, 100);
+
+    const id = await makeDeck('Photo aspect fit', [editSlide()]);
+    await openDeck(id);
+
+    // Add a fresh Photo element from the toolbar.
+    await page.click('#tools [data-add="image"]');
+    await waitFor(() => page.$('#pImg').then(Boolean), 10000, 100);
+    const pick = (cid) => page.evaluate((val) => {
+      const sel = document.getElementById('pImg');
+      sel.value = val;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }, cid);
+
+    // Pick the 1:2 portrait photo: box snaps to 1:2 visual ratio on the 16:9 canvas.
+    await pick(portrait.id);
+    await sleep(150);
+    let sl = await saveAndGet(id);
+    let b = sl.template.elements[4].box;
+    const visualRatio = (box) => (box.w * 16) / (box.h * 9);
+    assert.ok(Math.abs(visualRatio(b) - 0.5) < 0.03, `snapped to 1:2 portrait (got ${visualRatio(b).toFixed(3)}, box=${JSON.stringify(b)})`);
+
+    // Shift-drag a handle to reshape it out of aspect ratio.
+    await dragFrom(await handleAt('e'), 90, 0, { mods: ['Shift'] });
+    sl = await saveAndGet(id);
+    const reshaped = sl.template.elements[4].box;
+    assert.ok(reshaped.w > b.w + 4 && Math.abs(reshaped.h - b.h) < 0.05, 'Shift-drag reshaped the photo box');
+    assert.ok(visualRatio(reshaped) > 0.65, 'visual ratio changed after Shift-drag');
+
+    // Swapping photo after a deliberate reshape keeps the custom box.
+    await pick(wide.id);
+    await sleep(150);
+    sl = await saveAndGet(id);
+    assert.deepEqual(sl.template.elements[4].box, reshaped, 'custom-reshaped frame is preserved when swapping photos');
+
+    // The Content tab stays focused on picking media; Match original aspect ratio lives on Style.
+    assert.equal(await page.$('#pMatchAspect'), null, 'Content tab has no Match aspect ratio button');
+
+    // Clicking "Match original aspect ratio" on the Style tab snaps the box to the current 4:1 photo.
+    await page.click('.tabBtn[data-tab="style"]');
+    await waitFor(() => page.$('#pMatchAspect').then(Boolean), 10000, 100);
+    await page.click('#pMatchAspect');
+    await sleep(150);
+    sl = await saveAndGet(id);
+    b = sl.template.elements[4].box;
+    assert.ok(Math.abs(visualRatio(b) - 4) < 0.05, `Match ratio snapped to 4:1 (got ${visualRatio(b).toFixed(3)}, box=${JSON.stringify(b)})`);
+
+    // Because the box now matches 4:1, swapping back to the 1:2 portrait auto-snaps again.
+    await page.click('.tabBtn[data-tab="content"]');
+    await waitFor(() => page.$('#pImg').then(Boolean), 10000, 100);
+    await pick(portrait.id);
+    await sleep(150);
+    sl = await saveAndGet(id);
+    b = sl.template.elements[4].box;
+    assert.ok(Math.abs(visualRatio(b) - 0.5) < 0.03, `swapping a matched box snapped to 1:2 (got ${visualRatio(b).toFixed(3)})`);
   });
 
   test('Shift-click builds a multi-selection that moves together; a marquee selects what it encloses', async () => {

@@ -9676,6 +9676,7 @@ export default {
   'slides.edit.ungroup': 'Ungroup',
   'slides.edit.in_group': 'In a group: a click on the canvas selects the whole group. Alt+click, or click it here, to pick just this one.',
   'slides.edit.snap': 'Snap to guides (hold Alt to override)',
+  'slides.edit.match_aspect': 'Match original aspect ratio',
   'slides.edit.too_many': 'A slide holds up to {max} elements.',
   'slides.edit.large_slide': 'This slide now has more than {soft} elements. Large slides can stutter on low-power players; test on your slowest screen.',
   'slides.edit.over_limit_elements': 'Slide {slide} has {count} elements; this server allows up to {max} on one slide. Nothing was saved. Remove some, or split the slide in two.',
