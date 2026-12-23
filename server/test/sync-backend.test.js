@@ -134,6 +134,23 @@ test('one subnet keeps native sync', () => {
   assert.equal(r.backend, 'brightsign');
 });
 
+test('IPv4-mapped addresses from a dual-stack socket are compared as IPv4', () => {
+  const same = resolveSyncBackend('auto', [
+    bsAt(1, '::ffff:192.168.1.10'), bsAt(2, '::ffff:192.168.1.11'),
+  ]);
+  assert.equal(same.backend, 'brightsign', 'same /24 mapped addresses must not split the group');
+  const different = resolveSyncBackend('auto', [
+    bsAt(1, '::ffff:192.168.1.10'), bsAt(2, '::ffff:192.168.2.10'),
+  ]);
+  assert.equal(different.backend, 'screentinker');
+  assert.equal(different.code, 'split_network');
+  const explicit = resolveSyncBackend('brightsign', [
+    bsAt(1, '::ffff:192.168.1.10'), bsAt(2, '::ffff:192.168.2.10'),
+  ]);
+  assert.equal(explicit.code, 'split_network_multicast');
+  assert.equal(explicit.downgraded, true);
+});
+
 test('unknown addresses block nothing — absence of evidence is not evidence', () => {
   const r = resolveSyncBackend('auto', [bs(1), bs(2)]);
   assert.equal(r.backend, 'brightsign', 'a fleet that never recorded IPs must still work');

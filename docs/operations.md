@@ -43,6 +43,11 @@ step.
 
 ## Before you deploy
 
+The server listens on all interfaces over IPv6 and IPv4, using the same port for both (for example
+`3001` or, with app TLS, `3443`). On a host with IPv6 disabled it falls back to IPv4. If your firewall
+only allows the app's ports over IPv4, add the matching IPv6 rules too or IPv6 clients will not reach
+the dashboard or the players.
+
 Every time, in this order:
 
 1. **Snapshot the database.**

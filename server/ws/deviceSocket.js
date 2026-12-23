@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const { resolveWithin } = require('../lib/safe-path');
+const { normaliseIp } = require('../lib/normalise-ip');
 const { isRtspsUrl } = require('../lib/remote-url');
 const { db, pruneTelemetry, pruneScreenshots } = require('../db/database');
 const { effectiveDeviceTz, reportedZone } = require('../lib/device-timezone');
@@ -549,7 +550,7 @@ function validateDeviceToken(deviceId, token) {
  */
 let _trustProxy = null;
 function getClientIp(socket) {
-  const peer = socket.handshake.address;
+  const peer = normaliseIp(socket.handshake.address);
   const forwarded = socket.handshake.headers['x-forwarded-for'];
   if (!forwarded) return peer;
   try {
@@ -557,7 +558,7 @@ function getClientIp(socket) {
       const proxyaddr = require('proxy-addr');
       _trustProxy = proxyaddr.compile(require('../config/cloudflareIps').trustedProxies);
     }
-    return require('proxy-addr')({ connection: { remoteAddress: peer }, headers: { 'x-forwarded-for': forwarded } }, _trustProxy);
+    return normaliseIp(require('proxy-addr')({ connection: { remoteAddress: peer }, headers: { 'x-forwarded-for': forwarded } }, _trustProxy));
   } catch {
     return peer;
   }

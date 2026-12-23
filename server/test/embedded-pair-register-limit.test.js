@@ -53,6 +53,7 @@ test('one address cannot hold more than 100 unclaimed codes; the oldest goes, th
   const firstId = (await first.json()).device_id;
   const ip = db.prepare('SELECT ip_address FROM devices WHERE id = ?').get(firstId).ip_address;
   assert.ok(ip, 'the registration records the address it came from');
+  assert.equal(ip, '127.0.0.1', 'a dual-stack socket records plain IPv4, not ::ffff:127.0.0.1');
   // 120 older unclaimed registrations from the same address (seeded: the rate limit would take minutes).
   const ins = db.prepare(`INSERT INTO devices (id, pairing_code, device_token, claim_secret, status, client_type, ip_address, created_at)
                           VALUES (?, ?, ?, ?, 'provisioning', 'embedded', ?, ?)`);

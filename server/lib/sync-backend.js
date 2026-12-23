@@ -1,5 +1,7 @@
 'use strict';
 
+const { normaliseIp } = require('./normalise-ip');
+
 /*
  * Which synchronisation protocol a group runs.
  *
@@ -54,7 +56,7 @@ function isBrightSignDevice(device) {
  * Unknown addresses block nothing, because "we cannot see it" must not read as "it is broken".
  */
 function networkOf(device) {
-  const ip = String((device && (device.ip_address || device.last_ip)) || '').trim();
+  const ip = normaliseIp(String((device && (device.ip_address || device.last_ip)) || '').trim());
   if (!ip) return null;
   if (ip.includes(':')) {                      // IPv6: compare the /64
     const parts = ip.split(':');

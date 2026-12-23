@@ -39,6 +39,7 @@ const fs      = require('fs');
 const { db, pruneTelemetry }  = require('../db/database');
 const { deviceTokenAuth }   = require('../middleware/deviceTokenAuth');
 const { getClientIp }       = require('../services/activity');
+const { normaliseIp }        = require('../lib/normalise-ip');
 const { bearerAuth }        = require('../middleware/apiToken');
 const { resolveTenancy }    = require('../lib/tenancy');
 const { resolveDevicePlaylist, resolvedLayoutId, resolveDeviceContext } = require('../lib/resolve-device-playlist');
@@ -310,7 +311,7 @@ function touchDeviceHeartbeat(device, req) {
   // 'trust proxy'), never the raw X-Forwarded-For, which the client writes: it was stored verbatim
   // and shown on the device page, and a loopback ip_address is what lets the dashboard capture the
   // host's framebuffer (see ws/deviceSocket.js getClientIp). Only a syntactically valid IP is kept.
-  const rawIp = String(getClientIp(req) || req.socket?.remoteAddress || '').trim().replace(/^::ffff:/, '');
+  const rawIp = normaliseIp(String(getClientIp(req) || req.socket?.remoteAddress || '').trim());
   const clientIp = require('../lib/forwarded-client-ip').isIp(rawIp) ? rawIp : '';
   req[HEARTBEAT_DONE] = clientIp;
   noteNextCallOnFinish(device, req);
@@ -945,7 +946,7 @@ function boundUnclaimedForIp(sourceIp) {
 }
 
 router.post('/pair/register', (req, res) => {
-  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const ip = normaliseIp(req.ip || req.socket.remoteAddress || 'unknown');
   if (pairLockout.isLocked(ip)) {
     return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
   }
@@ -1050,7 +1051,7 @@ function matchesRecentBurn(stored, secret, nowSec) {
 }
 
 router.get('/pair/status', (req, res) => {
-  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const ip = normaliseIp(req.ip || req.socket.remoteAddress || 'unknown');
   const ipKey = 'embedded-status-ip:' + ip;
 
   const deviceId = typeof req.query.device_id === 'string' ? req.query.device_id.slice(0, 64) : '';
@@ -2242,5 +2243,4 @@ module.exports._lastRendered = _lastRendered;
 module.exports.LAST_RENDERED_TTL_MS = LAST_RENDERED_TTL_MS;
 module.exports.LAST_RENDERED_MAX_ENTRIES = LAST_RENDERED_MAX_ENTRIES;
 module.exports.applyFormatOverride = applyFormatOverride;
-
 

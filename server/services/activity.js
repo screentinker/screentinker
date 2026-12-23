@@ -2,6 +2,7 @@ const { db } = require('../db/database');
 const proxyaddr = require('proxy-addr');
 const { cloudflareIps } = require('../config/cloudflareIps');
 const forwardedClientIp = require('../lib/forwarded-client-ip');
+const { normaliseIp } = require('../lib/normalise-ip');
 
 // Peer gate for CF-Connecting-IP: ONLY Cloudflare's published edge ranges, deliberately
 // NOT the loopback/linklocal/uniquelocal entries that `trust proxy` also carries.
@@ -26,14 +27,14 @@ function getClientIp(req) {
   // This server calling itself on a client's behalf (routes/mcp.js). Believed only from loopback,
   // with a valid per-process HMAC, fresh, for this path — lib/forwarded-client-ip.js says why.
   const forwarded = forwardedClientIp.verify(req);
-  if (forwarded) return forwarded;
+  if (forwarded) return normaliseIp(forwarded);
   const cf = req.headers && req.headers['cf-connecting-ip'];
   if (typeof cf === 'string' && cf.trim().length > 0) {
     const peer = req.socket && req.socket.remoteAddress;
     // Believe it only when the request demonstrably arrived through Cloudflare.
-    if (peer && isCloudflarePeer(peer, 0)) return cf.trim();
+    if (peer && isCloudflarePeer(peer, 0)) return normaliseIp(cf.trim());
   }
-  return req.ip || null;
+  return req.ip ? normaliseIp(req.ip) : null;
 }
 
 // Phase 2.2 writer-leak fix: activity_log rows now stamp workspace_id so

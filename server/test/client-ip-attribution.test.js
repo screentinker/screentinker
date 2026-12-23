@@ -64,3 +64,15 @@ test('malformed / empty header values fall through rather than throwing', () => 
     assert.equal(getClientIp(r), '198.51.100.1');
   }
 });
+
+test('an IPv4-mapped IPv6 req.ip is attributed as plain IPv4', () => {
+  assert.equal(
+    getClientIp(reqFrom('::ffff:203.0.113.5', {}, '::ffff:203.0.113.5')),
+    '203.0.113.5',
+    'a dual-stack socket must not make the same client look like a second address',
+  );
+});
+
+test('a real IPv6 client address is left as IPv6', () => {
+  assert.equal(getClientIp(reqFrom('2001:db8::5', {}, '2001:db8::5')), '2001:db8::5');
+});
