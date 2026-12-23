@@ -51,7 +51,7 @@ Item {
     function load(it) {
         isReady = false
         item = it
-        loader.sourceComponent = null
+        dropMedia()
         if (!it) return
         if (it.kind === "image") loader.sourceComponent = imageComp
         else if (it.kind === "video") loader.sourceComponent = videoComp
@@ -59,13 +59,31 @@ Item {
         // #1281: drawn by the WebView2 window above the scene (ui/webview2_host.py); Python marks it
         // ready (Surface.externalReady) once the page has loaded.
         else if (it.kind === "external") loader.sourceComponent = externalComp
-        else loader.sourceComponent = webComp
+        else webView = webComp.createObject(webHost)
     }
     function unload() {
-        loader.sourceComponent = null
+        dropMedia()
         item = null
         isReady = false
         prepKey = ""
+    }
+    /*
+     * ⚠️ A WEB VIEW IS HIDDEN FIRST AND DESTROYED LATER, never in one step. Destroying a
+     * WebEngineView the scene graph still draws leaks a GPU fence (a sync_file descriptor) every
+     * time (Qt 6.8.2 on a Pi 5, 2026-12-22): a playlist of 8 web pages lost about 15 descriptors a
+     * loop, and after 41 hours the player hit its limit of 8192, could not allocate another buffer
+     * and died. Measured over 35 page changes: destroyed at once, or 250 ms later but still visible,
+     * 37-39 fences left; hidden and destroyed 1 ms later, 32; hidden 50 ms or more before, no growth.
+     * The scene has to draw a frame without the view in between; retireMs leaves a slow panel room.
+     */
+    readonly property int retireMs: 400
+    property Item webView: null
+    readonly property Item media: webView ? webView : loader.item
+    function dropMedia() {
+        loader.sourceComponent = null
+        var old = webView
+        webView = null
+        if (old) { old.retire(); old.destroy(retireMs) }
     }
     function markReady() {
         if (isReady) return
@@ -73,20 +91,22 @@ Item {
         ready()
     }
     // Group/wall sync hooks: only meaningful for video.
-    function seek(ms) { if (loader.item && loader.item.seekTo) loader.item.seekTo(ms) }
-    function setRate(r) { if (loader.item && loader.item.setRate) loader.item.setRate(r) }
-    function pauseMedia(p) { if (loader.item && loader.item.pauseMedia) loader.item.pauseMedia(p) }
+    function seek(ms) { if (media && media.seekTo) media.seekTo(ms) }
+    function setRate(r) { if (media && media.setRate) media.setRate(r) }
+    function pauseMedia(p) { if (media && media.pauseMedia) media.pauseMedia(p) }
     // Wall zones: loop only a clip shorter than its slot — decided once the duration is known.
-    function setLoop(b) { if (loader.item && loader.item.setLoop) loader.item.setLoop(b) }
-    function runJs(js) { if (loader.item && loader.item.runJs) loader.item.runJs(js) }
-    function setFisheye(u) { if (loader.item && loader.item.setFisheye) loader.item.setFisheye(u) }
-    function installChime() { if (loader.item && loader.item.installChime) loader.item.installChime() }
+    function setLoop(b) { if (media && media.setLoop) media.setLoop(b) }
+    function runJs(js) { if (media && media.runJs) media.runJs(js) }
+    function setFisheye(u) { if (media && media.setFisheye) media.setFisheye(u) }
+    function installChime() { if (media && media.installChime) media.installChime() }
 
     Loader {
         id: loader
         anchors.fill: parent
         asynchronous: false
     }
+    // Web views are created here rather than by the Loader, which can only destroy at once (dropMedia).
+    Item { id: webHost; anchors.fill: parent }
 
     Component {
         id: imageComp
@@ -401,6 +421,16 @@ Item {
             settings.focusOnNavigationEnabled: false
             audioMuted: slot.forceMute || (slot.item ? !!slot.item.muted : false) || !slot.front
             property int attempts: 0
+            // Retired (dropMedia): silent, and nothing it still reports may reach the slot, which may
+            // already hold the next item.
+            property bool retired: false
+            function retire() {
+                retired = true
+                visible = false
+                audioMuted = true
+                paintSettle.stop(); paintCap.stop(); retry.stop()
+                stop()
+            }
             function runJs(js) { runJavaScript(js) }
             // The queue chime bridge (logic/queue_chime.bridge_script), only on THIS item's widget
             // render page: never on a page the widget navigated to. Python checks the URL again.
@@ -439,6 +469,7 @@ Item {
             Timer { id: paintSettle; interval: 50; onTriggered: slot.markReady() }
             Timer { id: paintCap; interval: 1500; onTriggered: slot.markReady() }
             onLoadingChanged: function(req) {
+                if (web.retired) return
                 if (req.status === WebEngineView.LoadSucceededStatus) {
                     attempts = 0
                     installChime()                    // every load, a reload of the page too
@@ -459,6 +490,7 @@ Item {
             // #624: a play-to-end YouTube page (engine.youtube_html) reports through the console:
             // "ST_YT duration <sec>" and "ST_YT ended". Nothing else logs with that prefix.
             onJavaScriptConsoleMessage: function(level, message, lineNumber, sourceID) {
+                if (web.retired) return
                 // #780: the paint probe above (any web kind).
                 if (message === "ST_PAINTED") { if (!slot.isReady) paintSettle.restart(); return }
                 // The "Now serving" widget's STQueueChime.chime(volume), with the view's own URL.
@@ -476,8 +508,8 @@ Item {
             }
             Timer { id: retry; onTriggered: web.start() }
             // A page that never finishes (a long-poll, a stalled font) must still be shown.
-            Timer { interval: 5000; running: !slot.isReady; onTriggered: slot.markReady() }
-            onRenderProcessTerminated: function(status, code) { retry.interval = 1000; retry.start() }
+            Timer { interval: 5000; running: !slot.isReady && !web.retired; onTriggered: slot.markReady() }
+            onRenderProcessTerminated: function(status, code) { if (web.retired) return; retry.interval = 1000; retry.start() }
             // ⚠️ NOTHING IS GRANTED HERE. This view shows playlist content — widgets, bundles,
             // community templates, arbitrary web pages — and a microphone granted to one of those
             // is a room bug. It used to grant MediaAudioCapture to any origin (copied from
