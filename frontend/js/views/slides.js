@@ -1946,12 +1946,12 @@ function snapBoxToDims(e, width, height) {
   const cur = boxOf(e);
   if (!cur || cur.h == null) return false;
   const [aw, ah] = aspectParts();
-  const next = fitBoxToAspect(cur, width, height, aw, ah);
+  const fitted = fitBoxToAspect(cur, width, height, aw, ah);
   const b = editBox(e);
-  b.x = clampPos(next.x);
-  b.y = clampPos(next.y);
-  b.w = round2(Math.max(1, Math.min(200, next.w)));
-  b.h = round2(Math.max(0.5, Math.min(200, next.h)));
+  b.x = clampPos(fitted.x);
+  b.y = clampPos(fitted.y);
+  b.w = round2(Math.max(1, Math.min(200, fitted.w)));
+  b.h = round2(Math.max(0.5, Math.min(200, fitted.h)));
   return true;
 }
 
