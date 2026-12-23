@@ -59,7 +59,7 @@ Item {
         // #1281: drawn by the WebView2 window above the scene (ui/webview2_host.py); Python marks it
         // ready (Surface.externalReady) once the page has loaded.
         else if (it.kind === "external") loader.sourceComponent = externalComp
-        else webView = webComp.createObject(webHost)
+        else openWeb()
     }
     function unload() {
         dropMedia()
@@ -68,25 +68,33 @@ Item {
         prepKey = ""
     }
     /*
-     * ⚠️ A WEB VIEW IS HIDDEN FIRST AND DESTROYED LATER, never in one step. Destroying a
-     * WebEngineView the scene graph still draws leaks a GPU fence (a sync_file descriptor) every
-     * time (Qt 6.8.2 on a Pi 5, 2026-12-22): a playlist of 8 web pages lost about 15 descriptors a
-     * loop, and after 41 hours the player hit its limit of 8192, could not allocate another buffer
-     * and died. Measured over 35 page changes: destroyed at once, or 250 ms later but still visible,
-     * 37-39 fences left; hidden and destroyed 1 ms later, 32; hidden 50 ms or more before, no growth.
-     * The scene has to draw a frame without the view in between; retireMs leaves a slow panel room.
+     * ⚠️ A SLOT KEEPS ITS WEB VIEW: a page that is done is hidden and frozen, and the next page loads in the same view.
+     * QtWebEngine puts a GPU fence (a sync_file descriptor) on every frame a page presents. The scene frees it when it
+     * takes the frame; one that arrives as its page goes away is freed on Chromium's GPU thread, where
+     * CompositorResourceFence::release() finds no GL context and returns, so the descriptor is lost for good (Qt 6.8.2
+     * on a Pi 5, traced 2026-12-23). A playlist of 8 pages lost 8 to 15 a loop and the player died at 8192 of them.
+     * A new view loses one twice over: its empty first document presents a single frame and is replaced when the real
+     * page answers with Origin-Agent-Cluster or Cross-Origin-Opener-Policy (our server sends both), and destroying
+     * the view presents once more. Hiding, waiting, blanking, shrinking and discarding only made it rarer or worse.
      */
-    readonly property int retireMs: 400
     property Item webView: null
+    property Item idleView: null
     readonly property Item media: webView ? webView : loader.item
     function dropMedia() {
         loader.sourceComponent = null
         var old = webView
         webView = null
-        if (old) { old.retire(); old.destroy(retireMs) }
+        if (old) { old.retire(); idleView = old }
+    }
+    function openWeb() {
+        var v = idleView ? idleView : webComp.createObject(webHost)
+        idleView = null
+        webView = v
+        v.begin()
     }
     function markReady() {
         if (isReady) return
+        if (webView) webView.reveal()                // a failed or never-ending load is shown too
         isReady = true
         ready()
     }
@@ -105,7 +113,7 @@ Item {
         anchors.fill: parent
         asynchronous: false
     }
-    // Web views are created here rather than by the Loader, which can only destroy at once (dropMedia).
+    // Web views are created here rather than by the Loader, which would destroy them (dropMedia).
     Item { id: webHost; anchors.fill: parent }
 
     Component {
@@ -413,6 +421,8 @@ Item {
         WebEngineView {
             id: web
             anchors.fill: parent
+            // Hidden until its page has loaded, or failed, or the slot is revealed anyway (markReady).
+            visible: false
             backgroundColor: "transparent"
             settings.playbackRequiresUserGesture: false
             settings.showScrollBars: false
@@ -423,13 +433,37 @@ Item {
             property int attempts: 0
             // Retired (dropMedia): silent, and nothing it still reports may reach the slot, which may
             // already hold the next item.
-            property bool retired: false
+            property bool retired: true
+            // ⚠️ The page before stays in the view until the next one takes its place, and may still talk: what a page
+            // says counts only once THIS load's document is there. A script run at its creation says so.
+            property int loadNo: 0
+            property bool arrived: false
+            // Shown once its own page is there: until then the one before would come back up.
+            property bool wanted: false
+            function reveal() { if (arrived) visible = true; else wanted = true }
+            readonly property string arrival: "ST_DOC " + loadNo
             function retire() {
                 retired = true
+                arrived = false
+                wanted = false
                 visible = false
                 audioMuted = true
                 paintSettle.stop(); paintCap.stop(); retry.stop()
                 stop()
+                freeze.restart()
+            }
+            function begin() {
+                freeze.stop()
+                retired = false
+                attempts = 0
+                audioMuted = Qt.binding(function() { return slot.forceMute || (slot.item ? !!slot.item.muted : false) || !slot.front })
+                start()
+            }
+            // A page out of sight runs nothing: no timers, no requests to the server. Loading the next one wakes the view.
+            Timer {
+                id: freeze
+                interval: 1000
+                onTriggered: if (web.retired && !web.visible) web.lifecycleState = WebEngineView.LifecycleState.Frozen
             }
             function runJs(js) { runJavaScript(js) }
             // The queue chime bridge (logic/queue_chime.bridge_script), only on THIS item's widget
@@ -441,12 +475,26 @@ Item {
             }
             function start() {
                 if (!slot.item) return
+                arrived = false
+                loadNo += 1
+                var mark = WebEngine.script()
+                mark.name = "st-doc"
+                mark.injectionPoint = WebEngineScript.DocumentCreation
+                mark.worldId = WebEngineScript.ApplicationWorld
+                mark.sourceCode = "console.log('" + arrival + "')"
+                userScripts.collection = [mark]
+                if (lifecycleState !== WebEngineView.LifecycleState.Active) lifecycleState = WebEngineView.LifecycleState.Active
                 if (slot.item.html !== undefined && slot.item.html !== null && slot.item.html !== "")
                     loadHtml(slot.item.html, slot.item.baseUrl || "about:blank")
-                else
-                    url = slot.item.source
+                else {
+                    // Only the part after # differs: the page would stay and not load again (a slide's st-end is there).
+                    var again = String(url) !== "" && String(url).split("#")[0] === String(slot.item.source).split("#")[0]
+                    if (!again || String(url) === String(slot.item.source)) { url = slot.item.source; return }
+                    var no = loadNo, to = slot.item.source
+                    runJavaScript("history.replaceState(null,''," + JSON.stringify(String(to)) + ");location.reload();1", WebEngineScript.ApplicationWorld,
+                                  function(r) { if (r !== 1 && !web.retired && web.loadNo === no) url = to })   // an error page cannot
+                }
             }
-            Component.onCompleted: start()
             /*
              * ⚠️ #780: REVEALED ON ITS FIRST PAINT, not on "load succeeded". LoadSucceeded means the
              * document finished loading, not that Chromium has composited a frame into the scene:
@@ -471,6 +519,8 @@ Item {
             onLoadingChanged: function(req) {
                 if (web.retired) return
                 if (req.status === WebEngineView.LoadSucceededStatus) {
+                    if (!web.arrived) return          // the page before, still finishing
+                    reveal()                          // before the paint probe: a hidden page draws nothing
                     attempts = 0
                     installChime()                    // every load, a reload of the page too
                     if (slot.isReady) return          // a reload of a page already on screen
@@ -481,6 +531,7 @@ Item {
                     // ⚠️ A failed load must retry itself: a panel boots faster than DHCP, and the
                     // error page would otherwise stay up until someone power-cycles it (Android's
                     // WebViewRetryPolicy). Backoff 2s, 4s ... 60s; the item still advances on its timer.
+                    web.arrived = true                // the error page took the place of the one before
                     attempts += 1
                     retry.interval = Math.min(60000, 2000 * Math.pow(2, Math.min(attempts - 1, 5)))
                     retry.start()
@@ -491,6 +542,8 @@ Item {
             // "ST_YT duration <sec>" and "ST_YT ended". Nothing else logs with that prefix.
             onJavaScriptConsoleMessage: function(level, message, lineNumber, sourceID) {
                 if (web.retired) return
+                if (message === web.arrival) { web.arrived = true; if (web.wanted) web.reveal(); return }
+                if (!web.arrived) return
                 // #780: the paint probe above (any web kind).
                 if (message === "ST_PAINTED") { if (!slot.isReady) paintSettle.restart(); return }
                 // The "Now serving" widget's STQueueChime.chime(volume), with the view's own URL.
