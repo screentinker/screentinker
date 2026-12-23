@@ -4604,7 +4604,8 @@ try { const f = require('./lib/lan-fence').instanceFence(); if (f) console.log(`
 
 server.listen(listenPort, () => {
   const boundAddress = server.address();
-  const boundHost = String(boundAddress && boundAddress.address || '').padEnd(7);
+  const boundHost = String((boundAddress && boundAddress.address) || '::');
+  const boundLabel = `(${boundHost})`.padEnd(20);
   console.log(`
 ╔══════════════════════════════════════════════════╗
 ║       ScreenTinker Server v${VERSION.padEnd(22).slice(0, 22)}║
@@ -4613,7 +4614,7 @@ server.listen(listenPort, () => {
 ║  API:       ${protocol}://localhost:${String(listenPort).padEnd(5)}/api          ║
 ║  SSL:       ${hasSsl ? 'ENABLED ✓' : 'DISABLED (no certs found)'}${hasSsl ? '                       ' : '         '}║
 ║──────────────────────────────────────────────────║
-║  Listening on all interfaces (${boundHost})           ║
+║  Listening on all interfaces ${boundLabel}║
 ╚══════════════════════════════════════════════════╝
   `);
 
