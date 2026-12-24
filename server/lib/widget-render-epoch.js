@@ -29,5 +29,7 @@
  *      instead of a black box while the clip loads
  *   9  slides that move or play a clip carry HOLD_SCRIPT, and the exit script counts from the shown
  *      moment, so a player that preloads can build the next slide ahead (docs/player-preload.md)
+ *  10  HolidayTinker's NORAD frame keeps its own origin, so the map loads; a screen that cached the old
+ *      page would otherwise keep its dark blue panel until someone saved the widget
  */
-module.exports = 9;
+module.exports = 10;

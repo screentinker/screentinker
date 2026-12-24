@@ -107,7 +107,9 @@ function observatoryScene() {
     if (hosted) { tracker(true); return; }
     frame=el('iframe','official-map');
     frame.title='NORAD Tracks Santa';
-    frame.setAttribute('sandbox','allow-scripts');
+    // The site reads localStorage as it starts and throws without its own origin, leaving a dark blue
+    // panel. Its origin is never ours, so this gives it no access to this page or the server.
+    frame.setAttribute('sandbox','allow-scripts allow-same-origin');
     frame.setAttribute('referrerpolicy','no-referrer');
     // security-ok(url-sink): opt-in, fixed official website. Never load an operator-supplied URL.
     frame.src='https://www.noradsanta.org/?embed=true';

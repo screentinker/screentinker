@@ -210,7 +210,7 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
       await page.setContent(pageHtml('holidaytinker-northpole', { norad_embed: true }), { waitUntil: 'load' });
       assert.deepEqual(urls, ['https://www.noradsanta.org/?embed=true']);
       assert.equal(await page.$('.polar-code'), null);
-      assert.equal(await page.evaluate(() => document.querySelector('iframe').getAttribute('sandbox')), 'allow-scripts');
+      assert.equal(await page.evaluate(() => document.querySelector('iframe').getAttribute('sandbox')), 'allow-scripts allow-same-origin');
       await page.evaluate(() => window.dispatchEvent(new Event('offline')));
       assert.equal(await page.$('iframe'), null);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -218,6 +218,23 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
       await page.evaluate(() => window.__HT.swap('tree'));
       assert.equal(await page.$('iframe'), null);
     } finally { await page.close(); }
+  });
+
+  test('⚠️ the NORAD website can use its own storage: it reads localStorage as it starts, or draws nothing', async () => {
+    world([]);
+    const page = await browser.newPage();
+    try {
+      await page.setRequestInterception(true);
+      page.on('request', (r) => r.url().startsWith('https:')
+        ? r.respond({ status: 200, contentType: 'text/html', body: '<p>dark</p><script>localStorage.getItem("i18nextLng");document.querySelector("p").textContent="map";</script>' })
+        : r.continue());
+      await page.goto(base + '/blank');
+      await page.setContent(pageHtml('holidaytinker-northpole', { norad_embed: true }), { waitUntil: 'load' });
+      const frame = await (await page.waitForSelector('.official-map', { timeout: 5000 })).contentFrame();
+      await frame.waitForSelector('p', { timeout: 5000 });
+      assert.equal(await frame.$eval('p', (p) => p.textContent), 'map');
+    } finally { await page.close(); }
+    assert.ok(require('../lib/widget-render-epoch') >= 10, 'screens cached the page with the dark panel as immutable');
   });
 
   test('radio survives scene swaps, falls back to a local track and stops at teardown', async () => {
