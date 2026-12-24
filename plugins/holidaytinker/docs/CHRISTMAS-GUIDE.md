@@ -87,7 +87,8 @@ All fictional. Its clock is its own; the real time, the schedule and your data a
   destination, progress and glowing marker are a local story driven by your configured times.
   They never claim to show real coordinates. The original operations map remains available.
 - Turn on **Try NORAD website in observatory** to request [the external website](https://www.noradsanta.org/?embed=true)
-  in the artwork panel on the player. Official tracking is seasonal on December 24. Dashboard
+  in the artwork panel on the player. Official tracking is seasonal on December 24, so on
+  December 24 and 25 (the screen's date) it opens the site's map page directly. Dashboard
   previews do not make external requests. The nested frame may run scripts and use the website's
   own storage, which the map needs to start. It gets no popups or navigation privileges and no
   access to this page or your server. The website's cookie notice can cover the bottom of the

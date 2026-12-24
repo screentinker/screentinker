@@ -3088,7 +3088,9 @@ function showHolidayTracker(reg, show) {
   tracker.setAttribute("sandbox", "allow-scripts allow-same-origin");
   tracker.setAttribute("allow", "autoplay 'none'; geolocation 'none'; camera 'none'; microphone 'none'");
   tracker.referrerPolicy = "no-referrer";
-  tracker.src = "https://www.noradsanta.org/?embed=true";
+  const today = /* @__PURE__ */ new Date();
+  const eve = today.getMonth() === 11 && (today.getDate() === 24 || today.getDate() === 25);
+  tracker.src = eve ? "https://www.noradsanta.org/map" : "https://www.noradsanta.org/?embed=true";
   panel.appendChild(tracker);
   reg.frame.parentNode.appendChild(panel);
   reg.panel = panel;

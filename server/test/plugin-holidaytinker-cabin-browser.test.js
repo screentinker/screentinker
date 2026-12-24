@@ -171,10 +171,16 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
     }
   });
 
+  // The page's clock, frozen to a day for the parts that ask which day it is.
+  const pageDate = (page, month, day) => page.evaluateOnNewDocument((m, d) => {
+    Date.prototype.getMonth = () => m; Date.prototype.getDate = () => d;
+  }, month, day);
+
   test('Christmas panel toggles the tracker on an open observatory, QR stays off', async () => {
     world([]);
     const page = await browser.newPage();
     try {
+      await pageDate(page, 11, 24);
       const urls = [];
       await page.setRequestInterception(true);
       page.on('request', (r) => {
@@ -192,7 +198,7 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
       assert.equal(await page.$('.polar-code'), null);
       svc.updateExperience(WS, expId, { northpole: { norad_embed: false } });
       await page.waitForSelector('.official-map', { hidden: true, timeout: 5000 });
-      assert.deepEqual(urls, ['https://www.noradsanta.org/?embed=true']);
+      assert.deepEqual(urls, ['https://www.noradsanta.org/map']);
     } finally { await page.close(); }
   });
 
@@ -200,6 +206,7 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
     world([]);
     const page = await browser.newPage();
     try {
+      await pageDate(page, 11, 24);
       const urls = [];
       await page.setRequestInterception(true);
       page.on('request', (r) => {
@@ -208,7 +215,7 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
       });
       await page.goto(base + '/blank');
       await page.setContent(pageHtml('holidaytinker-northpole', { norad_embed: true }), { waitUntil: 'load' });
-      assert.deepEqual(urls, ['https://www.noradsanta.org/?embed=true']);
+      assert.deepEqual(urls, ['https://www.noradsanta.org/map']);
       assert.equal(await page.$('.polar-code'), null);
       assert.equal(await page.evaluate(() => document.querySelector('iframe').getAttribute('sandbox')), 'allow-scripts allow-same-origin');
       await page.evaluate(() => window.dispatchEvent(new Event('offline')));
@@ -235,6 +242,22 @@ describe('HolidayTinker Christmas cabin in a browser', { skip: SKIP }, () => {
       assert.equal(await frame.$eval('p', (p) => p.textContent), 'map');
     } finally { await page.close(); }
     assert.ok(require('../lib/widget-render-epoch') >= 10, 'screens cached the page with the dark panel as immutable');
+  });
+
+  test('the NORAD frame opens the map on December 24 and 25 and the home page otherwise', async () => {
+    world([]);
+    for (const [month, day, url] of [[11, 25, 'map'], [11, 23, '?embed=true']]) {
+      const page = await browser.newPage();
+      try {
+        await pageDate(page, month, day);
+        await page.setRequestInterception(true);
+        page.on('request', (r) => r.url().startsWith('https:') ? r.respond({ status: 200, contentType: 'text/html', body: '' }) : r.continue());
+        await page.goto(base + '/blank');
+        await page.setContent(pageHtml('holidaytinker-northpole', { norad_embed: true }), { waitUntil: 'load' });
+        await page.waitForSelector('.official-map', { timeout: 5000 });
+        assert.equal(await page.$eval('.official-map', (f) => f.src), 'https://www.noradsanta.org/' + url);
+      } finally { await page.close(); }
+    }
   });
 
   test('radio survives scene swaps, falls back to a local track and stops at teardown', async () => {

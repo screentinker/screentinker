@@ -3341,7 +3341,11 @@
       tracker.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       tracker.setAttribute('allow', "autoplay 'none'; geolocation 'none'; camera 'none'; microphone 'none'");
       tracker.referrerPolicy = 'no-referrer';
-      tracker.src = 'https://www.noradsanta.org/?embed=true';
+      // The home page opens the map only once per session, then stays on its menu: on December 24
+      // and 25 go to the map itself (same rule as plugins/holidaytinker/lib/client/winter.js).
+      const today = new Date();
+      const eve = today.getMonth() === 11 && (today.getDate() === 24 || today.getDate() === 25);
+      tracker.src = eve ? 'https://www.noradsanta.org/map' : 'https://www.noradsanta.org/?embed=true';
       panel.appendChild(tracker);
       reg.frame.parentNode.appendChild(panel);
       reg.panel = panel;

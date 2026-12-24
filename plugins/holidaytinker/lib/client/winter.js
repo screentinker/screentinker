@@ -95,6 +95,13 @@ function winterBackground(kind, fallback) {
   };
 }
 
+// The home page opens the map only once per browser session, then stays on its menu, so a playlist
+// loop would show the menu from the second time on. While Santa flies, go to the map itself.
+function noradUrl() {
+  var d=new Date(), eve=d.getMonth()===11 && (d.getDate()===24 || d.getDate()===25);
+  return 'https://www.noradsanta.org/'+(eve ? 'map' : '?embed=true');
+}
+
 function observatoryScene() {
   var status, next, eta, fill, frame, slot;
   var hosted=W.parent!==W && /(?:#|&)st-holiday-v1=1(?:&|$)/.test(W.location.hash);
@@ -112,7 +119,7 @@ function observatoryScene() {
     frame.setAttribute('sandbox','allow-scripts allow-same-origin');
     frame.setAttribute('referrerpolicy','no-referrer');
     // security-ok(url-sink): opt-in, fixed official website. Never load an operator-supplied URL.
-    frame.src='https://www.noradsanta.org/?embed=true';
+    frame.src=noradUrl();
     slot.appendChild(frame);
   }
   function disconnect() {
