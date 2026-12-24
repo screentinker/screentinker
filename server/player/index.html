@@ -3341,9 +3341,18 @@
       tracker.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       tracker.setAttribute('allow', "autoplay 'none'; geolocation 'none'; camera 'none'; microphone 'none'");
       tracker.referrerPolicy = 'no-referrer';
-      tracker.src = 'https://www.noradsanta.org/?embed=true';
+      // On December 24 and 25 open the site's map by itself, laid out 900px wide and shrunk to fit:
+      // same rules, and why, as plugins/holidaytinker/lib/client/winter.js.
+      const today = new Date();
+      const flies = today.getMonth() === 11 && (today.getDate() === 24 || today.getDate() === 25);
+      tracker.src = 'https://www.noradsanta.org/' + (flies ? 'assets/map/embed.html' : '?embed=true');
       panel.appendChild(tracker);
       reg.frame.parentNode.appendChild(panel);
+      const fit = Math.min(1, (panel.clientWidth || 900) / 900);
+      if (flies && fit < 1) {
+        // !important: the stylesheet pins every player iframe to 100% that way.
+        tracker.style.cssText = `width:${100 / fit}% !important;height:${100 / fit}% !important;transform-origin:0 0;transform:scale(${fit})`;
+      }
       reg.panel = panel;
     }
     window.addEventListener('message', event => {

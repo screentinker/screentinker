@@ -3088,9 +3088,15 @@ function showHolidayTracker(reg, show) {
   tracker.setAttribute("sandbox", "allow-scripts allow-same-origin");
   tracker.setAttribute("allow", "autoplay 'none'; geolocation 'none'; camera 'none'; microphone 'none'");
   tracker.referrerPolicy = "no-referrer";
-  tracker.src = "https://www.noradsanta.org/?embed=true";
+  const today = /* @__PURE__ */ new Date();
+  const flies = today.getMonth() === 11 && (today.getDate() === 24 || today.getDate() === 25);
+  tracker.src = "https://www.noradsanta.org/" + (flies ? "assets/map/embed.html" : "?embed=true");
   panel.appendChild(tracker);
   reg.frame.parentNode.appendChild(panel);
+  const fit = Math.min(1, (panel.clientWidth || 900) / 900);
+  if (flies && fit < 1) {
+    tracker.style.cssText = "width:".concat(100 / fit, "% !important;height:").concat(100 / fit, "% !important;transform-origin:0 0;transform:scale(").concat(fit, ")");
+  }
   reg.panel = panel;
 }
 window.addEventListener("message", (event) => {
