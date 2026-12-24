@@ -634,19 +634,48 @@ class App:
         if self.loop:
             self.loop.call_soon_threadsafe(go)
 
+    BUNDLE_RETRY_SEC = 60
+
     def fetch_bundle(self, cid, rev):
+        """One fetch per bundle at a time, and a failed one not retried for BUNDLE_RETRY_SEC: prepare()
+        and item_dict() call this on every payload, so without the guard a slow or refusing server got
+        a new request per bundle per payload (review on #1278). Set/dict operations only, safe under
+        the GIL across the Qt and network threads."""
+        key = (cid, int(rev or 0))
+        busy = self.__dict__.setdefault("_bundle_fetching", set())
+        failed = self.__dict__.setdefault("_bundle_failed", {})
+        if key in busy or time.monotonic() - failed.get(key, -1e9) < self.BUNDLE_RETRY_SEC:
+            return
+        busy.add(key)
+
         async def go():
             import aiohttp
             url = "%s/api/content/%s/bundle?rev=%d" % (self.config.server_url, cid, int(rev or 0))
+            ok = False
             try:
                 async with aiohttp.ClientSession() as s:
                     async with s.get(url, timeout=aiohttp.ClientTimeout(total=60)) as r:
                         if r.status == 200:
                             html = await r.text()
                             self.engine.bundles.put(cid, rev, html)
+                            ok = True
+                        else:
+                            log.info("bundle %s fetch: HTTP %s", cid, r.status)
             except Exception as e:
                 log.info("bundle %s fetch failed: %s", cid, e)
-        self.on_net(go())
+            finally:
+                if ok:
+                    failed.pop(key, None)
+                else:
+                    failed[key] = time.monotonic()
+                busy.discard(key)
+        try:
+            started = self.on_net(go())
+        except Exception:
+            busy.discard(key)
+            raise
+        if started is None:               # no network loop: on_net closed it unrun
+            busy.discard(key)
 
     # ------------------------------------------------------------------ proof of play
     def play_event(self, event, item, completed, at_ms=None):

@@ -277,8 +277,19 @@ class TriggerOverlay:
             self.timer.start(dur + 5000 if (it.mime_type.startswith("video/") or it.is_audio) else dur)
 
     def next(self, completed=True):
-        if self.items:
-            self.render(self.index + 1, completed)
+        if not self.items:
+            return
+        if self.index + 1 >= len(self.items) and (self.trigger or {}).get("mode") == "once":
+            # `once` ends when the last item does, even before once_timer (estimated from duration_sec):
+            # wrapping would start item 0 again with a fresh play_start, then close it as completed a
+            # moment later (review on #1278).
+            self.timer.stop()
+            self.once_timer.stop()
+            self._close_row(completed)
+            self._capped = False          # the items really ran out
+            self._once_done()
+            return
+        self.render(self.index + 1, completed)
 
     def on_slot_event(self, token, event, detail):
         if token != self.token:
