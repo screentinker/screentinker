@@ -3341,13 +3341,18 @@
       tracker.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       tracker.setAttribute('allow', "autoplay 'none'; geolocation 'none'; camera 'none'; microphone 'none'");
       tracker.referrerPolicy = 'no-referrer';
-      // The home page opens the map only once per session, then stays on its menu: on December 24
-      // and 25 go to the map itself (same rule as plugins/holidaytinker/lib/client/winter.js).
+      // On December 24 and 25 open the site's map by itself, laid out 900px wide and shrunk to fit:
+      // same rules, and why, as plugins/holidaytinker/lib/client/winter.js.
       const today = new Date();
-      const eve = today.getMonth() === 11 && (today.getDate() === 24 || today.getDate() === 25);
-      tracker.src = eve ? 'https://www.noradsanta.org/map' : 'https://www.noradsanta.org/?embed=true';
+      const flies = today.getMonth() === 11 && (today.getDate() === 24 || today.getDate() === 25);
+      tracker.src = 'https://www.noradsanta.org/' + (flies ? 'assets/map/embed.html' : '?embed=true');
       panel.appendChild(tracker);
       reg.frame.parentNode.appendChild(panel);
+      const fit = Math.min(1, (panel.clientWidth || 900) / 900);
+      if (flies && fit < 1) {
+        // !important: the stylesheet pins every player iframe to 100% that way.
+        tracker.style.cssText = `width:${100 / fit}% !important;height:${100 / fit}% !important;transform-origin:0 0;transform:scale(${fit})`;
+      }
       reg.panel = panel;
     }
     window.addEventListener('message', event => {

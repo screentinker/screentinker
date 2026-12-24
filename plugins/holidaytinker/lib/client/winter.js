@@ -96,10 +96,11 @@ function winterBackground(kind, fallback) {
 }
 
 // The home page opens the map only once per browser session, then stays on its menu, so a playlist
-// loop would show the menu from the second time on. While Santa flies, go to the map itself.
-function noradUrl() {
-  var d=new Date(), eve=d.getMonth()===11 && (d.getDate()===24 || d.getDate()===25);
-  return 'https://www.noradsanta.org/'+(eve ? 'map' : '?embed=true');
+// loop would show the menu from the second time on. While Santa flies, open the site's map by itself:
+// that page also has no cookie notice over the map.
+function santaFlies() {
+  var d=new Date();
+  return d.getMonth()===11 && (d.getDate()===24 || d.getDate()===25);
 }
 
 function observatoryScene() {
@@ -119,7 +120,14 @@ function observatoryScene() {
     frame.setAttribute('sandbox','allow-scripts allow-same-origin');
     frame.setAttribute('referrerpolicy','no-referrer');
     // security-ok(url-sink): opt-in, fixed official website. Never load an operator-supplied URL.
-    frame.src=noradUrl();
+    var map=santaFlies(), k=Math.min(1,(slot.clientWidth||900)/900);
+    frame.src='https://www.noradsanta.org/'+(map ? 'assets/map/embed.html' : '?embed=true');
+    if (map && k<1) {
+      // In a narrow panel the site stacks its header over half the map: lay it out 900px wide and shrink it.
+      frame.style.width=frame.style.height=(100/k)+'%';
+      frame.style.transformOrigin='0 0';frame.style.transform='scale('+k+')';
+      slot.style.overflow='hidden';
+    }
     slot.appendChild(frame);
   }
   function disconnect() {

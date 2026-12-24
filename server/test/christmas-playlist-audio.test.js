@@ -104,9 +104,9 @@ test('only the current observatory can open the fixed external site, independent
   const msg = {type:'st-holiday-tracker-v1', show:true, src:'https://example.org/'};
   c.send({}, msg);
   assert.equal(parent.panel, undefined);
-  // The home page opens the map once per session only, so December 24 and 25 go straight to the map.
+  // The home page opens the map once per session only, so December 24 and 25 open the map by itself.
   const on = (month, day) => { c.Date = function () { return { getMonth: () => month, getDate: () => day }; }; };
-  for (const [month, day, url] of [[11, 24, 'map'], [11, 25, 'map'], [11, 23, '?embed=true'], [0, 24, '?embed=true']]) {
+  for (const [month, day, url] of [[11, 24, 'assets/map/embed.html'], [11, 25, 'assets/map/embed.html'], [11, 23, '?embed=true'], [0, 24, '?embed=true']]) {
     on(month, day);
     c.send(widget, msg);
     assert.equal(parent.panel.child.src, 'https://www.noradsanta.org/' + url, `${month + 1}/${day}`);
