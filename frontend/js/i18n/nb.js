@@ -9340,6 +9340,7 @@ export default {
   'slides.edit.ungroup': "Del opp gruppe",
   'slides.edit.in_group': "I en gruppe: et klikk på lerretet velger hele gruppen. Alt+klikk, eller klikk på det her, for å velge bare dette ene.",
   'slides.edit.snap': "Fest til hjelpelinjer (hold Alt for å overstyre)",
+  'slides.edit.match_aspect': "Tilpass opprinnelig sideforhold",
   'slides.edit.too_many': "Et lysbilde kan inneholde opptil {max} elementer.",
   'slides.tool.lettering_needs_ai': "Skrift krever AI-bildegenerering fra ditt eget bildeendepunkt. Sett det opp under Innstillinger > AI.",
   'imp.title': "Importer en organisasjon",

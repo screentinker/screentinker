@@ -38,6 +38,38 @@ test('resize: from the centre grows both sides, and never below the minimum', as
   assert.ok(lockedTiny.w >= 2 && lockedTiny.h >= 0.5 && Math.abs(lockedTiny.w / lockedTiny.h - 2) < 1e-9);
 });
 
+test('fitBoxToAspect matches media proportions on any stage, keeps area and stays on-stage', async () => {
+  const { fitBoxToAspect, boxMatchesAspect } = await load();
+  const round2 = (v) => Math.round(v * 100) / 100;
+
+  // 1:1 square logo into a 40x40 box on a 16:9 stage: visual ratio becomes 1:1, area stays 1600, centre stays (30, 50).
+  const sq = fitBoxToAspect(R(10, 30, 40, 40), 1000, 1000, 16, 9);
+  assert.ok(Math.abs((sq.w * 16) / (sq.h * 9) - 1) < 1e-9);
+  assert.ok(Math.abs(sq.w * sq.h - 1600) < 1e-9);
+  assert.ok(Math.abs((sq.x + sq.w / 2) - 30) < 1e-9 && Math.abs((sq.y + sq.h / 2) - 50) < 1e-9);
+  assert.equal(boxMatchesAspect({ x: round2(sq.x), y: round2(sq.y), w: round2(sq.w), h: round2(sq.h) }, 1000, 1000, 16, 9), true);
+  assert.equal(boxMatchesAspect(R(10, 40, 50, 30), 1000, 1000, 16, 9), false);
+
+  // 9:16 portrait photo into a 50x30 box on a 16:9 stage.
+  const port = fitBoxToAspect(R(10, 40, 50, 30), 1080, 1920, 16, 9);
+  assert.ok(Math.abs((port.w * 16) / (port.h * 9) - 9 / 16) < 1e-9);
+  assert.ok(port.x >= 0 && port.y >= 0 && port.x + port.w <= 100 + 1e-9 && port.y + port.h <= 100 + 1e-9);
+
+  // Near-edge box stays clamped inside [0, 100].
+  const corner = fitBoxToAspect(R(80, 80, 20, 20), 500, 1000, 16, 9);
+  assert.ok(Math.abs((corner.w * 16) / (corner.h * 9) - 0.5) < 1e-9);
+  assert.ok(corner.y >= 0 && corner.y + corner.h <= 100 + 1e-9);
+
+  // Oversized area shrinks proportionally to fit inside 100x100 without distorting the ratio.
+  const huge = fitBoxToAspect(R(5, 5, 90, 90), 900, 1600, 16, 9);
+  assert.ok(huge.w <= 100 + 1e-9 && huge.h <= 100 + 1e-9);
+  assert.ok(Math.abs((huge.w * 16) / (huge.h * 9) - 9 / 16) < 1e-9);
+
+  // Missing or zero dimensions leave the box untouched.
+  assert.deepEqual(fitBoxToAspect(R(10, 20, 30, 40), 0, 100, 16, 9), R(10, 20, 30, 40));
+  assert.deepEqual(fitBoxToAspect(R(10, 20, 30, 40), null, null, 16, 9), R(10, 20, 30, 40));
+});
+
 test('align: several align to each other; one aligns to the slide', async () => {
   const { alignRects } = await load();
   const two = [R(10, 10, 10, 10), R(40, 30, 20, 10)];
