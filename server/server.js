@@ -4602,7 +4602,10 @@ app.use(require('./lib/api-errors').apiErrorHandler);
 // reported at boot rather than at the first fenced request.
 try { const f = require('./lib/lan-fence').instanceFence(); if (f) console.log(`[lan-fence] server fence on: ${f.cidrs.length} network(s), scopes ${f.scopes.join(',')}`); } catch (e) { console.warn('[lan-fence] LAN_FENCE could not be read:', e && e.message); }
 
-server.listen(listenPort, '0.0.0.0', () => {
+server.listen(listenPort, () => {
+  const boundAddress = server.address();
+  const boundHost = String((boundAddress && boundAddress.address) || '::');
+  const boundLabel = `(${boundHost})`.padEnd(20);
   console.log(`
 ╔══════════════════════════════════════════════════╗
 ║       ScreenTinker Server v${VERSION.padEnd(22).slice(0, 22)}║
@@ -4611,7 +4614,7 @@ server.listen(listenPort, '0.0.0.0', () => {
 ║  API:       ${protocol}://localhost:${String(listenPort).padEnd(5)}/api          ║
 ║  SSL:       ${hasSsl ? 'ENABLED ✓' : 'DISABLED (no certs found)'}${hasSsl ? '                       ' : '         '}║
 ║──────────────────────────────────────────────────║
-║  Listening on all interfaces (0.0.0.0)           ║
+║  Listening on all interfaces ${boundLabel}║
 ╚══════════════════════════════════════════════════╝
   `);
 
@@ -4742,7 +4745,7 @@ if (hasSsl) {
     const host = req.headers.host?.replace(`:${config.port}`, `:${config.httpsPort}`) || `localhost:${config.httpsPort}`;
     res.redirect(301, `https://${host}${req.url}`);
   });
-  http.createServer(redirectApp).listen(config.port, '0.0.0.0', () => {
+  http.createServer(redirectApp).listen(config.port, () => {
     console.log(`  HTTP redirect: http://localhost:${config.port} → https://localhost:${config.httpsPort}\n`);
   });
 }
