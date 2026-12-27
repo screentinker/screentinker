@@ -1957,7 +1957,8 @@ def _main(argv=None):
         raise SystemExit(
             "ScreenTinker needs Qt WebEngine for Python (%s). Install it with "
             "'pip install PySide6-WebEngine' (Debian: python3-pyside6.qtwebenginequick)." % e)
-    from .logic import fd_limit
+    from .logic import fd_limit, malloc_pools
+    malloc_pools.limit()                # before anything starts a thread
     fd_limit.raise_limit()              # before Chromium, which settles for 8192
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--autoplay-policy=no-user-gesture-required")
     from .ui import slide_scheme
