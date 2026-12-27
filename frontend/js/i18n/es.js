@@ -12035,4 +12035,10 @@ export default {
   'activity.ev.enrollment_key_revoked': "revocó una clave de inscripción",
   'activity.ev.device_enrolled': "añadió una pantalla con una clave de inscripción",
   'activity.ev.enrollment_refused': "clave de inscripción rechazada",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "Enviamos un correo a {email}. Aprueba allí este navegador para que el contenido nuevo que añadas llegue a tus pantallas. Código: {code}",
+  'browser_key.again': "Enviar el correo otra vez",
+  'browser_key.refused': "Este navegador fue rechazado, así que el contenido nuevo que añadas aquí no llegará a tus pantallas. Si fue un error, consulta a tu administrador.",
+  'browser_key.joining': "Alguien de tu organización tiene que permitirte publicar primero. Le enviamos un correo.",
+  'browser_key.nokey': "Este navegador no se puede aprobar aquí porque la página no se abrió con https. El contenido nuevo que añadas no llegará a tus pantallas.",
 };

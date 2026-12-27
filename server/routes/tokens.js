@@ -147,12 +147,12 @@ router.post('/', (req, res) => {
     throw e;
   }
   // `token` is returned only here, never again.
-  res.status(201).json({ id, token: secret, prefix: displayPrefix(secret), name, scope, workspace_id: req.workspaceId, target_playlist_ids: targetIds, auto_publish: !!autoPublish, upload_folder_id: uploadFolderId });
+  res.status(201).json({ id, token: secret, prefix: displayPrefix(secret), name, scope, workspace_id: req.workspaceId, target_playlist_ids: targetIds, auto_publish: !!autoPublish, upload_folder_id: uploadFolderId, ...(process.env.SIGNER_SOCKET ? { org: req.workspace.organization_id } : {}) });
 });
 
 // Revoke one of the caller's own tokens (soft delete - takes effect on the next request).
 router.delete('/:id', (req, res) => {
-  const row = db.prepare('SELECT id, revoked_at FROM api_tokens WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  const row = db.prepare('SELECT id, revoked_at, token_hash FROM api_tokens WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!row) return res.status(404).json({ error: 'Token not found' });
   // The REST-hook (Zapier) subscriptions it made go too, on every call: a repeat revoke also sweeps
   // any left by a revoke that predates this cleanup.
@@ -162,7 +162,8 @@ router.delete('/:id', (req, res) => {
     }
     dropTokenSubscriptions(db, [row.id]);
   })();
-  res.json({ success: true });
+  // With a signer: the browser tells it to forget this key as well (js/lib/browser-key.js forgetKey).
+  res.json({ success: true, ...(process.env.SIGNER_SOCKET ? { gone: row.token_hash } : {}) });
 });
 
 // ⚠️ The mint-time viewer check (POST /) is not enough on its own: an owner demoted to

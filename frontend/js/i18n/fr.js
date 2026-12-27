@@ -11869,4 +11869,10 @@ export default {
   'activity.ev.enrollment_key_revoked': "a révoqué une clé d’enrôlement",
   'activity.ev.device_enrolled': "a ajouté un écran avec une clé d’enrôlement",
   'activity.ev.enrollment_refused': "clé d’enrôlement refusée",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "Nous avons envoyé un e-mail à {email}. Approuvez-y ce navigateur pour que le nouveau contenu que vous ajoutez atteigne vos écrans. Code : {code}",
+  'browser_key.again': "Renvoyer l'e-mail",
+  'browser_key.refused': "Ce navigateur a été refusé : le nouveau contenu ajouté ici n'atteindra pas vos écrans. Si c'est une erreur, contactez votre administrateur.",
+  'browser_key.joining': "Une personne de votre organisation doit d'abord vous autoriser à publier. Nous lui avons envoyé un e-mail.",
+  'browser_key.nokey': "Ce navigateur ne peut pas être approuvé ici, car la page n'est pas ouverte en https. Le nouveau contenu n'atteindra pas vos écrans.",
 };

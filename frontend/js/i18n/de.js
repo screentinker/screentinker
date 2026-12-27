@@ -11920,4 +11920,10 @@ export default {
   'activity.ev.enrollment_key_revoked': "hat einen Registrierungsschlüssel widerrufen",
   'activity.ev.device_enrolled': "hat einen Bildschirm per Registrierungsschlüssel hinzugefügt",
   'activity.ev.enrollment_refused': "Registrierungsschlüssel abgelehnt",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "Wir haben eine E-Mail an {email} geschickt. Bestätigen Sie dort diesen Browser, bevor neue Inhalte Ihre Bildschirme erreichen. Code: {code}",
+  'browser_key.again': "E-Mail erneut senden",
+  'browser_key.refused': "Dieser Browser wurde abgelehnt. Neue Inhalte, die Sie hier hinzufügen, erreichen Ihre Bildschirme nicht. Falls das ein Versehen war, fragen Sie Ihren Administrator.",
+  'browser_key.joining': "Jemand in Ihrer Organisation muss Ihnen zuerst das Veröffentlichen erlauben. Wir haben eine E-Mail geschickt.",
+  'browser_key.nokey': "Dieser Browser kann hier nicht bestätigt werden, weil die Seite nicht über https geöffnet ist. Neue Inhalte erreichen Ihre Bildschirme nicht.",
 };

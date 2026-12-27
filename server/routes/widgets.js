@@ -1105,7 +1105,11 @@ router.get('/:id/render', (req, res) => {
   if (!widget) return res.status(404).send('Widget not found');
   // Signing (lib/content-signing.js): a screen that checks signatures asks for the page with its proof. Everybody else is
   // answered as always. First in line, so what is signed is the finished page.
-  if (req.query.proof === '1' && process.env.SIGNER_SOCKET) {
+  if (process.env.SIGNER_SOCKET && req.get('x-st-look') === require('../lib/content-signing').LOOK) {   // asked by ourselves, for the browser check
+    const send = res.send.bind(res), host = String(req.get('x-st-look-host') || req.get('host') || '').toLowerCase();
+    res.send = (body) => { if (typeof body !== 'string' || res.statusCode !== 200) return send(body); res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' }); return send(JSON.stringify({ html: require('../lib/widget-inline').inlineOwnScripts(body, `${req.protocol}://${host}`), self: host })); };
+  } else if (req.query.proof === '1' && process.env.SIGNER_SOCKET) {
+    require('../lib/content-signing').noteOwnHost(String(req.get('host') || '').toLowerCase());
     const send = res.send.bind(res);
     res.send = (body) => {
       if (typeof body !== 'string' || res.statusCode !== 200) return send(body);

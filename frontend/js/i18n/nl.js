@@ -12280,4 +12280,10 @@ export default {
   'activity.ev.enrollment_key_revoked': "registratiesleutel ingetrokken",
   'activity.ev.device_enrolled': "scherm toegevoegd met een registratiesleutel",
   'activity.ev.enrollment_refused': "registratiesleutel geweigerd",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "We hebben een e-mail gestuurd naar {email}. Keur deze browser daar goed voordat nieuwe inhoud die je toevoegt je schermen bereikt. Code: {code}",
+  'browser_key.again': "E-mail opnieuw versturen",
+  'browser_key.refused': "Deze browser is geweigerd, dus nieuwe inhoud die je hier toevoegt bereikt je schermen niet. Was dat een vergissing? Vraag het je beheerder.",
+  'browser_key.joining': "Iemand in je organisatie moet je eerst toestemming geven om te publiceren. We hebben diegene een e-mail gestuurd.",
+  'browser_key.nokey': "Deze browser kan hier niet worden goedgekeurd, omdat de pagina niet via https is geopend. Nieuwe inhoud bereikt je schermen niet.",
 };

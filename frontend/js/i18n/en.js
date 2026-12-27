@@ -12258,4 +12258,10 @@ export default {
   'activity.ev.enrollment_key_revoked': "revoked an enrollment key",
   'activity.ev.device_enrolled': "added a screen through an enrollment key",
   'activity.ev.enrollment_refused': "had an enrollment key refused",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "We sent an email to {email}. Approve this browser there before new content you add can reach your screens. Code: {code}",
+  'browser_key.again': "Send the email again",
+  'browser_key.refused': "This browser was rejected, so new content you add here will not reach your screens. If that was a mistake, ask your administrator.",
+  'browser_key.joining': "Someone in your organization has to let you publish first. We sent them an email.",
+  'browser_key.nokey': "This browser cannot be approved here because the page is not opened over https. New content you add will not reach your screens.",
 };

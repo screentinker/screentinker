@@ -12199,4 +12199,10 @@ export default {
   'activity.ev.enrollment_key_revoked': "unieważniono klucz rejestracji",
   'activity.ev.device_enrolled': "dodano ekran kluczem rejestracji",
   'activity.ev.enrollment_refused': "odrzucono klucz rejestracji",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "Wysłaliśmy e-mail na adres {email}. Zatwierdź tam tę przeglądarkę, aby nowe treści, które dodasz, trafiły na Twoje ekrany. Kod: {code}",
+  'browser_key.again': "Wyślij e-mail ponownie",
+  'browser_key.refused': "Ta przeglądarka została odrzucona, więc nowe treści dodane tutaj nie trafią na Twoje ekrany. Jeśli to pomyłka, zapytaj administratora.",
+  'browser_key.joining': "Ktoś z Twojej organizacji musi najpierw zezwolić Ci na publikowanie. Wysłaliśmy tej osobie e-mail.",
+  'browser_key.nokey': "Tej przeglądarki nie można tu zatwierdzić, ponieważ strona nie jest otwarta przez https. Nowe treści nie trafią na Twoje ekrany.",
 };

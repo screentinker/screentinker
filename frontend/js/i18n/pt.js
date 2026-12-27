@@ -12118,4 +12118,10 @@ export default {
   'activity.ev.enrollment_key_revoked': "revogou uma chave de inscrição",
   'activity.ev.device_enrolled': "adicionou uma tela com uma chave de inscrição",
   'activity.ev.enrollment_refused': "chave de inscrição recusada",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "Enviamos um e-mail para {email}. Aprove este navegador por lá para que o novo conteúdo que você adicionar chegue às suas telas. Código: {code}",
+  'browser_key.again': "Enviar o e-mail novamente",
+  'browser_key.refused': "Este navegador foi recusado, então o novo conteúdo adicionado aqui não chegará às suas telas. Se foi um engano, fale com o administrador.",
+  'browser_key.joining': "Alguém da sua organização precisa primeiro permitir que você publique. Enviamos um e-mail para essa pessoa.",
+  'browser_key.nokey': "Este navegador não pode ser aprovado aqui porque a página não foi aberta por https. O novo conteúdo não chegará às suas telas.",
 };

@@ -750,6 +750,7 @@ const AUDITED = Object.freeze({
   'lib/checkout-eligibility.js': [2, 'billing'],
   'lib/cloud-folders.js': [1, 'cannotSync: a scoped owner\'s sync is paused'],
   'lib/content-requests.js': [1, 'notifyReviewers leaves out a scoped person'],
+  'lib/content-signing.js': [2, 'browser check: orgsOf only names the customers for the signer; editor() applies role and scope to every row before anything is shown or vouched for'],
   'lib/corporate/actor.js': [1, 'SETS_SQL: an HQ editor scoped in HQ is not an author'],
   'lib/enrollment-keys.js': [1, 'creatorMayEnroll: the key\'s creator must be a workspace admin or act as one (org owner or admin), never scoped'],
   'lib/freshness.js': [1, 'darkness(): a timestamp, nothing sent'],

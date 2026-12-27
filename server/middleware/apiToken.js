@@ -94,6 +94,7 @@ function apiTokenAuth(req, res, next) {
   // the token row, never the request body. `|| null` keeps it fail-safe for pre-#158 rows.
   req.apiToken = { id: row.id, prefix: row.prefix, name: row.name, workspace_id: row.workspace_id, auto_publish: row.auto_publish || 0, upload_folder_id: row.upload_folder_id || null };
   touchLastUsed(row.id);
+  if (process.env.SIGNER_SOCKET) require('../lib/content-signing').keyUsed(req, res, raw);   // the key vouches for what it brings in
   next();
 }
 

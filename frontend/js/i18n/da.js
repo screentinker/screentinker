@@ -11844,4 +11844,10 @@ export default {
   'activity.ev.enrollment_key_revoked': "tilbagekaldte en tilmeldingsnøgle",
   'activity.ev.device_enrolled': "tilføjede en skærm med en tilmeldingsnøgle",
   'activity.ev.enrollment_refused': "tilmeldingsnøgle afvist",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "Vi har sendt en e-mail til {email}. Godkend denne browser der, før nyt indhold, du tilføjer, kan nå dine skærme. Kode: {code}",
+  'browser_key.again': "Send e-mailen igen",
+  'browser_key.refused': "Denne browser blev afvist, så nyt indhold, du tilføjer her, når ikke dine skærme. Spørg din administrator, hvis det var en fejl.",
+  'browser_key.joining': "En person i din organisation skal først give dig lov til at udgive. Vi har sendt dem en e-mail.",
+  'browser_key.nokey': "Denne browser kan ikke godkendes her, fordi siden ikke er åbnet via https. Nyt indhold, du tilføjer, når ikke dine skærme.",
 };

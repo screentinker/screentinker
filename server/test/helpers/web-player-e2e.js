@@ -73,7 +73,7 @@ async function startServer(tag, env = {}) {
     // players these e2e tests drive, and a test counting "Screenshot requested" then counts one it
     // never sent (display-links-e2e "and not the other one"). None of these tests is about preview
     // refresh, so it is off for them (PREVIEW_REFRESH=off); preview-refresh-e2e starts its own server.
-    env: { PREVIEW_REFRESH: 'off', ...process.env, DATA_DIR: dataDir, SELF_HOSTED: 'true', PORT: String(port), NODE_ENV: 'test', ...env },
+    env: { PREVIEW_REFRESH: 'off', ...process.env, DATA_DIR: dataDir, SELF_HOSTED: 'true', PORT: String(port), NODE_ENV: 'test', ...(typeof env === 'function' ? env(port) : env) },
     stdio: ['ignore', fd, fd],
   });
   const up = await waitFor(async () => {
