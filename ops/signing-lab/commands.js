@@ -1,6 +1,6 @@
 'use strict';
 // Signed overlays, remote control and commands: the same samples through the Samsung/LG, Pi/Windows and Android checkers, then the signer's own limits.
-// `node server/test/signing/lab.js DIR && node DIR/test/commands.js vectors` rewrites the samples the Android unit test reads.
+// `node ops/signing-lab/lab.js DIR && node DIR/test/commands.js vectors` rewrites the samples the Android unit test reads.
 const fs = require('fs'), os = require('os'), http = require('http'), { execFileSync } = require('child_process'), L = fs.realpathSync(__dirname + '/..'), D = L + '/st-lab', S = require(D + '/signer/sig'), rd = (f) => fs.readFileSync(L + '/' + f, 'utf8');
 const VF = L + '/st-draft/android/app/src/test/resources/trust-vectors.json', V = JSON.parse(fs.readFileSync(VF, 'utf8'));
 if (process.argv[2] === 'vectors') { const k = S.newKey(), t = S.newKey(), cm = JSON.stringify({ pub: k.publicKey }), cert = { manifest: cm, sig: S.sign('cert', cm, rd('offline-key/release.pem')) };

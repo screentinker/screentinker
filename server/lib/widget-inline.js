@@ -11,7 +11,7 @@ function read(rel) {
   held.set(rel, s); return s;
 }
 function inlineOwnScripts(html, origin) {
-  return html.replace(/<script src="([^"]+)"><\/script>/g, (all, src) => {
+  return html.replace(/<script src="([^"]+)"><\/script[^>]*>/gi, (all, src) => {
     const at = src.startsWith(origin + '/vendor/') ? src.slice(origin.length + 8) : src.startsWith('/vendor/') ? src.slice(8) : null;
     const js = at && /^[\w./-]+\.js$/.test(at) && !at.includes('..') ? read(at) : null;
     // security-ok(server-html-interp): js is a file of this server's own frontend/vendor folder; read() refuses one with a script tag in it
