@@ -102,6 +102,31 @@
   function storedServer() { try { return localStorage.getItem(KEY_SERVER) || ''; } catch (e) { return ''; } }
   function storeServer(u) { try { localStorage.setItem(KEY_SERVER, u); } catch (e) {} }
 
+  // ---------------------------------------------------------------- which player
+  /*
+   * 'builtin': player.html, the player inside this app, which checks what it shows. 'page': the server's page in a frame, as
+   * every LG screen before it. A paired screen's identity lives in the server page's own storage, so it stays on 'page' until
+   * that page has handed the identity over once (host:identity), and starts built-in from the next start. New screens start
+   * built-in. ?engine=page in config.json ({"engine":"page"}) keeps a fleet where it was.
+   */
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* */ } return null; }
+  function engine() {
+    if (!window.__stBuiltin) return 'page';                             // a package without the player in it
+    if ((packagedConfig && packagedConfig.engine) === 'page') return 'page';
+    var t = {}; try { t = JSON.parse(ls('st_trust') || '{}') || {}; } catch (e) { /* */ }
+    var checks = t.enforce || t.locked || t.org_locked;                 // never back to a page the server controls
+    if ((Number(ls('st_engine_tries')) || 0) >= 5 && !checks) return 'page';
+    if (ls('st_device_id') && ls('st_device_token')) return 'builtin';
+    return ls(KEY_SERVER) && !ls('st_engine_new') ? 'page' : 'builtin'; // a server but no identity here: paired before this version
+  }
+  function startBuiltin() { ls('st_engine_new', '1'); if (!ls(KEY_SERVER)) ls(KEY_SERVER, serverUrl); log('built-in player'); location.replace('player.html'); }
+  function onIdentity(d, origin) {
+    if (!window.__stBuiltin || !d || ls('st_device_id') || (origin !== new URL(serverUrl).origin && origin !== new URL(serverUrl).origin.replace(/^http:/, 'https:'))) return;
+    if (!/^[0-9a-f-]{36}$/i.test(String(d.device_id)) || !/^[0-9a-zA-Z_-]{16,200}$/.test(String(d.device_token))) return;
+    ls('st_device_id', String(d.device_id)); ls('st_device_token', String(d.device_token)); ls('st_engine_tries', '0');
+    log('pairing taken over; the built-in player starts next time');
+  }
+
   // ---------------------------------------------------------------- the player frame
   function playerUrl() {
     var path = supportsModernPlayer() ? '/player' : '/player/legacy';
@@ -119,10 +144,40 @@
     try { return Function('const value = `ok`; return (() => value)()')() === 'ok'; } catch (e) { return false; }
   }
 
+  /*
+   * Signing (js/trust.js, the same file as tizen/js/trust.js). The player page comes from the server, so checks
+   * inside it would be the server's to remove. This shell is ours: when the owner's signed lock arrives it takes the
+   * page away and shows a card until the signed all-clear. Hosted screens only; a self-hosted one contacts nobody.
+   */
+  var trust = null, lockWatch = null;
+  if (window.StTrust) {
+    trust = new StTrust.Guard({ load: function () { try { return localStorage.getItem('st_trust'); } catch (e) { return ''; } }, store: function (v) { try { localStorage.setItem('st_trust', v); } catch (e) {} }, report: log });
+    lockWatch = new StTrust.Watch(trust, window.__stLockUrl || StTrust.KEYS.lockUrls, function (n) {
+      var did = trust.onNote(n);
+      log('trust note: ' + did);
+      if (did === 'lock' && frame) mountPlayer();
+      else if (did === 'unlock' && !frame && serverUrl) mountPlayer();
+    });
+  }
+  /* Set the server, ask for a lock (5 s at most, so no internet never means a blank screen), then play. */
+  function startPlayer() {
+    if (!trust) return mountPlayer();
+    trust.noteServer(serverUrl);
+    if (!trust.lockable()) { lockWatch.start(); return mountPlayer(); }
+    $('setup').classList.add('hidden'); showStatus('Verifying…');
+    lockWatch.first(5000, function (line) { log('verified before playing: ' + line); if (serverUrl) mountPlayer(); lockWatch.start(); });
+  }
+
   function mountPlayer() {
     var stage = $('stage');
     if (frame) { try { stage.removeChild(frame); } catch (e) {} frame = null; }
     playerReady = false;
+    if (trust && trust.locked()) {
+      if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; }
+      $('setup').classList.add('hidden');
+      showStatus('Paused for safety. This screen comes back by itself.');
+      return;
+    }
     frame = document.createElement('iframe');
     frame.setAttribute('allow', 'autoplay; fullscreen; encrypted-media');
     frame.src = playerUrl();
@@ -193,7 +248,8 @@
     if (!frame || ev.source !== frame.contentWindow) return;   // only our own player
     var d = ev.data;
     if (!d || d.source !== 'screentinker-player') return;
-    if (d.type === 'host:hello') { markPlayerReady(); announce(); }
+    if (d.type === 'host:hello') { markPlayerReady(); announce(); if (window.__stBuiltin && !ls('st_device_id')) post({ type: 'host:identity-please' }); }
+    else if (d.type === 'host:identity') onIdentity(d, ev.origin);
     else if (d.type === 'host:command' && typeof d.action === 'string') onCommand(d.action, d.payload);
     else if (d.type === 'host:back') onBack();
   });
@@ -230,6 +286,7 @@
   function checkUpdate() {
     // 'system.self_update' is what device-control.js announces. This used to ask for system.update,
     // which nothing announces, so a panel never updated itself on its own.
+    if (trust && trust.locked()) return;               // nothing from the server, updates least of all
     if (!serverUrl || !window.STWebOS || STWebOS.capabilities().indexOf('system.self_update') < 0) return;
     fetch(serverUrl + '/webos/version.json', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
@@ -285,7 +342,7 @@
     if (!u) { $('setupError').textContent = 'Enter the server address.'; $('setupError').classList.remove('hidden'); return; }
     serverUrl = u;
     storeServer(u);
-    mountPlayer();
+    startPlayer();
     setTimeout(checkUpdate, 15000);
   }
 
@@ -327,7 +384,8 @@
     if (!supportsLegacyPlayer()) { showUnsupported(); return; }
     loadPackagedConfig().then(function (cfg) {
       serverUrl = normaliseUrl(storedServer() || (cfg && cfg.serverUrl) || DEFAULT_SERVER);
-      if (serverUrl) { mountPlayer(); setTimeout(checkUpdate, 15000); setInterval(checkUpdate, UPDATE_CHECK_MS); }
+      if (serverUrl && engine() === 'builtin') return startBuiltin();
+      if (serverUrl) { startPlayer(); setTimeout(checkUpdate, 15000); setInterval(checkUpdate, UPDATE_CHECK_MS); }
       else showSetup(false);
     });
   }

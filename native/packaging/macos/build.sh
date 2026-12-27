@@ -26,6 +26,7 @@ REPO=$(cd "$NATIVE/.." && pwd)
 VERSION=${1:-$(tr -d '[:space:]' < "$REPO/VERSION")}
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(~[0-9A-Za-z.]+)?$ ]] || { echo "bad version '$VERSION' (X.Y.Z or X.Y.Z~rcN)" >&2; exit 1; }
 PYTHON=${PYTHON:-python3}
+"$PYTHON" "$REPO/ops/check-player-keys.py"
 
 BUILD="$NATIVE/build/mac"
 VENV="$BUILD/venv"

@@ -1776,7 +1776,7 @@ router.post('/:id/settings-pin', (req, res) => {
       const ns = io.of('/device');
       const room = ns.adapter.rooms.get(req.params.id);
       if (room && room.size > 0) {
-        ns.to(req.params.id).emit('device:settings-pin', { settings_pin: pin });
+        require('../lib/content-signing').sendSigned(req.params.id, 'device:settings-pin', { settings_pin: pin }, (p) => ns.to(req.params.id).emit('device:settings-pin', p));
         delivered = true;
       }
     }

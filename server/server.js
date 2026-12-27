@@ -1456,7 +1456,7 @@ if (config.triggerIngress) {
     if (!room || room.size === 0) {
       return res.status(503).type('text/plain').send('device_offline\n');
     }
-    deviceNs.to(target.deviceId).emit('device:trigger-wire', { text, source, sourceIp: ip });
+    require('./lib/content-signing').sendSigned(target.deviceId, 'device:trigger-wire', { text, source, sourceIp: ip }, (p) => deviceNs.to(target.deviceId).emit('device:trigger-wire', p));
     return res.type('text/plain').send('ok\n');
   };
 
@@ -1514,7 +1514,7 @@ if (config.triggerIngress) {
       const deviceNs = app.get('io') && app.get('io').of('/device');
       const room = deviceNs && deviceNs.adapter.rooms.get(target.deviceId);
       if (!room || room.size === 0) return;
-      deviceNs.to(target.deviceId).emit('device:trigger-wire', { text, source: 'udp', sourceIp: ip });
+      require('./lib/content-signing').sendSigned(target.deviceId, 'device:trigger-wire', { text, source: 'udp', sourceIp: ip }, (p) => deviceNs.to(target.deviceId).emit('device:trigger-wire', p));
       console.log('[trigger-ingress] udp fire -> ' + target.deviceId + ' from ' + ip);
      } catch (e) {
       console.warn('[trigger-ingress] udp handler:', e.message);
@@ -4111,6 +4111,7 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, require('./lib/resou
   const pairedRoom = deviceNs.adapter.rooms.get(device.id);
   if (pairedRoom && pairedRoom.size > 0) {
     deviceNs.to(device.id).emit('device:paired', pairedMsg);
+    require('./lib/content-signing').confirmPin(device.id, settingsPin, (p) => deviceNs.to(device.id).emit('device:settings-pin', p));
     // 3.0.1: the card's preview is the pairing code until somebody asks for a screenshot. Ask once
     // the screen has drawn its content (lib/preview-refresh.js; bounded, never fatal).
     try { require('./lib/preview-refresh').noteChange(device.id); } catch (e) { /* best effort */ }

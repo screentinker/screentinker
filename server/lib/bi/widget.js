@@ -278,4 +278,12 @@ function framedSameOrigin(widgetType, cfg) {
   return widgetType === 'bi-dashboard' && !!cfg && cfg.provider === 'powerbi' && cfg.mode !== 'public';
 }
 
-module.exports = { PROVIDERS, FITS, normaliseConfig, publicUrlFor, render, previewHtml, tokenFor, framedSameOrigin };
+/** Every page shape above with two sets of settings, for ops/widget-code/build.js (needs no real dashboard). */
+function signingSamples() {
+  const o = 'http://a.test', w = [{ id: 'a' }, { id: 'b' }], conn = { config: { server_url: 'https://t.example' } }, out = [], { inlineOwnScripts } = require('../widget-inline');
+  for (const [i, c] of [{ fit: 'contain', background: '#000' }, { fit: 'cover', background: '#111', refresh_sec: 90, rotate_sec: 20, pages: ['x', 'y'], rotate_pages: true, rotate_sheets: true, hide_tabs: false }].entries()) {
+    out.push(grafanaImagePage(w[i], c, o).html, powerBiPage(w[i], c, o).html, framePage({ ...c, refresh_sec: 30 + i }, 'https://x.example/', 'allow-scripts').html, tableauPage(w[i], c, o, { publicSrc: i ? 'https://public.tableau.com/x' : null })(conn).html);
+  }
+  return out.map((h) => inlineOwnScripts(h, o));
+}
+module.exports = { signingSamples, PROVIDERS, FITS, normaliseConfig, publicUrlFor, render, previewHtml, tokenFor, framedSameOrigin };

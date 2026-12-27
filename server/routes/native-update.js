@@ -37,6 +37,12 @@ const otaBreaker = require('../lib/ota-breaker');
 const otaDownloadGuard = require('../lib/ota-download-guard');
 const logCoalescer = require('../lib/log-coalescer');
 
+/** `<package>.sig.json` beside the package ({manifest, sig}, made offline with the release key). Absent = no field. */
+function releaseSignature(p) {
+  if (!p) return {};
+  try { const { manifest, sig } = JSON.parse(require('fs').readFileSync(p + '.sig.json', 'utf8')); return { signature: { manifest: String(manifest), sig: String(sig) } }; } catch { return {}; }
+}
+
 /**
  * @param {object} spec
  * @param {string} spec.kind              'pi' | 'win' — the path segment and the log tag
@@ -89,6 +95,7 @@ function createNativeUpdateRoutes(spec) {
           download_url: downloadUrl,
           sha256: withHash ? pkg.sha256 : null,
           size: withHash ? pkg.size : 0,
+          ...releaseSignature(withHash && pkg.path),
         }, extra));
       };
 

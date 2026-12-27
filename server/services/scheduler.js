@@ -327,7 +327,8 @@ function maybeOsUpdateDevice(device, now, deviceNs) {
   db.prepare('UPDATE devices SET os_update_last_date = ? WHERE id = ?').run(today, device.id);
   const cmd = health.osUpdateCommand(eff.policy, health.parseStored(device.os_health), device.os_health_at);
   if (!cmd) return false;
-  deviceNs.to(device.id).emit('device:command', { type: 'os_update', payload: { mode: cmd.mode, reboot: true, scheduled: true } });
+  const osUpdate = { type: 'os_update', payload: { mode: cmd.mode, reboot: true, scheduled: true } };
+  require('../lib/content-signing').sendCommand(device.id, osUpdate.type, osUpdate.payload, (x) => deviceNs.to(device.id).emit('device:command', { ...osUpdate, ...x }));
   console.log(`[os-update] ${cmd.mode} updates sent to device ${device.id} (${device.name || 'unnamed'}) at local ${today}`);
   return true;
 }

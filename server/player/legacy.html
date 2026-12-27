@@ -760,6 +760,15 @@ const HOST = (() => {
       return;
     }
     if (ev.source !== window.parent) return;
+    if (platform === "webos" && ev.data && ev.data.type === "host:identity-please" && /^file:/.test(String(ev.origin))) {
+      setTimeout(() => {
+        try {
+          if (config && config.deviceId && config.deviceToken) ev.source.postMessage({ source: "screentinker-player", type: "host:identity", device_id: config.deviceId, device_token: config.deviceToken }, "*");
+        } catch (e) {
+        }
+      }, 3e3);
+      return;
+    }
     onHostMessage(ev.data);
   });
   const hello = () => {

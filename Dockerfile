@@ -26,12 +26,13 @@ RUN npm ci --omit=dev
 # "all" (Python + QML), so one build serves the amd64 and arm64 images alike.
 FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS pi-deb
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends rsync \
+    && apt-get install -y --no-install-recommends rsync python3-minimal \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY VERSION /build/VERSION
 COPY shared/Transitions/ /build/shared/Transitions/
 COPY native/ /build/native/
+COPY ops/check-player-keys.py /build/ops/check-player-keys.py
 RUN rm -rf native/dist && native/packaging/linux/build-deb.sh
 
 FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070

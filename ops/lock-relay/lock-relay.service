@@ -1,0 +1,37 @@
+# The lock relay without Docker. Files in /opt/lock-relay, the alert address in /etc/lock-relay.env (root only).
+[Unit]
+Description=ScreenTinker lock relay
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+ExecStart=/usr/bin/node /opt/lock-relay/relay.js
+Environment=HOST=127.0.0.1 PORT=8088 DATA_DIR=/var/lib/lock-relay
+EnvironmentFile=-/etc/lock-relay.env
+DynamicUser=yes
+StateDirectory=lock-relay
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+MemoryMax=1G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+[Install]
+WantedBy=multi-user.target

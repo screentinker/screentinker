@@ -47,6 +47,8 @@ store_manifest() {
 
 # Make the Tizen CLI discoverable if installed in the default location.
 [ -d "$HOME/tizen-studio/tools/ide/bin" ] && export PATH="$HOME/tizen-studio/tools/ide/bin:$PATH"
+# Never stops somebody who builds from source for themselves: only a package with our lab keys is refused.
+if [ -f ../ops/check-player-keys.py ] && command -v python3 >/dev/null; then python3 ../ops/check-player-keys.py; else echo "note: player keys not checked (needs python3 and ops/check-player-keys.py)" >&2; fi
 rm -f "$OUT"
 
 # #74/#75: refresh the bundled schedule evaluator from the single source so the

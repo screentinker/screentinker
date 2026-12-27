@@ -25,6 +25,7 @@ import urllib.parse
 import aiohttp
 
 from ..logic import ota_throttle as T
+from ..net.safe_http import no_downgrade
 from ..logic import upgrade_restart as UR
 from ..version import VERSION, on_disk
 from ..platform import ops
@@ -107,7 +108,11 @@ class Updater:
             await asyncio.sleep(CHECK_EVERY_S)
 
     # --- check / install ---------------------------------------------------------------------
+    blocked = staticmethod(lambda: False)
+
     async def check(self, forced):
+        if self.blocked():
+            return                      # Locked, the server is not trusted
         async with self._lock:
             server = self.config.server_url
             if not server or not ops.UPDATE_CHECK_PATH:
@@ -119,7 +124,7 @@ class Updater:
                 q["forced"] = "1"
             url = "%s%s?%s" % (server, ops.UPDATE_CHECK_PATH, urllib.parse.urlencode(q))
             try:
-                async with aiohttp.ClientSession() as s:
+                async with aiohttp.ClientSession(trace_configs=[no_downgrade()]) as s:
                     async with s.get(url, timeout=aiohttp.ClientTimeout(total=30)) as r:
                         if r.status != 200:
                             log.info("update check: HTTP %s", r.status)
@@ -173,7 +178,7 @@ class Updater:
         h = hashlib.sha256()
         n = 0
         try:
-            async with aiohttp.ClientSession() as s:
+            async with aiohttp.ClientSession(trace_configs=[no_downgrade()]) as s:
                 async with s.get(url, timeout=aiohttp.ClientTimeout(total=None, sock_read=60)) as r:
                     if r.status != 200:
                         self.log_remote("warn", "ota", "download %s: HTTP %s" % (name, r.status))
