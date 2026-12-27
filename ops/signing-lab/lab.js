@@ -2,10 +2,10 @@
 /*
  * A throwaway lab for the signing tests: a copy of the players, the signer and the lock service that carry TEST keys, made on the spot.
  * The real source holds real public keys whose private halves are on paper, so no test can sign for it. Nothing here is a secret and
- * nothing is kept: every run makes new keys.
- *   node test/signing/lab.js <folder>     then: node <folder>/test/tizen.js
+ * nothing is kept: every run makes new keys. Not under a folder called test: node --test would run each script by itself.
+ *   node ops/signing-lab/lab.js <folder>     then: node <folder>/test/tizen.js
  */
-const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process'), ROOT = path.join(__dirname, '../../..');
+const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process'), ROOT = path.join(__dirname, '../..');
 const SKIP = new Set(['node_modules', '.git', 'build', '.gradle', '.kotlin', '__pycache__', '.pytest_cache']);
 exports.make = (dir) => {
   const D = dir + '/st-lab', S = require(ROOT + '/signer/sig'); fs.mkdirSync(D, { recursive: true });

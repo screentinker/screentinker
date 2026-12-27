@@ -1,5 +1,5 @@
 'use strict';
-// Screens report what they refuse; the relay tells the owner. `node server/test/signing/lab.js DIR && node DIR/test/refusals.js`
+// Screens report what they refuse; the relay tells the owner. `node ops/signing-lab/lab.js DIR && node DIR/test/refusals.js`
 const L = __dirname + '/..', R = require(L + '/st-lab/ops/lock-relay/relay'), fs = require('fs'), os = require('os'), S = require(L + '/st-lab/signer/sig'); let bad = 0; const T = (n, ok, i) => { if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'} ${n}${i === undefined ? '' : '  [' + i + ']'}`); }, nap = (t) => new Promise((r) => setTimeout(r, t));
 (async () => { const got = [], f = os.tmpdir() + '/refusals-' + process.pid, rel = await R.start({ file: f, hold: 300, emergencyPub: fs.readFileSync(L + '/lab-emergency/emergency.pub', 'utf8'), tell: (t) => got.push(t), watch: { collect: 300, windowMs: 1500, quiet: 800, every: 50, perDay: 8, tz: 'America/Chicago' } });
   const ask = (q, ip) => fetch(`http://127.0.0.1:${rel.port}/v1/note?after=0&${q}`, { headers: ip ? { 'x-real-ip': ip } : {} }).then((r) => r.status);

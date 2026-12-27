@@ -1,9 +1,9 @@
 'use strict';
-// Signed content end to end, on a throwaway lab with test keys (test/signing/lab.js): the signer's rules, our own widget pages, the lock
+// Signed content end to end, on a throwaway lab with test keys (ops/signing-lab/lab.js): the signer's rules, our own widget pages, the lock
 // service, and the real Samsung and LG player pages in Chrome against a server that turns hostile. Each script is also useful by hand.
 const { test, before, after } = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { spawn, spawnSync } = require('node:child_process');
-const { SKIP } = require('./helpers/web-player-e2e'), Lab = require('./signing/lab');
+const { SKIP } = require('./helpers/web-player-e2e'), Lab = require('../../ops/signing-lab/lab');
 const python = spawnSync('python3', ['--version'], { stdio: 'ignore' }).status === 0;
 let dir;
 before(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-lab-')); Lab.make(dir); });

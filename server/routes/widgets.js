@@ -1101,8 +1101,8 @@ router.get('/:id/render', (req, res) => {
    */
   const pausedCard = require('../lib/paused-card');
   const paused = pausedCard.isPausedCardId(req.params.id);
-  const widget = paused ? { id: req.params.id, workspace_id: null } : db.prepare('SELECT * FROM widgets WHERE id = ?').get(req.params.id);
-  if (!widget) return res.status(404).send('Widget not found');
+  const widget = paused ? null : db.prepare('SELECT * FROM widgets WHERE id = ?').get(req.params.id);
+  if (!widget && !paused) return res.status(404).send('Widget not found');
   // Signing (lib/content-signing.js): a screen that checks signatures asks for the page with its proof. Everybody else is
   // answered as always. First in line, so what is signed is the finished page.
   if (req.query.proof === '1' && process.env.SIGNER_SOCKET) {
@@ -1110,7 +1110,7 @@ router.get('/:id/render', (req, res) => {
     res.send = (body) => {
       if (typeof body !== 'string' || res.statusCode !== 200) return send(body);
       const html = require('../lib/widget-inline').inlineOwnScripts(body, `${req.protocol}://${req.get('host')}`), csp = String(res.getHeader('Content-Security-Policy') || '');
-      require('../lib/content-signing').signPage(widget, req.query, html, csp, String(req.get('host') || '').toLowerCase()).then((out) => {
+      require('../lib/content-signing').signPage(widget || { id: req.params.id, workspace_id: null }, req.query, html, csp, String(req.get('host') || '').toLowerCase()).then((out) => {
         if (!out) return send(body);
         // security-ok(security-header-off): the answer is JSON, not a page; the page's policy travels inside the signed text and the player applies it
         res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.removeHeader('Content-Security-Policy');
