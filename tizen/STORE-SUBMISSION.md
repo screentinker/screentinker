@@ -24,11 +24,23 @@ after the V2.5.1 document-review rejection and the 3.3.2 resubmission. The check
   author signature information … is set incorrectly"* (seen 2026-12-14).
 - The same profile's distributor is the SDK's *Tizen Public Distributor Signer* (a test CA, expired
   in 2022). Seller Office accepts it.
-- ⚠️ **`st_author.p12` expires on 2027-01-01.** Ask Samsung (Seller Office, 1:1 Q&A) how to renew or
-  change the author certificate for this app ID before an upload after that date. If they cannot,
-  the app has to be registered again.
+- **The author certificate was renewed on 2026-12-27 and is valid until 2041-12-07.** The original one in
+  `st_author.p12` ends on 2027-01-01, together with the Tizen authority that issued it. Samsung does not
+  move an app to another certificate and takes no updates signed with an expired one, but it accepted the
+  renewed one: same key, same name, issued by the new authority from the Tizen SDK's
+  `certificate-generator` 0.1.6. 3.5.0 passed the pre-test with it on the existing app.
+- `build-wgt.sh --store` puts it in by itself (`store-cert/apply.py`, needs Python 3 and openssl) and checks
+  both signatures. **Do not re-sign the package afterwards**, that would bring the old certificate back.
+- Keep `st_author.p12` and its password backed up. The renewed certificate is for that key, and without the
+  key the app has to be registered again under a new name and ID.
+- TV check: the Tizen 4.0 emulator installs the package fresh and as an update over one with the old
+  certificate, the Tizen 7.0 emulator accepts the new authority. A 2017 TV was reported to refuse the authority's
+  first version (0.1.5), so watch the oldest model groups.
 - Bump `version` in `config.xml` for every upload; Seller Office refuses a version it has seen.
 - `<name>ScreenTinker</name>` must equal the store's default-language title character for character.
+- **A version used in a beta test can never be released.** Give the beta its own version number and the
+  release a higher one. Create the beta first: a model group that already has the same or a higher version
+  submitted cannot be chosen for a beta.
 - Check a package before uploading: `unzip -p ScreenTinker-store.wgt author-signature.xml` and read
   the first `X509Certificate` with `openssl x509 -inform DER -noout -subject -fingerprint -sha256`.
 
