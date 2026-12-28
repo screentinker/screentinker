@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  One line to the lock service: a long poll that waits for a signed note (docs/roku-player.md). Two of these run side by
+  side, one per address, so one that is down or keeps quiet cannot hide a lock. A self-hosted screen has none.
+
+  in:   ask    { url, after, org, oafter, retired, bad, heard, reply }  what to ask with; reply = { seq, changed }: what became of
+               the last note this line brought
+        first  true: before anything plays, ask what is in force and say when that is known (`line`)
+        slot   0 | 1
+  out:  note   { slot, seq, note }
+        heard  { url }: it answered, and `ask` did not say yet that one ever had
+        line   "reached" | "not reachable" | ...
+-->
+<component name="LockTask" extends="Task">
+  <interface>
+    <field id="ask" type="assocarray" alwaysNotify="true" />
+    <field id="first" type="boolean" value="false" />
+    <field id="slot" type="integer" value="0" />
+    <field id="note" type="assocarray" alwaysNotify="true" />
+    <field id="heard" type="assocarray" alwaysNotify="true" />
+    <field id="line" type="string" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/lib/util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/lib/safeshow.brs" />
+  <script type="text/brightscript" uri="LockTask.brs" />
+</component>

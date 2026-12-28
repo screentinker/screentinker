@@ -108,6 +108,8 @@ Port of `tizen/js/play-order.js` (sequential, shuffle bag, weighted; `repeat_eve
 - `ST_SioEncodeEvent(nsp as string, name as string, data as dynamic) as string` → `42/device,["name",{...}]`
 - `ST_SioDecode(packetData as string) as object` → `{ type, nsp, name, data }`
 
+Between `SocketTask` and `MainScene` sits `TrustTask` (see *Signatures and the lock*).
+
 `SocketTask` fields: `serverUrl` (string, in), `outbound` (assocarray `{name, data}` — each write is
 one emit), `inbound` (assocarray `{name, data, seq}` — observed by MainScene), `state`
 (`connecting|open|closed`), `control` (`start|stop`).
@@ -133,6 +135,7 @@ register, so a real Roku row normally never reads it): `playback.video`, `playba
 reason in the file. What the player should **declare** at registration (it is the truth, the baseline
 is only the floor): the baseline plus `playback.hls` (the Video node plays HLS) and
 `display.power_schedule` (it evaluates power windows itself and blanks the screen), and
+`playlist.verify` (it checks signatures), and
 `display.power` only if it also answers `screen_off`/`screen_on` with that blanking overlay.
 
 What follows from the capability gates, with nothing Roku-specific added: the server refuses
@@ -254,12 +257,55 @@ If-None-Match: "<etag from the last 200>"                      (optional)
 - **Power windows and `screen_off`** blank the screen and pause playback; the TV stays on.
 - **Debugging**: launch with `debug=1` to log every Engine.IO request; `debug=0` turns it off.
 
+## Signatures and the lock
+
+The same rules as the Samsung player (`tizen/js/trust.js`), checked on the Roku itself. Everything here is quiet until a server
+signs; a self-hosted server without a signer, or an older one, works as before and no new address is contacted.
+
+| Piece | What it does |
+|---|---|
+| `source/lib/trustkeys.brs` | the three public keys and two lock addresses this player trusts |
+| `source/lib/p256.brs` | checks P-256 signatures. A Roku has no elliptic curves of its own; `roEVPDigest` does the hashing |
+| `source/lib/trustguard.brs` | the decisions: playlists, commands, moves, notes, what a lock goes back to |
+| `source/lib/safeshow.brs` | which items may be shown when the server's word is not enough. No signatures, so the render thread may use it |
+| `TrustTask` | every socket event goes through it, in order, before `MainScene` sees it |
+| `LockTask` (two) | a long poll to each lock address, side by side |
+| `MediaTask` | with blocking on: fetches files, checks each one, and only then gives it a name the player uses |
+
+- **State** is in the registry (key `trust`, under 3 KB of the app's 16 KB). The playlists a lock goes back to and the checked files are
+  in `cachefs:`. The signed fingerprints travel on the items as `st_sha`; one that arrives from outside is taken off.
+- **Before playing**, a paired screen that can be locked asks the lock service, 5 s at most, and plays whatever the answer. Only once one
+  has ever answered it; until then it plays at once and asks in the background. Notes come from the lock service only, never by way of the server.
+- **Not blocking**: what is wrong is reported and played; pictures and videos come from the server as always.
+- **Blocking**: a playlist or command that is not properly signed is ignored and the last good one stays. A picture, video or sound
+  plays only from a file whose SHA-256 is the signed one. What cannot be shown is passed over and logged once. A failed file is tried
+  again after 1, 2, 4 ... 30 minutes.
+- **Moving to another server**: once a server has signed anything, its `set_server_url` must be signed, and each one works once.
+- **Locked**: the player goes back to the last playlist from before the trouble. It may still fetch a file for it, because the
+  fingerprint decides, not the server. With nothing to go back to it says "Paused for safety. This screen comes back by itself."
+
+What it cannot do:
+
+- **Widgets, web pages, bundles and PDFs are skipped** when blocking or locked. A Roku shows them as pictures the server draws, and there is
+  no way to check a picture against the page. The one exception is a clock the Roku draws itself (English, known zone). Subtitles are left out.
+- **A second zone shows pictures only** then: a video's thumbnail has no signed fingerprint.
+- **Streams and items with an address of their own** play from that address. The address is signed, what it answers is not. Not in a lock.
+- **Checked files live in `cachefs:`**, which Roku keeps in memory, empties when it needs room and loses on a reboot. A large video may not
+  fit, and is then skipped. After a reboot in a lock there may be nothing to go back to until the all-clear.
+- **A lock on a screen that was not blocking** has no files yet and must fetch them first.
+- **ECP counts as a person at the screen.** Anyone on the same network can press keys or start the app with `server=` or `reset=identity`, and
+  so start trust over, unless *Control by mobile apps* is limited in the Roku's settings.
+- **Not tried on a real Roku yet**: how long a check takes, how much `cachefs:` holds, and whether the Video node plays a file from there.
+  In the simulator on a laptop one signature takes about 0.26 s, plus 0.7 s once per key.
+
 ## How it was tested
 
 | | |
 |---|---|
 | `bsc` + bslint | the whole app compiles with zero diagnostics |
 | `tests/run-vectors.js` | the shared schedule and power-window vectors, generated time-zone and next-edge cases, play order against `tizen/js/play-order.js` |
+| `tests/run-vectors.js`, signatures | `p256.brs` against node's crypto and `trust.js` (good, altered, out of range, keys that make the sums meet), and `trustguard.brs` against `trust.js`, step by step over the same messages |
+| `tests/run-signing.js` | the whole app with a real server, signer and lock service, with keys made for the run: unsigned, altered and swapped content, commands, a lock with and without blocking, a restart in the lock, the all-clear, and a server that does not sign |
 | `tests/run-protocol.js --e2e` | the codec, then a real Engine.IO session against the server: register, pair, re-register, playlist, heartbeat ack |
 | `tests/run-app.js` | the whole app in brs-node: pairing, a 4-item playlist (image, video, clock, text widget), server frames, tz_table, plays reported, `platform_family roku`; the launch beacon; with the simulator's Autoplay off, nothing plays until OK is pressed over ECP |
 | `tests/screenshot-app.js [--layout]` | the app drawn by the simulator in Chromium: pairing screen, image, video, native clocks, server frames, a two-zone layout |
