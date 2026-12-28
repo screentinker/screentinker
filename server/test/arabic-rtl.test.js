@@ -96,9 +96,11 @@ test('the room display is laid out right to left in Arabic only', () => {
     });
     return root;
   };
-  assert.deepEqual(run({ language: 'ar' }, ['en']), { lang: 'ar', dir: 'rtl' });
-  assert.deepEqual(run({}, ['ar-EG', 'en']), { lang: 'ar', dir: 'rtl' });
+  assert.deepEqual(run({ language: 'ar' }, ['en']), { lang: 'ar' });
+  assert.deepEqual(run({}, ['ar-EG', 'en']), { lang: 'ar' });
   assert.deepEqual(run({ language: 'de' }, ['ar']), { lang: 'de' });
+  // Direction hangs on that lang in CSS: the script itself is on the offline-signed list.
+  assert.match(renderRoomDisplay({ widgetId: 'w1', origin: 'http://server' }), /html:lang\(ar\) \{ direction:rtl; \}/);
 });
 
 test('a calendar data source speaks Arabic', async () => {
