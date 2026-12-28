@@ -285,7 +285,7 @@ function validateManifest(m, files) {
  * exists in the manifest: a translation for a param or option the manifest does not have is an
  * author's typo that would otherwise sit there silently doing nothing.
  */
-const LOCALE_LANGS = Object.freeze(['de', 'es', 'fr', 'hi', 'it', 'ja', 'nl', 'pt', 'zh']);
+const LOCALE_LANGS = Object.freeze(['ar', 'de', 'es', 'fr', 'hi', 'it', 'ja', 'nl', 'pt', 'zh']);
 const LOCALE_FILE_RE = /^locales\/([a-z]{2})\.json$/;
 const MAX_LOCALE_FILE_BYTES = 256 * 1024;
 // Same character rule as an operator's value (params.js): a translated default is submitted as one.

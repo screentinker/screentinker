@@ -76,6 +76,9 @@ function renderRoomDisplay({ widgetId, origin, config = {}, initial = null }) {
   @media (orientation: portrait) { #app.auto { flex-direction:column; } #app.auto .schedule { border-left:0; border-top:.3vmin solid var(--line); } }
   #app.portrait { flex-direction:column; } #app.portrait .schedule { border-left:0; border-top:.3vmin solid var(--line); }
   #app.noschedule .schedule { display:none; }
+  [dir="rtl"] .schedule { border-left:0; border-right:.3vmin solid var(--line); }
+  [dir="rtl"] #app.portrait .schedule { border-right:0; }
+  @media (orientation: portrait) { [dir="rtl"] #app.auto .schedule { border-right:0; } }
 </style></head>
 <body><div id="app" class="${esc(cfg.layout)}${cfg.showSchedule ? '' : ' noschedule'}">
   <section class="status" id="status">
@@ -114,6 +117,7 @@ ${dayBounds.toString()}
   var S = {};
   for (var k in CFG.strings.en) S[k] = CFG.strings[LANG][k] || CFG.strings.en[k];
   document.documentElement.lang = LANG;
+  if (LANG === 'ar') document.documentElement.dir = 'rtl';
   var TIME_LOCALE = CFG.locale || (CFG.language ? LANG : undefined);
   // The server's refusals are English; a code it sends is answered in the panel's own language.
   var REFUSALS = { 'busy': 'err_busy', 'too-short': 'err_too_short', 'not-current': 'err_not_current', 'not-panel': 'err_not_panel', 'booking-off': 'err_booking_off', 'read-only': 'err_booking_off' };

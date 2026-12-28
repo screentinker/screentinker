@@ -464,13 +464,65 @@
         enrol_key_refused: 'Esta tela foi aberta com um link de tela (o código k= no endereço) que este servidor não reconhece. A tela pode ter sido excluída, o link substituído ou o link criado em outro servidor. Pareie com o código acima ou abra o link atual da tela pelo painel.', share_shared_by: 'Compartilhado por {name}', share_guest: 'convidado', share_connecting: 'Conectando a {name}…', share_code_title: 'Compartilhe sua tela aqui', share_code_hint: 'Acesse {url} e digite',
         wall_nothing_assigned: 'Esta tela faz parte de um videowall que ainda não tem nada atribuído.',
       },
+      ar: {
+        web_player: 'مشغّل الويب',
+        server_url: 'عنوان الخادم',
+        server_url_placeholder: 'https://sign.yourdomain.com',
+        connect: 'اتصال',
+        pairing_code: 'رمز الإقران',
+        pairing_hint: 'أدخل هذا الرمز في لوحة التحكم لإقران هذه الشاشة',
+        pairing_scan: 'أو امسح الرمز بهاتفك للإقران',
+        connecting: 'جارٍ الاتصال...',
+        connecting_muted: 'جارٍ الاتصال (الصوت مكتوم)...',
+        info_title: 'مشغّل الويب ScreenTinker',
+        info_close_hint: 'اضغط على زر الرجوع مرة أخرى أو انقر للإغلاق',
+        info_device_id: 'معرّف الجهاز',
+        info_device_name: 'اسم الجهاز',
+        info_server: 'الخادم',
+        info_status: 'الحالة',
+        info_now_playing: 'يُعرض الآن',
+        info_resolution: 'الدقة',
+        info_uptime: 'مدة التشغيل',
+        info_platform: 'المنصة',
+        info_cache: 'التخزين المؤقت',
+        info_connected: 'متصل',
+        info_disconnected: 'غير متصل',
+        info_active: 'نشط',
+        info_inactive: 'غير نشط',
+        info_nothing: 'لا شيء',
+        info_na: 'غير متاح',
+        info_sw: 'Service Worker',
+        nothing_scheduled: 'لا يوجد شيء مجدول الآن',
+        preview_webpage_blocked: 'إذا كانت هذه المساحة فارغة فالموقع يمنع تضمينه ولن يظهر على الشاشة أيضًا. جرّب صفحة تسمح بالتضمين.',
+        enrol_key_refused: 'فُتحت هذه الشاشة برابط عرض (الرمز k= في عنوانه) لا يعرفه هذا الخادم. ربما حُذفت الشاشة أو استُبدل رابطها أو أُنشئ الرابط على خادم آخر. اقرنها بالرمز أعلاه، أو افتح الرابط الحالي للشاشة من لوحة التحكم.',
+        mirror_removed_title: 'أُزيلت هذه النسخة المطابقة',
+        mirror_removed_body: 'كانت هذه الشاشة تعرض رابط عرض مفتوحًا في مكان آخر أيضًا، وأُزيلت من لوحة التحكم. افتح رابط العرض من جديد لإظهاره هنا.',
+        mirror_refused_title: 'هذه الشاشة معروضة في مكان آخر بالفعل',
+        mirror_show_again: 'عرضها هنا من جديد',
+        mirror_try_again: 'إعادة المحاولة',
+        enrolling: 'جارٍ إضافة هذه الشاشة إلى مساحة عملها…',
+        enroll_retry: 'تعذّرت إضافة هذه الشاشة بعد. إعادة المحاولة خلال {s} ث.',
+        enroll_refused: 'شُغّلت هذه الشاشة بمفتاح تسجيل لم يقبله الخادم (خاطئ أو منتهٍ أو ملغى أو مستنفد). اقرنها بالرمز أعلاه، أو شغّلها بمفتاح صالح.',
+        share_shared_by: 'يشاركها {name}',
+        share_guest: 'ضيف',
+        share_connecting: 'جارٍ الاتصال بـ {name}…',
+        share_code_title: 'شارك شاشتك هنا',
+        share_code_hint: 'افتح {url} وأدخل',
+        wall_nothing_assigned: 'هذه الشاشة جزء من جدار فيديو لم يُعيَّن له شيء بعد.',
+      },
     };
     const PLAYER_LANG = (() => {
       const stored = localStorage.getItem('rd_lang');
       const detected = (stored || navigator.language || 'en').split('-')[0];
       return PLAYER_I18N[detected] ? detected : 'en';
     })();
-    const _t = (k) => (PLAYER_I18N[PLAYER_LANG] && PLAYER_I18N[PLAYER_LANG][k]) || PLAYER_I18N.en[k] || k;
+    // Arabic goes inside a right-to-left embedding: the page itself stays left to right (its layout
+    // positions content), and without it a Latin name or a full stop lands on the wrong side.
+    const _t = (k) => {
+      const own = PLAYER_I18N[PLAYER_LANG] && PLAYER_I18N[PLAYER_LANG][k];
+      if (own) return PLAYER_LANG === 'ar' ? '\u202B' + own + '\u202C' : own;
+      return PLAYER_I18N.en[k] || k;
+    };
 
     // Apply translations to the static setup screen markup
     document.addEventListener('DOMContentLoaded', () => {

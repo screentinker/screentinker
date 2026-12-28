@@ -213,7 +213,7 @@ A calendar source lists **10 events** by default; `max_events` (set through the 
 
 ## Translating a template
 
-A template can be translated into the dashboard's languages — German (`de`), Spanish (`es`),
+A template can be translated into the dashboard's languages — Arabic (`ar`), German (`de`), Spanish (`es`),
 French (`fr`), Hindi (`hi`), Italian (`it`), Japanese (`ja`), Dutch (`nl`), Portuguese (`pt`) and
 Simplified Chinese (`zh`). English stays in `manifest.json`: it is the source text and the fallback
 for anything not translated.

@@ -11,7 +11,7 @@
  * German panel does not answer a tap in English. Wording follows lib/data-sources/ical-resolver.js
  * ROOM_STRINGS where the two overlap.
  *
- * ⚠️ hi/ja/zh are best-effort and worth a native-speaker check, like ROOM_STRINGS.
+ * ⚠️ ar/hi/ja/zh are best-effort and worth a native-speaker check, like ROOM_STRINGS.
  */
 
 const ROOM_PAGE_STRINGS = {
@@ -194,6 +194,24 @@ const ROOM_PAGE_STRINGS = {
     err_booking_off: 'इस कमरे के लिए डिस्प्ले से बुकिंग बंद है।',
     err_calendar: 'कैलेंडर ने इसे अस्वीकार कर दिया। फिर से कोशिश करें, या अपने कैलेंडर से बुक करें।',
     err_limited: 'बहुत सारे अनुरोध — थोड़ा रुकें।',
+  },
+  ar: {
+    available: 'متاحة', busy: 'مشغولة', checkin: 'بانتظار تأكيد الحضور',
+    free_until: 'متاحة حتى {t}', free_all_day: 'متاحة لبقية اليوم',
+    until: 'حتى {t}', left: 'بقي {n} د', next: 'التالي: {t}', next_free: 'تتاح عند {t}',
+    today: 'اليوم', no_more: 'لا اجتماعات أخرى اليوم',
+    private_meeting: 'اجتماع خاص', reserved: 'محجوزة', all_day: 'طوال اليوم', booked_here: 'محجوزة من شاشة الغرفة',
+    book: 'حجز {n} د', book_until: 'حجز حتى {t}', end: 'إنهاء الاجتماع', check_in: 'تأكيد الحضور',
+    release_at: 'يُلغى الحجز عند {t} إذا لم يؤكد أحد حضوره', checked_in: 'تم تأكيد الحضور',
+    offline: 'يظهر الجدول المحفوظ، تعذّر الوصول إلى التقويم الآن.',
+    no_room: 'لم تُحدَّد غرفة لهذه الشاشة.', working: 'لحظة من فضلك…',
+    failed: 'لم تنجح العملية.', unreachable: 'تعذّر الوصول إلى الخادم.',
+    err_busy: 'الغرفة مشغولة.', err_too_short: 'يبدأ الاجتماع التالي قريبًا جدًا، فلا يمكن الحجز.',
+    err_not_current: 'هذا الاجتماع ليس جاريًا الآن.',
+    err_not_panel: 'لا يمكن هنا إنهاء إلا الاجتماعات المحجوزة من هذه الشاشة.',
+    err_booking_off: 'الحجز من الشاشة متوقف لهذه الغرفة.',
+    err_calendar: 'رفض التقويم الطلب. حاول من جديد أو احجز من تقويمك.',
+    err_limited: 'طلبات كثيرة، انتظر لحظة.',
   },
 };
 

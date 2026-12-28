@@ -34,7 +34,7 @@ const IDLE_MAX = 3600;
  * setting, lib/sign-translate.js), so a visitor is not handed an English button. English otherwise.
  */
 const BACK_LABELS = Object.freeze({
-  en: 'Back', da: 'Tilbage', de: 'Zurück', es: 'Atrás', fr: 'Retour', hi: 'वापस', it: 'Indietro',
+  en: 'Back', ar: 'رجوع', da: 'Tilbage', de: 'Zurück', es: 'Atrás', fr: 'Retour', hi: 'वापस', it: 'Indietro',
   ja: '戻る', nb: 'Tilbake', nl: 'Terug', pl: 'Wstecz', pt: 'Voltar', ru: 'Назад', zh: '返回',
 });
 function backLabel(lang) {
