@@ -42,11 +42,14 @@ function complain(e, what) {
 }
 /** What the build that is connected NOW said when it registered. The stored list can be a newer build's (a screen rolled back,
  *  or a reinstalled old app taking its screen back by fingerprint), and an old player cannot read a signed message. */
-const heard = new Map(), had = new Map();
-function heardFrom(deviceId, data) {
+const heard = new Map(), had = new Map(), hosts = new Map();
+function heardFrom(deviceId, data, socket) {
   if (!process.env.SIGNER_SOCKET || !deviceId) return;
   const list = require('./player-capabilities').parseDeclared(data && (data.capabilities ?? (data.device_info && data.device_info.capabilities)));
   heard.set(deviceId, !!(list && list.includes('playlist.verify')));
+  // The address this screen itself reached us at. It proved who it is on this line; anybody can put any address on a page request.
+  const host = String((socket && socket.handshake && socket.handshake.headers && socket.handshake.headers.host) || '').toLowerCase();
+  if (host) hosts.set(deviceId, host); else hosts.delete(deviceId);
   // A screen that was given a new id since it last got something signed says which one it had: the signer decides.
   const was = data && typeof data.verified_id === 'string' && data.verified_id.length <= 64 ? data.verified_id : '';
   if (was && was !== deviceId) had.set(deviceId, was); else had.delete(deviceId);
@@ -106,8 +109,8 @@ async function sendCodeList() {
 }
 /** A widget page with its proof in the same message: { signed } or, when the signer is down or refuses, { page }. The player
  *  decides. Null = this caller gets the page as always (no signer, or a screen that does not check). */
-async function signPage(widget, query, html, csp, self) {
-  const v = verifier(String(query.device || '')); if (!v) return null;
+async function signPage(widget, query, html, csp) {
+  const v = verifier(String(query.device || '')), self = v && hosts.get(v.row.id); if (!self) return null;
   await sendCodeList();
   const org = (ws) => { const r = ws && v.db.prepare('SELECT organization_id o FROM workspaces WHERE id = ?').get(ws); return (r && r.o) || ''; };
   try { return { signed: await ask(JSON.stringify({ device: v.row.id, widget: widget.id, rev: Number(query.rev) || 0, transparent: query.transparent === '1', html, csp, self, owner: { device: org(v.row.workspace_id), items: { [widget.id]: org(widget.workspace_id) } } }), '/page') }; }

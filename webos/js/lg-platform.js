@@ -6,8 +6,7 @@
  *   video     js/lg-video.js where this panel cannot open a stored video itself
  *   power     js/device-control.js (SCAP) behind the calls the player makes to a Samsung panel
  *
- * Which player runs is decided in index.html's app.js (engine()). A built-in player that cannot stay up gives way to the
- * server's page after a few starts, but never on a screen that is locked or that refuses unsigned content.
+ * Which player runs is decided in index.html's app.js (engine()), and what happens when this one cannot stay up.
  */
 (function (root) {
   'use strict';
@@ -55,8 +54,9 @@
       var dc = root.STDeviceControl, was = dc && dc.run;
       if (dc) dc.run = function (type, payload) {
         type = String(type || '').toLowerCase();
-        // An update is a program from the server. Nothing signs an LG one yet, so a screen that checks takes none this way.
-        if (type === 'update') { if (!root.StLgUpdate || refusesUpdates()) return Promise.resolve({ ok: false, supported: false, action: 'update', note: 'refused: LG updates are not signed yet' }); return StLgUpdate.now().then(function () { return { ok: true, supported: true, action: 'update' }; }, function (e) { return { ok: false, supported: true, action: 'update', note: String(e && e.message || e) }; }); }
+        // ⚠️ An update is a program from the server, and nothing signs an LG one yet. It is taken all the same, also with blocking on:
+        // a screen that refused every update could never be repaired from afar. A locked screen takes none.
+        if (type === 'update') { if (!root.StLgUpdate || refusesUpdates()) return Promise.resolve({ ok: false, supported: false, action: 'update', note: 'refused: this screen is locked' }); return StLgUpdate.now().then(function () { return { ok: true, supported: true, action: 'update' }; }, function (e) { return { ok: false, supported: true, action: 'update', note: String(e && e.message || e) }; }); }
         if (type === 'restart' || type === 'shutdown') return caps.indexOf('system.reboot') < 0 ? was(type, payload) : STWebOS.run(type).then(function () { return { ok: true, supported: true, action: type }; }, function (e) { return { ok: false, supported: true, action: type, note: String(e && e.message || e) }; });
         return was(type, payload);
       };
@@ -65,6 +65,6 @@
       log('built-in player ' + version() + ' started');
     });
   });
-  function refusesUpdates() { var t = root.__stTrust; return !!(t && (t.locked() || t.enforce())); }
+  function refusesUpdates() { var t = root.__stTrust; return !!(t && t.locked()); }
   root.StLg = { refusesUpdates: refusesUpdates };
 })(window);

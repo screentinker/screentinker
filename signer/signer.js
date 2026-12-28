@@ -42,7 +42,7 @@ exports.start = ({ dir, socket, refuseWrongCustomer = false, movesListed = false
   const things = (v, facts, out = new Set(), depth = 0) => { if (depth > 40) throw new Error('nested too deep'); if (v && typeof v === 'object') { if (!Array.isArray(v)) {
     if (typeof v.content_id === 'string' && v.content_id) out.add('c:' + v.content_id + ':' + String((facts[v.content_id] || {}).sha256 || ''));
     if (typeof v.widget_id === 'string' && v.widget_id) out.add('w:' + v.widget_id);
-    if (typeof v.remote_url === 'string' && v.remote_url) { let u = v.remote_url; try { const x = new URL(u); u = x.origin + x.pathname; } catch { /* as it is */ } out.add('u:' + u); } }
+    if (typeof v.remote_url === 'string' && v.remote_url) out.add('u:' + (v.remote_url.length > 2000 ? v.remote_url.slice(0, 200) + '#' + c.createHash('sha256').update(v.remote_url).digest('hex') : v.remote_url)); }   // all of it: ?page=2 is another page
     for (const k of Object.keys(v)) things(v[k], facts, out, depth + 1); } return out; };
   // Top-level fields that carry code, or that no rule has been written for yet.
   const KNOWN = new Set(['assignments', 'layout', 'orientation', 'background_color', 'timezone', 'playback_order', 'default_content', 'wall_config', 'group_sync', 'power_schedule', 'preload_mode', 'play_log_overlays', 'suspended', 'reason', 'message', 'detail', 'site_cache', 'tz_table', 'tz_tables', 'audience', 'offline_plan', 'provisioning']);

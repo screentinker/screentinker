@@ -500,8 +500,8 @@ function applyHardwareIdentity(deviceId, data) {
  * An EMPTY declaration is the opposite case and is a real statement — a BrightSign widget with no
  * host bridge, say — so it is stored as '[]' and honoured rather than silently upgraded.
  */
-function applyCapabilities(deviceId, data) {
-  require('../lib/content-signing').heardFrom(deviceId, data);
+function applyCapabilities(deviceId, data, socket) {
+  require('../lib/content-signing').heardFrom(deviceId, data, socket);
   // Top level is where all four players put it; device_info is accepted too so a client that
   // nests it inside its identity block is not silently ignored.
   const raw = data && (data.capabilities ?? (data.device_info && data.device_info.capabilities));
@@ -3526,7 +3526,7 @@ module.exports = function setupDeviceSocket(io) {
       socket.emit('device:registered', { device_id, device_token, status: knownUnclaimed ? 'provisioning' : 'online' });
       if (paired) socket.emit('device:paired', { device_id, name: (replica.row && replica.row.name) || verdict.name || 'Display' });
       // Assignments and media come from the mirror; an unclaimed screen has nothing yet.
-      require('../lib/content-signing').heardFrom(device_id, data);
+      require('../lib/content-signing').heardFrom(device_id, data, socket);
       sendPlaylist(socket, device_id, replica.row ? buildPlaylistPayload(device_id) : { assignments: [], provisioning: true });
       // The primary learns the screen is up through the same door every later event uses.
       playerTermination.forwardEvent(db, edge, device_id, 'online', {
@@ -3945,7 +3945,7 @@ module.exports = function setupDeviceSocket(io) {
                   require('../services/scheduler').evaluateSchedules(io, undefined, { skipReboots: true, deviceId: existing.device_id, noPush: true });
                 }
                 // Flush any commands/playlist-updates queued while this device was offline.
-                require('../lib/content-signing').heardFrom(existing.device_id, data);
+                require('../lib/content-signing').heardFrom(existing.device_id, data, socket);
                 commandQueue.flushQueue(deviceNs, existing.device_id, buildPlaylistPayload);
                 // Send playlist
                 sendPlaylist(socket, existing.device_id, buildPlaylistPayload(existing.device_id));
@@ -4000,7 +4000,7 @@ module.exports = function setupDeviceSocket(io) {
                     require('../services/scheduler').evaluateSchedules(io, undefined, { skipReboots: true, deviceId: existing.device_id, noPush: true });
                   }
                   // Flush any commands/playlist-updates queued while this device was offline.
-                  require('../lib/content-signing').heardFrom(existing.device_id, data);
+                  require('../lib/content-signing').heardFrom(existing.device_id, data, socket);
                   commandQueue.flushQueue(deviceNs, existing.device_id, buildPlaylistPayload);
                   // Send playlist
                   sendPlaylist(socket, existing.device_id, buildPlaylistPayload(existing.device_id));
@@ -4143,7 +4143,7 @@ module.exports = function setupDeviceSocket(io) {
           applyHardwareIdentity(device_id, data);
           // Same reasoning, same unconditional call: capabilities ride the top level and the
           // function no-ops when the panel declares nothing.
-          applyCapabilities(device_id, data);
+          applyCapabilities(device_id, data, socket);
 
           heartbeat.registerConnection(device_id, socket.id);
           // #134: a same-socket re-register is a playlist REFRESH (~45-60s), NOT a reconnect and NOT
@@ -4171,7 +4171,8 @@ module.exports = function setupDeviceSocket(io) {
           // Every other player keys off its own paired flag (web, Android, native, BrightSign, SSSP3)
           // or treats 'provisioning' as "not paired" (Roku), which is exactly true here. A claimed
           // screen still gets 'online' and the device:paired below.
-          socket.emit('device:registered', { device_id, device_token: tokenToSend, status: device.user_id ? 'online' : 'provisioning', pair_link: pairLinkOut || undefined });
+          socket.emit('device:registered', { device_id, device_token: tokenToSend, status: device.user_id ? 'online' : 'provisioning', pair_link: pairLinkOut || undefined,
+            signs: process.env.SIGNER_SOCKET ? true : undefined });   // the page inside an LG app then hands its pairing to the player built into that app
           // 3.0 screen share: remember the address this screen reaches us on (its QR) and send its
           // meeting-room code if it shows one. No-op for every screen with the code off.
           try { require('../lib/screen-share').onDeviceRegistered(device_id, socket.handshake); } catch (_) { /* never block register */ }
@@ -4292,7 +4293,7 @@ module.exports = function setupDeviceSocket(io) {
           // ⚠️ NOW, not at the first post-pairing reconnect: the pairing claim acts on what the
           // screen can do (it sends set_timezone to a display that declares system.time), and
           // without this every new screen looked like its platform's baseline at that moment.
-          applyCapabilities(id, data);
+          applyCapabilities(id, data, socket);
         } catch (e) {
           console.warn(`Provisioning rejected from ${getClientIp(socket)}: ${e.message}`);
           socket.emit('device:auth-error', { error: 'Registration failed, please retry.', reason: 'register_failed', retry: true });

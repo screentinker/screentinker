@@ -35,6 +35,20 @@ certificate or account from us, and our emergency lock does not work on your scr
 Each screen keeps the FIRST lock key it learns, so someone who takes over your signer cannot swap it. Lose the key while screens are locked
 and each one has to be reset by hand. LG screens do not support your own lock yet: their shell never sees the signed playlist.
 
+**Player updates.** Blocking covers what a screen shows and does, not yet the player program itself. Android checks its own APK
+signature. Pi and Windows packages can be signed with `ops/release-key.sh update`, but our releases do not carry that signature yet
+(the Pi package is built again in every image and upgrade, so one signature would not fit), and LG has none at all. So a screen that
+blocks still takes an update from its server, and only logs a missing signature: refusing would leave screens nobody can repair from
+afar. If you sign your packages yourself, `"require_signed_updates": true` in the Pi or Windows system config refuses all others. When our
+releases are signed, set `RELEASES_ARE_SIGNED` in `native/screentinker_native/trust/check_update.py`, in a release that is signed itself.
+
+**LG screens** start the player that checks only after their server has shown that it signs; until then nothing changes for them. If that
+player cannot start five times in a row on a screen that blocks, it shows a card, takes an update if there is one, and tries again every
+ten minutes. Entering the server address again at the screen starts over.
+
+**The lock service** (`lock.screentinker.com`) is asked by every screen on our hosted service, also while nothing is signed: that is what
+makes a lock possible at all. A screen waits for it at a start only if it has answered that screen before. Self-hosted screens never ask it.
+
 **Building your own players:** the published source holds our public keys and builds as it is. A fork that publishes its own updates puts its
 own keys in the four files named in `ops/check-player-keys.py`.
 

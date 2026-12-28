@@ -1110,7 +1110,7 @@ router.get('/:id/render', (req, res) => {
     res.send = (body) => {
       if (typeof body !== 'string' || res.statusCode !== 200) return send(body);
       const html = require('../lib/widget-inline').inlineOwnScripts(body, `${req.protocol}://${req.get('host')}`), csp = String(res.getHeader('Content-Security-Policy') || '');
-      require('../lib/content-signing').signPage(widget || { id: req.params.id, workspace_id: null }, req.query, html, csp, String(req.get('host') || '').toLowerCase()).then((out) => {
+      require('../lib/content-signing').signPage(widget || { id: req.params.id, workspace_id: null }, req.query, html, csp).then((out) => {
         if (!out) return send(body);
         // security-ok(security-header-off): the answer is JSON, not a page; the page's policy travels inside the signed text and the player applies it
         res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.removeHeader('Content-Security-Policy');

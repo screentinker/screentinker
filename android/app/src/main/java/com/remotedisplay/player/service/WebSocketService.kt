@@ -139,7 +139,8 @@ class WebSocketService : Service() {
     private val stops = java.util.concurrent.ConcurrentHashMap<String, (Array<Any?>) -> Unit>()
     private var lockWatch: List<com.remotedisplay.player.trust.LockWatch> = emptyList()
 
-    /** From the lock service or the server's own socket: only the signature counts. */
+    /** From the lock service only, never by way of the server: a new screen has not seen any note yet, so a hacked server
+     *  could play it an old lock that was lifted long ago. */
     private fun onTrustNote(note: JSONObject) {
         val did = trust.onNote(note)
         Log.w("WebSocketService", "trust note: $did")
@@ -718,7 +719,6 @@ class WebSocketService : Service() {
                     handler.post { try { onPlaylistUpdate?.invoke(data) } catch (e: Throwable) { Log.e("WebSocketService", "onPlaylistUpdate cb: ${e.message}") } }
                 }
 
-                safeOn("device:trust-note") { args -> (args.firstOrNull() as? JSONObject)?.let { onTrustNote(it) } }
 
                 safeOn("device:content-delete") { args ->
                     val data = args.firstOrNull() as? JSONObject ?: return@safeOn

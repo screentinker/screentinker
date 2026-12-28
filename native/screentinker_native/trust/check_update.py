@@ -19,6 +19,13 @@ from screentinker_native.trust.guard import live_keys      # noqa: E402
 from screentinker_native.trust.keys import RELEASE         # noqa: E402
 
 
+# ⚠️ Our releases carry no signature yet (docs: ops/signer/README.md, "Player updates"). While this is False, blocking alone does not
+# make a Pi or a Windows PC demand one: it would refuse every update, and nobody could repair it from afar. A missing or wrong
+# signature is logged. "require_signed_updates": true in the root-owned config demands it anyway. Turn this on in a release that is
+# itself signed, never before.
+RELEASES_ARE_SIGNED = False
+
+
 def check(kind, sha256, version, answer, keys=RELEASE):
     s = answer.get("signature") if isinstance(answer, dict) else None
     if not isinstance(s, dict):
@@ -44,8 +51,10 @@ def older(a, b):
 
 
 def required(state_path):
-    """Blocking is on for this screen, by a signature: then an update must be a genuine release too. Read from the player's own
+    """Blocking is on for this screen, by a signature, and our releases are signed: then an update must be a genuine release too. Read from the player's own
     state, which can only make this stricter. An update installed by hand on the device is not affected."""
+    if not RELEASES_ARE_SIGNED:
+        return False
     try:
         with open(state_path, encoding="utf-8") as f:
             t = json.load(f).get("trust")

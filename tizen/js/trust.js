@@ -186,7 +186,7 @@
     // Asked side by side, so one domain, provider or relay that is down, or keeps quiet, cannot hide a lock. Placeholders: nothing answers yet.
     lockUrls: ['https://lock.screentinker.com', 'https://lock.bytetinker.com']
   };
-  var FORGET = ['signer', 'seq', 'org', 'org_locked', 'org_serial', 'org_serial_for', 'enforce', 'cmd_at', 'dev', 'own_key', 'own_urls'];
+  var FORGET = ['signer', 'seq', 'org', 'org_locked', 'org_serial', 'org_serial_for', 'enforce', 'cmd_at', 'dev', 'own_key', 'own_urls', 'heard'];
   var SIGNED = { 'device:pip-show': 1, 'device:screenshare-start': 1, 'device:talk-start': 1, 'device:remote-start': 1, 'device:remote-touch': 1, 'device:remote-key': 1, 'device:live-publish': 1, 'device:command': 1,
     'device:wifi-networks': 1, 'device:trigger-wire': 1, 'device:settings-pin': 1, 'device:content-delete': 1, 'device:screenshare-code': 1 };
   // Harmless, and what gets a screen out of trouble when the signer is down.
@@ -241,6 +241,9 @@
   g.hosted = function () { return !!this.s.hosted; };
   /** Hosted: our emergency key may lock it. Self-hosted: nobody, unless its own signer named its owner's key. */
   g.lockable = function () { return this.hosted() || !!this.s.own_key; };
+  /** A lock service has answered this screen before. Only then is one worth waiting for at a start. */
+  g.heard = function () { return !!this.s.heard; };
+  g.answered = function () { if (!this.s.heard) { this.s.heard = true; this.save(); } };
   /** Where to ask for a lock. A self-hosted screen never contacts us, only an address its owner gave. */
   g.lockUrls = function (oursList) { return this.hosted() ? oursList : this.s.own_key ? this.s.own_urls || [] : []; };
   /** From a good signature of a self-hosted signer. The first key stays: a signer taken over later can move the address, never replace the key. */
@@ -471,6 +474,7 @@
     (function next() {
       if (left-- < 1) return end('sent too many notes');
       self.ask(true, 3000, function (st, n) {
+        if (st === 204) self.g.answered();
         if (st !== 200 || !n) return end(st === 204 ? 'reached' : st ? 'answered ' + st : 'not reachable');
         var before = self.g.mark(); self.onNote(n);        // taken even when it comes too late for `limit`
         if (self.g.mark() === before) return end('sent a note that changed nothing');
@@ -492,7 +496,7 @@
       var before = self.g.mark();
       if (st === 200 && n) self.onNote(n);
       if (st === 204 || (st === 200 && n && self.g.mark() !== before)) {
-        self.wait = 30000;
+        self.wait = 30000; self.g.answered();
         return later(st === 204 ? Math.max(50, Math.min(300, Number(x.getResponseHeader('Retry-After')) || 0) * 1000) : 50);
       }
       later(self.wait * (0.5 + Math.random())); self.wait = Math.min(300000, self.wait * 2);
