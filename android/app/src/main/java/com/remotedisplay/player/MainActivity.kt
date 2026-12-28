@@ -532,7 +532,7 @@ class MainActivity : AppCompatActivity() {
         // a widget, a remote stream, or a fully-downloaded local file. A not-yet/failed download is
         // skipped (kept in the background) instead of blanking the screen on a loading state.
         playlistController.setContentReadyCheck { item ->
-            if (item.isWidget) pageReady(item) else item.isRemote || contentCache.isContentCached(item.contentId, item.contentRev)
+            if (item.isWidget) pageReady(item) else item.isRemote || (contentCache.isContentCached(item.contentId, item.contentRev) && pageReady(item))
         }
         /*
          * ⚠️ AND THE LAST-RESORT ANSWER, consulted only when nothing above passes.
@@ -546,7 +546,7 @@ class MainActivity : AppCompatActivity() {
          * strict pass comes back empty, so fresh content still always wins.
          */
         playlistController.setContentUsableCheck { item ->
-            if (item.isWidget) pageReady(item) else item.isRemote || contentCache.isContentCached(item.contentId)
+            if (item.isWidget) pageReady(item) else item.isRemote || (contentCache.isContentCached(item.contentId) && pageReady(item))
         }
 
         // Slide audio: a deck's voiceover and music bed. They live OUTSIDE the widget WebView that
@@ -1763,7 +1763,7 @@ class MainActivity : AppCompatActivity() {
                      * is nothing: playBundle retries on demand and falls back to the URL.
                      */
                     if (item.optString("mime_type", "") == ItemTiming.BUNDLE_MIME
-                        && !bundleCache.isCached(contentId, contentRev)) {
+                        && signedPages.bundle(contentId, contentRev) == null && !bundleCache.isCached(contentId, contentRev)) {
                         bundleCache.fetch(config.serverUrl, contentId, contentRev)
                     }
                 }
@@ -2205,7 +2205,8 @@ class MainActivity : AppCompatActivity() {
         // whole page, so it costs what a warmed video costs. One with media of its own is not built
         // ahead at all (BundleAhead.holdsMedia): it would run, and be heard, while it waits hidden.
         if (next.mimeType == ItemTiming.BUNDLE_MIME) {
-            if (!bundleAheadAllowed(eff) || !bundleCache.isCached(next.contentId, next.contentRev)) { mediaPlayer.dropSpare(); return }
+            // Signing: a checked page is not built ahead (reading it may ask the server).
+            if (!bundleAheadAllowed(eff) || bundlesAreChecked() || !bundleCache.isCached(next.contentId, next.contentRev)) { mediaPlayer.dropSpare(); return }
             val key = bundleKey(next)
             // A render is several MB: read it off the main thread, so the item on screen keeps playing.
             Thread {
@@ -2263,9 +2264,12 @@ class MainActivity : AppCompatActivity() {
             (::groupSchedule.isInitialized && groupSchedule.isActive)) null
         else com.remotedisplay.player.kiosk.KioskConfig.parse(item.widgetType, item.widgetConfig)
 
-    /** Signing (trust/SignedPages.ready): may this widget take the screen? An interactive site is not one of our pages. */
-    private fun pageReady(item: PlaylistItem): Boolean =
-        com.remotedisplay.player.util.WebViewSupport.pageReady?.invoke(item.widgetId ?: "", item.widgetRev, item.transparentBg) != false || kioskFor(item) != null
+    /** Signing (trust/SignedPages.ready): may this widget or bundle take the screen? An interactive site is not one of our pages. */
+    private fun pageReady(item: PlaylistItem): Boolean {
+        val ask = com.remotedisplay.player.util.WebViewSupport.pageReady ?: return true
+        if (!item.isWidget) return item.mimeType != ItemTiming.BUNDLE_MIME || ask(item.contentId, item.contentRev, false, true)
+        return ask(item.widgetId ?: "", item.widgetRev, item.transparentBg, false) || kioskFor(item) != null
+    }
 
     private val pageWait = Runnable { playlistController.currentItem?.let { playItem(it) } }
 
@@ -2276,7 +2280,7 @@ class MainActivity : AppCompatActivity() {
         // render the item behind (or instead of) the card.
         if (!suspendGate.mayPlay()) { handler.post { if (!suspendGate.mayPlay()) playlistController.stop() }; return }
         // A wall or a synced group moves on by its clock, checked page or not: what is up stays up, and this one is tried again.
-        if (item.isWidget && !pageReady(item)) { handler.postDelayed(pageWait, 3000); return }
+        if (!pageReady(item)) { handler.postDelayed(pageWait, 3000); return }
         hideStatus()
         com.remotedisplay.player.util.DebugLog.i("Player", "playItem: ${item.filename} mime=${item.mimeType} widget=${item.widgetId ?: "-"} zone=fullscreen")
 
@@ -2417,18 +2421,36 @@ class MainActivity : AppCompatActivity() {
      * strictly better than a black screen on a player whose cache was evicted while online.
      */
     private fun playBundle(item: PlaylistItem) {
-        // Built ahead: nothing to read.
-        if (mediaPlayer.showBundleAhead(bundleKey(item))) {
+        // Built ahead: nothing to read. Not once this server signs: what was built was not checked.
+        if (!bundlesAreChecked() && mediaPlayer.showBundleAhead(bundleKey(item))) {
             wsService?.sendPlaybackState(item.contentId, 0f)
             return
         }
         loadBundle(item)
     }
 
+    /** Signing (trust/): this server signs, or only signed content may play: a bundle's page is checked like a widget's. */
+    private fun bundlesAreChecked(): Boolean = com.remotedisplay.player.trust.Trust.get(this).let { it.signs || it.enforce || it.locked }
+
+    private fun loadCheckedBundle(item: PlaylistItem) {
+        Thread {
+            val got = signedPages.bundle(item.contentId, item.contentRev)
+            // Nothing checked and blocking off: whatever we have, as before. Blocking on: what is up stays up.
+            val html = if (got != null) got.html else bundleCache.cachedHtml(item.contentId, item.contentRev) ?: bundleCache.fetch(config.serverUrl, item.contentId, item.contentRev)
+            handler.post {
+                if (isDestroyed || isFinishing || playlistController.currentItem?.contentId != item.contentId) return@post
+                if (html != null) mediaPlayer.showBundle(bundleLook(item, html), bundleKey(item))
+                else Log.w("MainActivity", "bundle ${bundleKey(item)}: nothing checked to show yet")
+                wsService?.sendPlaybackState(item.contentId, 0f)
+            }
+        }.start()
+    }
+
     /** The bundle loaded the normal way: from the cache, else fetched. */
     private fun loadBundle(item: PlaylistItem) {
         val key = bundleKey(item)
         val look = { html: String -> bundleLook(item, html) }
+        if (bundlesAreChecked()) return loadCheckedBundle(item)
         val cached = bundleCache.cachedHtml(item.contentId, item.contentRev)
         if (cached != null) {
             Log.i("MainActivity", "Playing HTML bundle from cache: $key")

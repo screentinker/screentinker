@@ -10,6 +10,8 @@ on:
     paths:
       - 'native/**'
       - 'ios/**'
+      - 'server/player/signed.js'
+      - 'scripts/build-signed-player.js'
       - 'ios-manager/**'
       - 'android-admin/app/src/main/res/values*/strings.xml'
       - 'shared/Transitions/**'
@@ -19,6 +21,8 @@ on:
     paths:
       - 'native/**'
       - 'ios/**'
+      - 'server/player/signed.js'
+      - 'scripts/build-signed-player.js'
       - 'ios-manager/**'
       - 'android-admin/app/src/main/res/values*/strings.xml'
       - 'shared/Transitions/**'
@@ -147,6 +151,13 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Pack the player with its signature checks
+        run: |
+          npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
+          node scripts/build-signed-player.js ios ios/ScreenTinker/Resources/signed.html
       - name: Generate the Xcode project
         working-directory: ios
         run: |

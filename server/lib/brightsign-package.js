@@ -24,7 +24,10 @@ const { ZipArchive } = require('archiver');
 // The payload, mirroring scripts/build-autorun-zip.sh. autozip.brs must be present or nothing
 // unpacks the archive on the player; autorun.brs must be INSIDE it and never beside it on the
 // storage root, or the player refuses to process the zip at all.
-const PACKAGE_FILES = ['autozip.brs', 'autorun.brs', 'offline.html', 'screentinker.json'];
+// signed.html is made here: the web player with its signature checks in one file (scripts/build-signed-player.js), which the
+// host starts instead of the server's page once that server signs what it sends.
+const PACKAGE_FILES = ['autozip.brs', 'autorun.brs', 'offline.html', 'screentinker.json', 'signed.html'];
+const signedPage = (version) => Buffer.from(require('../../scripts/build-signed-player').build('brightsign', version), 'utf8');
 
 // sha256 rather than sha1 because that is the algorithm BrightScript's roMessageDigest is
 // documented against — the player has to be able to verify what we advertise, and an algorithm it
@@ -141,6 +144,11 @@ function buildZip(serverUrl) {
 
     const version = readVersion();
     for (const name of PACKAGE_FILES) {
+      if (name === 'signed.html') {
+        // Without it the player works as before, only it cannot check signatures: said, not fatal.
+        try { archive.append(signedPage(version), { name, date: new Date(0) }); } catch (e) { console.warn('[brightsign] package without signed.html: ' + e.message); }
+        continue;
+      }
       const p = path.join(dir, name);
       if (!fs.existsSync(p)) return reject(new Error(`package file missing: ${name}`));
       let body = fs.readFileSync(p);

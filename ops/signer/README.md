@@ -37,7 +37,7 @@ and each one has to be reset by hand. LG screens do not support your own lock ye
 
 **Player updates.** Blocking covers what a screen shows and does, not yet the player program itself. Android checks its own APK
 signature. Pi and Windows packages can be signed with `ops/release-key.sh update`, but our releases do not carry that signature yet
-(the Pi package is built again in every image and upgrade, so one signature would not fit), and LG has none at all. So a screen that
+(the Pi package is built again in every image and upgrade, so one signature would not fit), and LG and BrightSign have none at all. So a screen that
 blocks still takes an update from its server, and only logs a missing signature: refusing would leave screens nobody can repair from
 afar. If you sign your packages yourself, `"require_signed_updates": true` in the Pi or Windows system config refuses all others. When our
 releases are signed, set `RELEASES_ARE_SIGNED` in `native/screentinker_native/trust/check_update.py`, in a release that is signed itself.

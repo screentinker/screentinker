@@ -176,9 +176,9 @@ function reach(db, org, ids, may) {
 }
 const LOOK = require('crypto').randomBytes(24).toString('hex');      // only this process knows it: a page asked for with it is looked at, never signed
 /** The page of a widget as a screen would get it, handed to the signer to be looked at. */
-async function lookAt(w, org) {
+async function lookAt(w, org, bundle) {
   // security-ok(ssrf-outbound): always this server itself on 127.0.0.1; only the encoded widget id and its revision vary
-  const rev = encodeURIComponent(w.updated_at || 0), r = await fetch(`http://127.0.0.1:${require('../config').port}/api/widgets/${encodeURIComponent(w.id)}/render?rev=${rev}`, { headers: { 'x-st-look': LOOK, ...(lookHost ? { 'x-st-look-host': lookHost } : {}) }, signal: AbortSignal.timeout(8000) });
+  const rev = encodeURIComponent(w.updated_at || 0), r = await fetch(`http://127.0.0.1:${require('../config').port}/api/${bundle ? 'content' : 'widgets'}/${encodeURIComponent(w.id)}/${bundle ? 'bundle' : 'render'}?rev=${rev}`, { headers: { 'x-st-look': LOOK, ...(lookHost ? { 'x-st-look-host': lookHost } : {}) }, signal: AbortSignal.timeout(8000) });
   if (!r.ok) return null; const o = await r.json(); return (await ask(JSON.stringify({ org, widget: w.id, html: o.html, self: o.self, home: home() }), '/look')).thing;
 }
 /** What is new, in two parts: `things` this person put there just now, and `extra`: what else is new in the same playlist, widget or
@@ -192,7 +192,8 @@ async function missingFor(org, ids, req, remember = true) {
   const urls = new Map([...content.values()].filter((c) => c.remote_url).map((c) => [c.remote_url, c.id])), about = (t) => { const id = /^[cwp]:([^:]+)/.exec(t); return id ? id[1] : urls.get(t.slice(2)) || ''; };
   for (const h of r.held) if (seen.has(about(h))) things.add(h);
   await sendCodeList();
-  for (const w of [...widgets.values()].slice(0, 40)) try { const t = await lookAt(w, org); if (t) things.add(t); } catch (e) { complain(e, `look at widget ${w.id}`); }
+  const { BUNDLE_MIME } = require('./html-bundle'), bundles = [...content.values()].filter((c) => c.mime_type === BUNDLE_MIME);
+  for (const [w, bundle] of [...[...widgets.values()].map((x) => [x, false]), ...bundles.map((x) => [x, true])].slice(0, 40)) try { const t = await lookAt(w, org, bundle); if (t) things.add(t); } catch (e) { complain(e, `look at ${bundle ? 'bundle' : 'widget'} ${w.id}`); }
   const list = [...things].slice(0, 2000), named = (id) => String((content.get(id) || {}).filename || (widgets.get(id) || {}).name || '').slice(0, 80);
   if (remember) for (const t of list) if (!direct.has(about(t))) extra.push({ thing: t, name: named(about(t)) });
   if (remember) shown.delete(req.user.id); if (remember && list.length) shown.set(req.user.id, { org, list: new Set(list), at: Date.now() }); while (shown.size > 2000) shown.delete(shown.keys().next().value);

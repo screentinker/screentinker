@@ -565,3 +565,15 @@ Target **Series 5** (Chromium 120) or newer. **Series 4 is pinned to Chromium 87
 and older have fixed graphics/JS memory splits (XTx43/44: 512MB/512MB; HDx23: 256MB/128MB) where
 Series 5 allocates dynamically. Image size defaults to 2048x1280x32bpp (3840x2160 on XT/4K models)
 and is raised with `roVideoMode.SetImageSizeThreshold()`.
+
+## Signed content
+
+`autorun.zip` and the package the server hands out carry `signed.html`: the web player with its signature checks, packed into one
+file by `scripts/build-signed-player.js` (made at build time, never committed). A player starts from the server's page as always.
+Once that server shows that it signs what it sends, `autorun.brs` starts `signed.html` from the card instead, and keeps doing so for
+that server (registry `signed_server`). Another `server_url` on the card starts over.
+
+- While a screen is locked, no package is taken from the server. Blocking alone does not stop updates, although packages are not signed
+  yet: a player that refused all of them could never be repaired from afar.
+- Such a player does not follow a server move sent from the dashboard. Change the address on the card.
+- ⚠️ Tested in Chrome as a local file against a hostile server (`ops/signing-lab/packed.js`), not on a real player yet.

@@ -187,6 +187,8 @@ class PageKey:
     transparent: bool = False
     # Signing (trust/): not a slide, held only because it must be checked before it is shown.
     wide: bool = field(default=False, compare=False)
+    # Signing: an HTML bundle's page, which is code like a widget's. `widget_id` is then the content's id, as the server signs it.
+    bundle: bool = field(default=False, compare=False)
 
     @property
     def file_name(self):
@@ -232,7 +234,8 @@ def cut_off(page):
 def server_render_url(server, device_id, key):
     """The URL the player loads for a slide from the server (engine.item_dict builds the same)."""
     q = ("?device=" + urllib.parse.quote(device_id)) if device_id else "?d="
-    return "%s/api/widgets/%s/render%s&%s" % (server.rstrip("/"), key.widget_id, q, key.query)
+    path = "/api/content/%s/bundle" if key.bundle else "/api/widgets/%s/render"
+    return "%s%s%s&%s" % (server.rstrip("/"), path % key.widget_id, q, key.query)
 
 
 def font_paths(html):
@@ -302,10 +305,16 @@ class SlidePageCache:
         for n in os.listdir(self.root):
             if n.startswith(key.widget_id + "_") and n.endswith(tail):
                 rev = n[len(key.widget_id) + 1:-len(tail)]
-                old = PageKey(key.widget_id, int(rev), key.transparent, key.wide) if rev.isdigit() else None
+                old = PageKey(key.widget_id, int(rev), key.transparent, key.wide, key.bundle) if rev.isdigit() else None
                 if old is not None and self.is_ready(old):
                     found.append(old)
         return max(found, key=lambda k: k.rev, default=None)
+
+    def page_text(self, key):
+        """The text of `key`'s page, or of the earlier checked one `best` allows. None = nothing to show."""
+        key = self.best(key)
+        p = self.page_file(key) if key is not None else None
+        return self._read(p) if p else None
 
     def _read(self, path):
         try:

@@ -2354,7 +2354,9 @@ app.get('/api/content/:id/bundle-preview/:token', (req, res) => {
 app.get('/api/content/:id/bundle', async (req, res) => {
   const { db } = require('./db/database');
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!contentServable(db, content, req)) return contentNotFound(res);
+  // The browser check looks at a bundle before it is in any playlist: asked by this process itself, which alone knows the word.
+  const looking = !!process.env.SIGNER_SOCKET && req.get('x-st-look') === require('./lib/content-signing').LOOK;
+  if (!content || (!looking && !contentServable(db, content, req))) return contentNotFound(res);
   const htmlBundle = require('./lib/html-bundle');
   if (content.mime_type !== htmlBundle.BUNDLE_MIME || !content.filepath) {
     return res.status(404).json({ error: 'Not an HTML bundle' });
@@ -2390,8 +2392,14 @@ app.get('/api/content/:id/bundle', async (req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (out.skipped.length) res.setHeader('X-Bundle-Skipped', String(out.skipped.length));
     // #660: a playlist item marked "Transparent background" asks for the see-through page.
-    const bg = require('./lib/backgrounds');
-    return res.send(bg.wantsTransparent(req.query) ? bg.forceTransparent(out.html) : out.html);
+    const bg = require('./lib/backgrounds'), page = bg.wantsTransparent(req.query) ? bg.forceTransparent(out.html) : out.html;
+    // Signing (lib/content-signing.js): what a bundle shows is code, like a widget's page, so a screen that checks asks for its proof
+    // and the browser check looks at it. Everybody else is answered as always.
+    const signed = looking ? { html: page, self: String(req.get('x-st-look-host') || req.get('host') || '').toLowerCase() }
+      : req.query.proof === '1' && process.env.SIGNER_SOCKET ? await require('./lib/content-signing').signPage({ id: content.id, workspace_id: content.workspace_id }, req.query, page, BUNDLE_SANDBOX_CSP) : null;
+    // security-ok(security-header-off): JSON, not a page; the player shows the text inside in a closed frame
+    if (signed) { res.removeHeader('Content-Security-Policy'); res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'application/json; charset=utf-8'); return res.send(JSON.stringify(signed)); }
+    return res.send(page);
   } catch (err) {
     if (err && err.status === 413) return res.status(413).json({ error: err.message });
     console.error('[bundle] inline failed for', req.params.id, err && err.message);

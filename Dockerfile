@@ -86,6 +86,8 @@ COPY scripts/ /app/scripts/
 # while working perfectly from a dev checkout — and a missing player asset fails silently, because
 # the SPA fallback answers 200 with HTML where JavaScript was expected.
 COPY brightsign/ /app/brightsign/
+# The BrightSign package carries the player with its signature checks (scripts/build-signed-player.js).
+COPY tizen/js/trust.js /app/tizen/js/trust.js
 # The SSSP3 ZIP is an operator-built, versioned release artifact mounted under
 # /data.  Do not copy its source into this image: this Dockerfile does not run
 # the SSSP3 build, so a source fallback would advertise a package that cannot

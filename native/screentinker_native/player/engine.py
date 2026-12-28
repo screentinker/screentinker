@@ -782,7 +782,7 @@ class PlaybackEngine:
         if hasattr(self.app, "ensure_slide_pages"):
             keys = {self.slide_key(Item.parse(a)) for a in slides if SC.safe_id(a.get("widget_id"))}
             for a in assignments + campaign_items + trigger_assignments:
-                it = Item.parse(a) if a.get("widget_id") else None
+                it = Item.parse(a) if a.get("widget_id") or a.get("mime_type") == BUNDLE_MIME else None
                 if it is not None and self._must_check(it):
                     keys.add(self.slide_key(it))
             self.app.ensure_slide_pages(keys, prune=prune)
@@ -790,12 +790,15 @@ class PlaybackEngine:
     # ------------------------------------------------------------------ slides (#969)
     @staticmethod
     def slide_key(it):
+        if it.is_bundle:
+            return SC.PageKey(it.content_id, int(it.content_rev or 0), bool(it.transparent_bg), wide=True, bundle=True)
         return SC.PageKey(it.widget_id, it.widget_rev, bool(it.transparent_bg), wide=not SC.holds_page(it.raw))
 
     def _must_check(self, it):
         """Signing (trust/): this server signs its widget pages, so this one is fetched and checked before it is shown."""
         t = getattr(getattr(self, "app", None), "trust", None)
-        return bool(t is not None and it.is_widget and SC.safe_id(it.widget_id) and (t.signs or t.enforce or t.locked))
+        return bool(t is not None and (SC.safe_id(it.widget_id) if it.is_widget else it.is_bundle and SC.safe_id(it.content_id))
+                    and (t.signs or t.enforce or t.locked))
 
     def page_waiting(self, it):
         """Blocking is on and there is no checked page for this widget, not even an earlier one."""
@@ -982,7 +985,7 @@ class PlaybackEngine:
             # content cache too (anything not held yet goes to the server, as before).
             d.update(kind="web", source=SC.local_url(self.slide_key(it)))
             return d
-        if pages is not None and self._must_check(it):
+        if it.is_widget and pages is not None and self._must_check(it):
             key = pages.best(self.slide_key(it))
             if key is not None:
                 src = SC.local_url(key, self.config.device_id)
@@ -1006,7 +1009,13 @@ class PlaybackEngine:
             d.update(kind="web", source=src)
             return d
         if it.is_bundle:
-            html = self.bundles.get(it.content_id, it.content_rev)
+            # Signing (trust/): a bundle's page is code like a widget's, checked the same way. Blocking on: that page or nothing.
+            must = pages is not None and self._must_check(it)
+            html = pages.page_text(self.slide_key(it)) if must else None
+            if html is None:
+                if must and (self.app.trust.enforce or self.app.trust.locked):
+                    return None
+                html = self.bundles.get(it.content_id, it.content_rev)
             if html is None:
                 self.app.fetch_bundle(it.content_id, it.content_rev)
                 d.update(kind="web", source="%s/api/content/%s/bundle?rev=%d%s" % (server, it.content_id, it.content_rev, TB.param(it.transparent_bg)))
