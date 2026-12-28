@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RemoteDisplay</string>
+    <string name="accessibility_description">يستخدم RemoteDisplay إمكانية الوصول لإتاحة التحكم في الطاقة والتنقل في النظام عن بُعد.</string>
+    <string name="device_admin_description">يتيح لـ ScreenTinker العمل ككشك دون إشراف: تحديثات صامتة وإعادة تشغيل مجدولة وقفل على التطبيق وتحكم في الوقت والشاشة. اختياري، فالتطبيق يعمل دونه.</string>
+    <string name="nothing_scheduled">لا يوجد شيء مجدول الآن</string>
+    <string name="waiting_for_content">بانتظار المحتوى…</string>
+
+    <string name="settings_pin_title">أدخل رمز PIN</string>
+    <string name="settings_pin_wrong">رمز PIN خاطئ</string>
+    <string name="settings_pin_hint">PIN</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_change_server">تغيير عنوان الخادم</string>
+    <string name="settings_reconfigure">إعادة إعداد الجهاز (إقران من جديد)</string>
+    <string name="settings_device_info">معلومات الجهاز</string>
+    <string name="settings_hardware_control">التحكم في الجهاز</string>
+    <string name="hw_tier_owner">المستوى 2: مالك الجهاز (تحكم كامل)</string>
+    <string name="hw_tier_admin">المستوى 1: مسؤول الجهاز (قفل الشاشة فقط)</string>
+    <string name="hw_tier_none">المستوى 0: عادي (دون تحكم في النظام)</string>
+    <string name="hw_tier_managed">يديره مالك جهاز آخر (MDM)</string>
+    <string name="hw_owner_note">التطبيق هو مالك الجهاز: التحديثات الصامتة وإعادة التشغيل وقفل الكشك والتحكم في الوقت متاحة.</string>
+    <string name="hw_managed_note">تطبيق آخر (MDM/DPC) هو مالك الجهاز، لذا يعمل ScreenTinker بالمستوى 0 أو 1. يتولى MDM التحديثات والتحكم في النظام.</string>
+    <string name="hw_enroll_intro">لإتاحة التحديثات الصامتة وإعادة التشغيل والكشك والتحكم في الوقت، عيّن التطبيق مالكًا للجهاز عبر ADB (جهاز جديد أو أُعيد ضبطه، بلا حسابات، مع تفعيل تصحيح أخطاء USB):</string>
+    <string name="hw_enroll_constraints">أو امسح رمز QR للتجهيز من لوحة التحكم بعد إعادة ضبط المصنع (اضغط 6 مرات على شاشة الترحيب في معالج الإعداد). تعيين مالك الجهاز اختياري، فالتطبيق يعمل بالكامل دونه.</string>
+    <string name="hw_recheck">إعادة التحقق</string>
+    <string name="settings_info_device">الجهاز</string>
+    <string name="settings_exit_kiosk">الخروج من وضع الكشك</string>
+    <string name="settings_exit_kiosk_done">وضع الكشك متوقف، ويبقى كذلك حتى تعيد تفعيله من لوحة التحكم.</string>
+    <string name="settings_exit">الخروج من التطبيق</string>
+    <string name="settings_save">حفظ</string>
+    <string name="settings_exit_title">هل تريد الخروج من ScreenTinker؟</string>
+    <string name="settings_exit_confirm">سيتوقف التطبيق عن عرض المحتوى. يمكنك فتحه لاحقًا من قائمة التطبيقات.</string>
+    <string name="settings_exit_yes">خروج</string>
+    <string name="settings_connection_failed">تعذّر الوصول إلى الخادم</string>
+    <string name="settings_connection_hint">اضغط على زر الرجوع مرتين لفتح الإعدادات</string>
+
+    <string name="settings_permissions">الأذونات</string>
+    <string name="settings_perm_accessibility">إمكانية الوصول</string>
+    <string name="settings_perm_notifications">الإشعارات</string>
+    <string name="settings_perm_hint">اضغط على \"فتح الإعدادات\" لإدارة الأذونات في إعدادات النظام</string>
+    <string name="settings_perm_open">فتح الإعدادات</string>
+    <string name="settings_perm_done">تم</string>
+    <string name="settings_perm_manage">إدارة الأذونات</string>
+    <string name="setup_screen_unavailable_title">غير متاح في إصدار Android هذا</string>
+    <string name="setup_screen_unavailable">لا يحتوي تطبيق الإعدادات على هذا الجهاز على شاشة لهذا الإذن (شائع في أجهزة Android TV). امنحه من كمبيوتر عبر تصحيح أخطاء USB أو الشبكة:\n\n%1$s</string>
+    <string name="setup_screen_unavailable_plain">لا يحتوي تطبيق الإعدادات على هذا الجهاز على شاشة لهذا الإذن (شائع في أجهزة Android TV).</string>
+    <string name="device_blocked_status">تم حظر هذه الشاشة من لوحة التحكم</string>
+    <string name="device_unpaired_status">أُلغي إقران هذه الشاشة، وهي بانتظار إقرانها من جديد</string>
+
+    <string name="screen_share_connecting">جارٍ الاتصال بـ {name}…</string>
+    <string name="screen_share_shared_by">يشاركها {name}</string>
+    <string name="screen_share_guest">ضيف</string>
+    <string name="screen_share_code_title">شارك شاشتك هنا</string>
+    <string name="screen_share_code_hint">افتح {url} وأدخل</string>
+    <string name="paused_for_safety">توقف مؤقت للسلامة. ستعود هذه الشاشة تلقائيًا.</string>
+</resources>

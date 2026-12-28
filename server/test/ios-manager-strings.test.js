@@ -1,6 +1,6 @@
 'use strict';
 
-// The iPhone/iPad Manager (ios-manager/) says what the Android Manager says, in the same ten
+// The iPhone/iPad Manager (ios-manager/) says what the Android Manager says, in the same eleven
 // languages: its Localizable.strings are generated from android-admin's strings.xml by
 // ios-manager/scripts/strings-from-android.py. These checks run without a Mac:
 //   - every language has exactly the same keys as English;
@@ -16,7 +16,7 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const RES = path.join(ROOT, 'ios-manager', 'Shared', 'Resources');
-const LANGS = ['en', 'de', 'es', 'fr', 'hi', 'it', 'ja', 'nl', 'pt', 'zh-Hans'];
+const LANGS = ['en', 'ar', 'de', 'es', 'fr', 'hi', 'it', 'ja', 'nl', 'pt', 'zh-Hans'];
 
 function parseStrings(file) {
   const out = new Map();
