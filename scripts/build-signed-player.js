@@ -27,13 +27,13 @@ function build(shell, version) {
   const cut = (re, by) => { const was = html; html = html.replace(re, by); if (html === was) throw new Error('the page changed: ' + re); };
   cut(/((?:const|var|let) PLAYER_VERSION\s*=\s*)['"][^'"]*['"]/, (_, a) => `${a}'${ver}'`);
   let redirects = 0;
-  html = html.replace(/<script(?: src="([^"]+)")?( defer)?>([\s\S]*?)<\/script>/g, (all, src, _defer, body) => {
+  html = html.replace(/<script(?: src="([^"]+)")?( defer)?>([\s\S]*?)<\/script[^>]*>/gi, (all, src, _defer, body) => {
     if (!src && n++ === 0) return all;                                                       // the error log starts first, as always
     if (!src && body.includes("window.location.replace('/player/legacy'")) { redirects++; return ''; }      // old engines to the server's legacy page: not from inside an app
     return `<script type="st/held">${safe(src ? sourceOf(src, routes) : body)}</script>`;
   });
   if (redirects !== 1) throw new Error('the page changed: the step to the legacy player');
-  if (/<script[^>]+src=/.test(html.replace(/<script type="st\/held">[\s\S]*?<\/script>/g, ''))) throw new Error('a script was left outside');
+  if (/<script[^>]+src=/i.test(html.replace(/<script type="st\/held">[\s\S]*?<\/script[^>]*>/gi, ''))) throw new Error('a script was left outside');
   const packed = JSON.stringify({ '/player/hls.light.min.js': rd('server/player/hls.light.min.js') }).replace(/</g, '\\u003c');
   const head = `<script>window.__stShell=${JSON.stringify(shell)};window.__stPacked=${packed};</script>\n<script>${safe(rd('tizen/js/trust.js'))}</script>\n<script>${safe(rd('server/player/signed.js'))}</script>\n`;
   return html.replace('</head>', () => head + '</head>');
