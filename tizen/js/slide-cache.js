@@ -188,6 +188,7 @@
    *   o.strip  content_id -> true: media the player will hand over (answerMedia)
    *   o.end    epoch ms the player moves on (#st-end), or null
    */
+  function isLocked() { var t = root.__stTrust; return !!(t && t.locked && t.locked()); }
   function compose(html, o) {
     var base = String(o.base || '').replace(/\/+$/, '');
     var fonts = o.fonts || {};
@@ -218,7 +219,8 @@
       return t;
     });
 
-    var head = '<base href="' + escAttr(base + '/') + '">';
+    // Locked: the page plays from this TV alone. Nothing it asks for leaves the TV, the server's own pictures and data least of all.
+    var head = (isLocked() ? '<meta http-equiv="Content-Security-Policy" content="default-src data: blob: \'unsafe-inline\' \'unsafe-eval\'; connect-src \'none\'; form-action \'none\'">' : '') + '<base href="' + escAttr(base + '/') + '">';
     if (o.end) head += '<script>try{location.hash="st-end=' + Number(o.end) + '"}catch(e){}</script>';
     var h = /<head\b[^>]*>/i.exec(out);
     out = h ? out.slice(0, h.index + h[0].length) + head + out.slice(h.index + h[0].length) : head + out;
@@ -232,6 +234,195 @@
     }
     return out;
   }
+
+  /*
+   * A checked page is mounted from its text, so it has no address and no headers of its own: its policy goes
+   * inside it, and the pages that read their screen's id from the address find it written in (queue, curbside, rooms, search).
+   */
+  function standalone(html, csp, base, query) {
+    var server = String(base || '').replace(/\/+$/, '');
+    var out = String(html).replace(/\blocation\.search\b/g, function () { return JSON.stringify(query).replace(/</g, '\\u003c'); });
+    var rules = String(csp || '').split(';').map(function (r) { return r.trim(); }).filter(function (r) { return r && !/^(sandbox|frame-ancestors|report-uri)\b/i.test(r); });
+    if (!rules.length) return out;
+    var meta = '<meta http-equiv="Content-Security-Policy" content="' + escAttr(rules.join('; ').replace(/'self'/g, server)) + '">';
+    var h = /<head\b[^>]*>/i.exec(out);
+    return h ? out.slice(0, h.index + h[0].length) + meta + out.slice(h.index + h[0].length) : meta + out;
+  }
+
+  /*
+   * A widget page that is not held yet: fetched with its proof, checked, then mounted. Refused with blocking on:
+   * the frame stays empty and asks again. What was checked is remembered (Tizen 4.0 has no file store).
+   */
+  var checked = {}, checkedOrder = [], askedAt = {};
+
+  /*
+   * ⚠️ TIZEN 4.0 RUNS NOTHING INLINE IN A PAGE MOUNTED FROM TEXT: no <style>, no <script>, whether srcdoc, data: or blob:
+   * (measured on the emulator; 7.0 runs srcdoc). A checked page was a bare 300x150 frame there. The same page from a file in
+   * wgt-private does run, sandboxed. So: ask the engine once, and only where text does not run, write the page out.
+   */
+  var textRuns = null, textAsk = null, PAGE_DIR = 'st-pages', pageDir = null, written = {}, writtenOrder = [];
+  function whenTextKnown(then) {
+    if (textRuns !== null) return then(textRuns);
+    if (textAsk) { textAsk.push(then); return; }
+    textAsk = [then];
+    var f = document.createElement('iframe'), timer = null, word = 'st-text-runs-' + Math.random();
+    function done(v) {
+      if (textRuns !== null) return;
+      textRuns = v; clearTimeout(timer); window.removeEventListener('message', on);
+      if (f.parentNode) f.parentNode.removeChild(f);
+      var q = textAsk; textAsk = null; q.forEach(function (g) { g(v); });
+    }
+    function on(e) { if (e.source === f.contentWindow && e.data === word) done(true); }
+    window.addEventListener('message', on);
+    f.setAttribute('sandbox', 'allow-scripts');
+    f.style.cssText = 'position:absolute;width:1px;height:1px;left:-9px;top:-9px;border:0';
+    f.srcdoc = '<script>parent.postMessage("' + word + '","*")</script>';
+    timer = setTimeout(function () { done(false); }, 3000);
+    document.body.appendChild(f);
+  }
+  /* wgt-private/st-pages, emptied once per start: nothing written by an earlier run is ever shown. */
+  function withPageDir(then) {
+    if (pageDir) return then(pageDir);
+    function no() { then(null); }
+    try {
+      tizen.filesystem.resolve('wgt-private', function (root) {
+        function use(d) {
+          d.listFiles(function (l) {
+            var left = l.length; if (!left) { pageDir = d; return then(d); }
+            function one() { if (!--left) { pageDir = d; then(d); } }
+            l.forEach(function (x) { try { d.deleteFile(x.fullPath, one, one); } catch (e) { one(); } });
+          }, no);
+        }
+        var d = null;
+        try { d = root.resolve(PAGE_DIR); } catch (e) { try { d = root.createDirectory(PAGE_DIR); } catch (e2) { /* no store */ } }
+        if (d) use(d); else no();
+      }, no, 'rw');
+    } catch (e) { no(); }
+  }
+  /* -> the file's address, or null. One file per page and revision, written again only when its text differs. */
+  var dirQueue = Promise.resolve();
+  function pageFile(name, html) {
+    var p = dirQueue.then(function () {
+      if (written[name] && written[name].html === html) return written[name].uri;
+      return new Promise(function (ok) {
+        withPageDir(function (d) {
+          if (!d) return ok(null);
+          var file = 'p' + Date.now() + '-' + Math.floor(Math.random() * 1e9) + '.html';
+          try {
+            var h = d.createFile(file);
+            h.openStream('w', function (st) {
+              try { st.write(html); st.close(); } catch (e) { return ok(null); }
+              var was = written[name]; if (was) drop(d, was); else writtenOrder.push(name);
+              written[name] = { html: html, uri: h.toURI(), path: h.fullPath };
+              while (writtenOrder.length > 24) { var old = writtenOrder.shift(); drop(d, written[old]); delete written[old]; }
+              ok(written[name].uri);
+            }, function () { ok(null); }, 'UTF-8');
+          } catch (e) { ok(null); }
+        });
+      });
+    });
+    dirQueue = p.then(null, function () { return null; });
+    return dirQueue;
+  }
+  function drop(d, w) { try { d.deleteFile(w.path, function () {}, function () {}); } catch (e) { /* the next start empties it */ } }
+
+  /* Put a page's text in a sandboxed frame, by the way this engine can. The newest call for a frame wins. */
+  function mountText(f, name, html, base, end) {
+    var turn = f.__stTurn = (f.__stTurn || 0) + 1;
+    function text() { f.__stWait = false; f.srcdoc = compose(html, { base: base, end: end || null }); }
+    if (textRuns === true) return text();
+    f.__stWait = true;                              // nothing in it yet: player.js does not reveal it
+    whenTextKnown(function (runs) {
+      if (f.__stTurn !== turn) return;
+      if (runs) return text();
+      pageFile(name + (isLocked() ? '_L' : ''), compose(html, { base: base, end: null })).then(function (uri) {
+        if (f.__stTurn !== turn) return;
+        if (!uri) return text();
+        f.__stWait = false;
+        f.src = uri + (end ? '#st-end=' + Number(end) : '');
+      });
+    });
+  }
+
+  function checkedKey(it) { return String(it.widget_id) + '_' + (it.transparent_bg ? 1 : 0); }
+  /* A TV with no file store: the checked pages before the newest, in memory, so that a lock has something to go back to. */
+  var earlier = [], EARLIER_MAX = 24, EARLIER_CHARS = 8e6;
+  function keepEarlier(p) {
+    var sc = root.__stSlideCache, size = 0, i;
+    if (!p || !p.ok || !p.key || (sc && sc.keyReady(p.key))) return;
+    earlier = earlier.filter(function (e) { return e.key !== p.key; });
+    earlier.push(p);
+    for (i = earlier.length - 1; i >= 0; i--) { size += earlier[i].html.length; if (size > EARLIER_CHARS || earlier.length - i > EARLIER_MAX) { earlier = earlier.slice(i + 1); break; } }
+  }
+  /* The checked page in memory at exactly the revision this entry names, or null. */
+  function exactly(it) {
+    var had = checked[checkedKey(it)];
+    if (had && had.ok && had.rev === revOf(it)) return had;
+    return earlier.filter(function (e) { return e.key === keyOf(it); })[0] || null;
+  }
+  function keepChecked(it, p, deviceId) {     // on disk at once, not only at the next sweep: a restart must find it
+    var sc = root.__stSlideCache;
+    if (sc && p.ok && !sc.keyReady(keyOf(it))) { try { sc.keepPage(it, p.html, p, deviceId); } catch (e) { /* the sweep will */ } }
+  }
+  /* Resolves the checked page, remembered, or null. */
+  function askChecked(it, base, deviceId, trust) {
+    if (isLocked()) return Promise.resolve(null);
+    var url = renderUrl(base, deviceId, it) + '&proof=1', key = checkedKey(it), rev = revOf(it);
+    whenTextKnown(function () { /* asked early, so the first page does not wait for it */ });
+    return tizenBackend().httpGet(url, false).then(function (res) {
+      var p = res && res.status === 200 && res.text && sameUrl(url, res.url) ? trust.fromAnswer(res, it.widget_id, rev, it.transparent_bg, deviceId) : null;
+      if (!p) return null;
+      p.rev = rev; p.key = keyOf(it);
+      if (!checked[key]) checkedOrder.push(key);
+      else if (checked[key].rev !== rev) keepEarlier(checked[key]);
+      checked[key] = p;
+      keepChecked(it, p, deviceId);
+      while (checkedOrder.length > 24) delete checked[checkedOrder.shift()];
+      return p;
+    });
+  }
+  /*
+   * Is there something checked to show for this widget (this revision, or an earlier one)? Asked BEFORE anything leaves the
+   * screen: a page that is not here yet, or was refused, must not put a black one up. No = it is asked for, at most every 15 s.
+   */
+  SlideCache.canShow = function (it, base, deviceId) {
+    var trust = root.__stTrust, sc = root.__stSlideCache, had = checked[checkedKey(it)];
+    if (isLocked()) return !!exactly(it) || !!(sc && sc.holds(it) && sc.best(it));
+    if (!trust || !trust.enforce() || (had && had.ok) || (sc && sc.holds(it) && sc.best(it))) return true;
+    var k = keyOf(it), now = Date.now();
+    if (askedAt[k] && Math.abs(now - askedAt[k]) < 15000) return false;
+    if (Object.keys(askedAt).length > 200) askedAt = {};
+    askedAt[k] = now;
+    askChecked(it, base, deviceId, trust).then(null, function () { /* asked again */ });
+    return false;
+  };
+  /* For a lock: is this playlist entry's page here, checked, at exactly this revision, and does it work without the server? */
+  SlideCache.holdsForLock = function (it) {
+    if (!isWidget(it) || !safeId(it.widget_id) || !root.StTrust) return false;
+    var sc = root.__stSlideCache, had = exactly(it), p = sc && sc.index.pages[keyOf(it)], html = null;
+    if (p && p.ok && sc.keyReady(keyOf(it))) { try { html = sc.backend.readText(p.file); } catch (e) { html = null; } }
+    if (!html && had) html = had.html;
+    return !!html && root.StTrust.Guard.standsAlone(it, html);
+  };
+  SlideCache.mountChecked = function (f, it, src, base, deviceId, end, trust, old) {
+    var rev = revOf(it), had = isLocked() ? exactly(it) : checked[checkedKey(it)], tries = 0;
+    var query = '?device=' + encodeURIComponent(deviceId || '');
+    f.setAttribute('sandbox', 'allow-scripts');
+    function show(p) { mountText(f, checkedKey(it) + '_' + p.rev + '_' + (p.ok ? 1 : 0), standalone(p.html, p.csp, base, query), base, end); }
+    if (had && had.rev === rev && (had.ok || !(trust.enforce() || isLocked()))) { show(had); keepChecked(it, had, deviceId); return; }
+    if (isLocked()) { f.__stWait = true; return; }
+    if (!old && had && had.ok && trust.enforce()) { show(had); old = had; }
+    // An earlier checked one in the frame goes on while the new one is asked for. Otherwise the frame is empty: it is not
+    // to be revealed yet (player.js), whatever its "load" says.
+    if (!old) f.__stWait = true;
+    (function go() {
+      askChecked(it, base, deviceId, trust).then(function (p) {
+        if (p) { show(p); return; }
+        if (!trust.enforce() && !old) { f.__stTurn = (f.__stTurn || 0) + 1; f.__stWait = false; f.removeAttribute('sandbox'); f.src = src; return; }     // as it always loaded
+        if (tries++ < 240) setTimeout(function () { if (f.parentNode) go(); }, 15000);
+      });
+    })();
+  };
 
   /* Binary string (x-user-defined) -> base64. */
   function binaryToBase64(text) {
@@ -288,6 +479,7 @@
     try { idx = backend.loadIndex(); } catch (e) { idx = null; }
     this.index = (idx && idx.pages && idx.fonts) ? idx : { pages: {}, fonts: {}, seq: 0 };
     this.busy = false;
+    this.trust = null;          // js/trust.js Guard, set by app.js. Null = as before.
     this.mediaById = {};
     this.fontMem = {};          // path -> data: URI, the last few read
     this.fontMemOrder = [];
@@ -304,11 +496,30 @@
     this.mediaById = mediaIndex(items);
   };
 
+  /* With a server that signs, every widget page is held, so that it is checked before it is shown. */
+  SlideCache.prototype.signs = function () { return !!(this.trust && this.trust.signs()); };
+  SlideCache.prototype.must = function () { return !!(this.trust && (this.trust.enforce() || this.trust.locked())); };
+  SlideCache.prototype.holds = function (it) { return holdsPage(it) || ((this.signs() || this.must()) && isWidget(it) && safeId(it.widget_id)); };
+
+  /* The key to mount for `it`: its own page, else (blocking on) the newest earlier checked page of the same widget. */
+  SlideCache.prototype.best = function (it) {
+    var key = keyOf(it), self = this;
+    if (this.keyReady(key)) return key;
+    if (!this.must() || this.trust.locked()) return null;       // locked: that revision or nothing
+    var head = String(it.widget_id) + '_', tail = '_' + (it.transparent_bg ? 1 : 0), top = null, topRev = -1;
+    Object.keys(this.index.pages).forEach(function (k) {
+      if (k.indexOf(head) !== 0 || k.slice(-tail.length) !== tail) return;
+      var rev = Number(k.slice(head.length, -tail.length));
+      if (rev > topRev && self.keyReady(k)) { top = k; topRev = rev; }
+    });
+    return top;
+  };
+
   /* Page and every font it names are on disk. Media is not required (it falls back to the server). */
-  SlideCache.prototype.isReady = function (it) {
-    if (!holdsPage(it)) return false;
-    var p = this.index.pages[keyOf(it)];
-    if (!p || !p.file) return false;
+  SlideCache.prototype.isReady = function (it) { return this.holds(it) && this.keyReady(keyOf(it)); };
+  SlideCache.prototype.keyReady = function (key) {
+    var p = this.index.pages[key];
+    if (!p || !p.file || (this.must() && !p.ok)) return false;
     for (var i = 0; i < (p.fonts || []).length; i++) {
       var f = this.index.fonts[p.fonts[i]];
       if (!f || !f.file) return false;
@@ -348,8 +559,8 @@
    */
   SlideCache.prototype.mountSpec = function (it, base, end) {
     try {
-      if (!this.isReady(it)) return null;
-      var key = keyOf(it);
+      var key = this.holds(it) ? this.best(it) : null;
+      if (!key) return null;
       var p = this.index.pages[key];
       var html = this.backend.readText(p.file);
       if (!html) { this.dropPage(key); return null; }
@@ -367,7 +578,8 @@
         if (!own(self.mediaById, cid)) self.mediaById[cid] = own2[cid];
         if (self.heldMedia(own2[cid])) strip[cid] = true;
       });
-      return { html: compose(html, { base: base, fonts: fonts, strip: strip, end: end || null }), sandbox: 'allow-scripts' };
+      if (p.query) html = standalone(html, p.csp, base, p.query);
+      return { html: compose(html, { base: base, fonts: fonts, strip: strip, end: end || null }), sandbox: 'allow-scripts', old: key !== keyOf(it) };
     } catch (e) {
       return null;
     }
@@ -434,7 +646,9 @@
    */
   SlideCache.prototype.prune = function (items) {
     var keep = {}, keepWidgets = {}, keepFonts = {}, self = this;
-    (items || []).forEach(function (it) { if (holdsPage(it)) { keep[keyOf(it)] = 1; keepWidgets[String(it.widget_id)] = 1; } });
+    // What a lock can go back to stays too (js/app.js remember).
+    if ((items || []).length && root.__stHistoryItems) { try { items = items.concat(root.__stHistoryItems().filter(isWidget)); } catch (e) { /* no history */ } }
+    (items || []).forEach(function (it) { if (self.holds(it)) { keep[keyOf(it)] = 1; var b = self.best(it); if (b) keep[b] = 1; keepWidgets[String(it.widget_id)] = 1; } });
     Object.keys(this.index.pages).forEach(function (key) {
       if (!keep[key]) { self.dropPage(key); return; }
       (self.index.pages[key].fonts || []).forEach(function (p) { keepFonts[p] = 1; });
@@ -475,9 +689,10 @@
 
   /* Fetch and store one page. Resolves true when it is on disk afterwards. */
   SlideCache.prototype.fetchPage = function (it, base, deviceId) {
-    var self = this, key = keyOf(it);
-    if (this.index.pages[key]) return Promise.resolve(true);
-    var pending, url = renderUrl(base, deviceId, it);
+    if (isLocked()) return Promise.resolve(false);
+    var self = this, key = keyOf(it), held = this.index.pages[key], signs = this.signs() || this.must();
+    if (held && (held.ok || !this.must())) return Promise.resolve(true);
+    var pending, url = renderUrl(base, deviceId, it) + (signs ? '&proof=1' : '');
     try { pending = this.backend.httpGet(url, false); } catch (e) { return Promise.resolve(false); }
     return Promise.resolve(pending).then(function (res) {
       if (!res || res.status !== 200 || !res.text || res.text.length > MAX_PAGE_CHARS) return false;
@@ -488,17 +703,31 @@
        * and a marker every page this player may hold contains (PAGE_MARKERS).
        */
       if (!sameUrl(url, res.url)) return false;
-      if (res.type && !/^text\/html/i.test(res.type)) return false;
-      if (!isPage(res.text)) return false;
-      var file = self.newName('p', '.html');
-      var ok = false;
-      try { ok = self.backend.writeText(file, res.text); } catch (e) { ok = false; }
-      if (!ok) { try { self.backend.remove(file); } catch (e2) { /* best effort */ } return false; }
-      // The file first, then the entry: an index never names bytes that are not there.
-      self.index.pages[key] = { file: file, fonts: fontPaths(res.text) };
-      self.save();
-      return true;
+      var got = null, text = res.text;
+      if (signs) {
+        got = self.trust.fromAnswer(res, it.widget_id, revOf(it), it.transparent_bg, deviceId);
+        if (!got) return false;
+        text = got.html;
+      } else if (res.type && !/^text\/html/i.test(res.type)) return false;
+      if (!(got && got.ok) && !isPage(text)) return false;
+      return self.keepPage(it, text, got, deviceId);
     }, function () { return false; });
+  };
+
+  /* Put one page on disk. `got` = what js/trust.js said of it, or null where nothing is signed. */
+  SlideCache.prototype.keepPage = function (it, text, got, deviceId) {
+    var key = keyOf(it);
+    if (this.index.pages[key]) this.dropPage(key);
+    var file = this.newName('p', '.html');
+    var ok = false;
+    try { ok = this.backend.writeText(file, text); } catch (e) { ok = false; }
+    if (!ok) { try { this.backend.remove(file); } catch (e2) { /* best effort */ } return false; }
+    // The file first, then the entry: an index never names bytes that are not there.
+    var p = { file: file, fonts: fontPaths(text) };
+    if (got) { p.ok = !!got.ok; p.csp = got.csp; p.query = '?device=' + encodeURIComponent(deviceId || ''); }
+    this.index.pages[key] = p;
+    this.save();
+    return true;
   };
 
   /*
@@ -544,7 +773,7 @@
     if (this.busy || !base) return Promise.resolve();
     this.busy = true;
     var self = this;
-    var list = (items || []).filter(holdsPage);
+    var list = (items || []).filter(function (it) { return self.holds(it); });
     if (prune && (items || []).length) { try { this.prune(items); } catch (e) { /* never blocks fetching */ } }
     var seen = {};
     list = list.filter(function (it) { var k = keyOf(it); if (seen[k]) return false; seen[k] = 1; return true; });

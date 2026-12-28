@@ -67,7 +67,7 @@ function queueOrEmitPlaylistUpdate(deviceNs, deviceId, buildPayload, _mirrorHop)
   const room = deviceNs.adapter.rooms.get(deviceId);
   if (room && room.size > 0) {
     const payload = buildPayload(deviceId);
-    deviceNs.to(deviceId).emit('device:playlist-update', payload);
+    require('./content-signing').sendPlaylist(deviceId, payload, (p) => deviceNs.to(deviceId).emit('device:playlist-update', p));
     // 3.0.1: when what the screen was told to show CHANGED, refresh its preview once it has drawn
     // it (lib/preview-refresh.js: same-payload re-pushes cost nothing; debounced, a floor per
     // screen, a cap per node). Lazy, never fatal.
@@ -164,7 +164,7 @@ function flushQueue(deviceNs, deviceId, buildPayload) {
       // The reconnect flush: a baseline for the preview refresh, never an ask (a mass reconnect).
       const payload = buildPayload(deviceId);
       try { require('./preview-refresh').seen(deviceId, payload); } catch (e) { /* best effort */ }
-      deviceNs.to(deviceId).emit('device:playlist-update', payload);
+      require('./content-signing').sendPlaylist(deviceId, payload, (p) => deviceNs.to(deviceId).emit('device:playlist-update', p));
       playlistUpdate = true;
     }
   }
@@ -173,7 +173,7 @@ function flushQueue(deviceNs, deviceId, buildPayload) {
   if (cmds) {
     pendingCommands.delete(deviceId);
     for (const [type, entry] of cmds) {
-      deviceNs.to(deviceId).emit('device:command', { type, payload: entry.payload });
+      require('./content-signing').sendCommand(deviceId, type, entry.payload, (x) => deviceNs.to(deviceId).emit('device:command', { type, payload: entry.payload, ...x }));
       commands++;
     }
   }

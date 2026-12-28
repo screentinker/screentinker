@@ -59,6 +59,7 @@ test('dashboard events: the frontend and the server agree', () => {
 
 // device:* events a player listens for that the server does not send, and why that is acceptable.
 const KNOWN_PLAYER_LISTENS = {
+  'device:trust-note': 'comes from the lock service today; the server passing it on is not built yet',
   // Never sent, not even in the first release: deleted content reaches screens through
   // playlist-update. Harmless dead listener on Android and the native player.
   'device:content-delete': 'never emitted; removal arrives via playlist-update',

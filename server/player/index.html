@@ -540,6 +540,7 @@
         return !!(h && typeof h.postMessage === 'function');
       } catch (e) { return false; }
     }
+    let serverSigns = false;         // said by the server at every sign-in (device:registered)
     const HOST = (() => {
       let platform = null;
       try { platform = new URLSearchParams(window.location.search).get('host'); } catch (e) {}
@@ -609,6 +610,14 @@
           return;
         }
         if (ev.source !== window.parent) return;
+        // Once: an LG app that has a player of its own takes this screen's pairing over, and only when this server signs what it
+        // sends. Only for an app installed on the panel: every page around this one is file://, which no website can be.
+        if (platform === 'webos' && ev.data && ev.data.type === 'host:identity-please' && window.parent === window.top && /^file:/.test(String(ev.origin))
+          && location.ancestorOrigins && Array.from(location.ancestorOrigins).every((o) => /^file:/.test(o))) {
+          h.giveIdentity = () => { h.giveIdentity = null; try { if (config && config.deviceId && config.deviceToken) ev.source.postMessage({ source: 'screentinker-player', type: 'host:identity', device_id: config.deviceId, device_token: config.deviceToken }, '*'); } catch (e) {} };
+          setTimeout(() => { try { if (serverSigns && h.giveIdentity) h.giveIdentity(); } catch (e) {} }, 0);   // TDZ, as above
+          return;
+        }
         onHostMessage(ev.data);
       });
       const hello = () => {
@@ -5134,6 +5143,8 @@
         if (data.device_token) config.deviceToken = data.device_token;
         saveConfig(config);
         console.log('Registered:', data.device_id);
+        serverSigns = !!data.signs;
+        if (serverSigns && HOST && HOST.giveIdentity) HOST.giveIdentity();   // LG: see host:identity-please
         offlinePlaysLink('registered');   // #299: authenticated, so any offline backlog can be replayed
         if (typeof maybeFetchAudioGuide === 'function') maybeFetchAudioGuide();  // visitor audio sync: learn this screen's /listen QR (if view access is on)
         // #473: interactive-page sessions and incidents queued while offline (or before this boot).

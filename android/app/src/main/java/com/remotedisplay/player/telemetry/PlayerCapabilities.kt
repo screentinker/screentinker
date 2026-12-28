@@ -160,6 +160,8 @@ object PlayerCapabilities {
                 // stays, no proof-of-play, no offline replay. Without it the server sends the
                 // one-item paused page instead of the suspended flag (server lib/paused-card.js).
                 "player.suspend_hold",
+                // Checks the signature that follows a playlist, report only (trust/TrustGuard).
+                "playlist.verify",
                 // 3.0 site cache: DownloadCoordinator tries the site's LAN cache box first and keeps
                 // the bytes only if they hash to the origin's sha256 (ContentCache.fetchFromSiteCache),
                 // falling back to the origin on any failure. Declared so the payload carries the box.

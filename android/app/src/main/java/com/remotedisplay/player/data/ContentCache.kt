@@ -179,6 +179,7 @@ class ContentCache internal constructor(
         return readRev(file) == rev
     }
 
+    fun revOf(file: File): Long = readRev(file)
     private fun revFile(file: File) = File(file.absolutePath + REV_SUFFIX)
 
     private fun readRev(file: File): Long =
@@ -193,7 +194,7 @@ class ContentCache internal constructor(
         val ext = filename.substringAfterLast('.', "mp4")
         val cacheFilename = "$contentId.$ext"
         val url = "${serverUrl.trimEnd('/')}/api/content/$contentId/file" + (if (rev > 0L) "?rev=$rev" else "")
-        return fetchUrl(url, filename, cacheFilename, rev)
+        return fetchUrl(url, filename, cacheFilename, rev, contentId)
     }
 
     fun fetchImageAsVideoVariant(url: String, contentId: String, revision: Long): Result {
@@ -204,7 +205,7 @@ class ContentCache internal constructor(
         return result
     }
 
-    private fun fetchUrl(url: String, filename: String, cacheFilename: String, rev: Long): Result {
+    private fun fetchUrl(url: String, filename: String, cacheFilename: String, rev: Long, checkId: String? = null): Result {
         val finalFile = File(cacheDir, cacheFilename)
         val partFile = File(cacheDir, "$cacheFilename$PART_SUFFIX")
         val tagFile = File(cacheDir, "$cacheFilename$PART_SUFFIX$TAG_SUFFIX")
@@ -305,6 +306,7 @@ class ContentCache internal constructor(
                     return partialOrDiscard(partFile, tagFile, onDisk, total, resumeFrom)
                 }
 
+                if (checkId != null && !arrived(checkId, rev, partFile)) { partFile.delete(); tagFile.delete(); return Result.Failed }
                 finalFile.delete()
                 if (!partFile.renameTo(finalFile)) {
                     Log.e("ContentCache", "Rename failed for $filename")
@@ -393,6 +395,7 @@ class ContentCache internal constructor(
                     sitePart.delete()
                     return Result.Failed
                 }
+                if (!arrived(contentId, rev, sitePart)) { sitePart.delete(); return Result.Failed }
                 finalFile.delete()
                 if (!sitePart.renameTo(finalFile)) { sitePart.delete(); return Result.Failed }
                 try {
@@ -482,6 +485,9 @@ class ContentCache internal constructor(
             val total = m.groupValues[3].toLongOrNull() ?: return null
             return start to total
         }
+
+        /** (content id, revision, finished download) -> keep it? Set by trust/Trust. */
+        @Volatile var arrived: (String, Long, File) -> Boolean = { _, _, _ -> true }
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)

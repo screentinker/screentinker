@@ -1,0 +1,27 @@
+{
+ "release": [
+  "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqeG98qS5q9OFsdHmAa4au4z1lcgj\n2172yYxj8eCgsFxqeE4VvQp8SKvgDlXxY3z3DfHpA/UpZUyqLMwxg0S5nQ==\n-----END PUBLIC KEY-----",
+  "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEW7uuxCjF2hoOOjSA+xuNLj9JQVWz\nMX+pS7WEIS+l1j2SCtHDZ00aciNGBEoCIlLFRTHnzN+RZ4e0JbLv0VrNAA==\n-----END PUBLIC KEY-----"
+ ],
+ "sha256": "abababababababababababababababababababababababababababababababab",
+ "good": {
+  "manifest": "{\"v\":1,\"kind\":\"pi\",\"version\":\"3.6.0\",\"sha256\":\"abababababababababababababababababababababababababababababababab\"}",
+  "sig": "ze+wrk8k8aVSgdLwA16gvlAR00ADTYJHcDeWQeqYoDp73LJ3NOz4qdgV7/OVES765SAGloR8C6/BcyY8G4u7nw=="
+ },
+ "spare": {
+  "manifest": "{\"v\":1,\"kind\":\"pi\",\"version\":\"3.6.0\",\"sha256\":\"abababababababababababababababababababababababababababababababab\"}",
+  "sig": "/995lrfz1udXcged7fSiFEmPr6cAKKUb7RF+LNNtf+j8HpwtgtofuB3ZcSbd03W5pa+oWpf+uDBwDMEr4/KYHg=="
+ },
+ "evil": {
+  "manifest": "{\"v\":1,\"kind\":\"pi\",\"version\":\"3.6.0\",\"sha256\":\"abababababababababababababababababababababababababababababababab\"}",
+  "sig": "x4wo6smTHJALLEijKWp+qYr7mtndUGtqka6MLX2FKHX/an9WJvoSyTcg5pSwUN5Ey+5HQiLG1juXSP8DGQM/DA=="
+ },
+ "wrongLabel": {
+  "manifest": "{\"v\":1,\"kind\":\"pi\",\"version\":\"3.6.0\",\"sha256\":\"abababababababababababababababababababababababababababababababab\"}",
+  "sig": "BXRm2hkNOSOoGA7UK479BL1e/ppURnRihgGRJ1sySAwXaCl3IQFWxenIueQe17+gMVxRI5TxvXek7Pm3C9hgLg=="
+ },
+ "retire": {
+  "m": "{\"v\":1,\"type\":\"retire-release\",\"serial\":1,\"scope\":\"all\",\"key\":\"5e5c7a16f5e5a7a2\"}",
+  "sig": "rXNNN5VETHbjq1YBXYUwedjE+7NrbdRYtbLc6EWSo5wixZAcRrGgmI4KtGZfWiD3DoH0fIZPfkrjG/csIZQKpw=="
+ }
+}

@@ -2043,7 +2043,7 @@ module.exports = {
   CLOCK_FORMATS, DATE_FORMATS, QR_EC, IMAGE_FITS,
   MAX_ELEMENTS, MAX_FIELD_CHARS, MAX_FIELDS, MAX_SLIDE_VIDEOS,
   normalizeSlide, settleTime, exitFitTime, renderSlideHtml, interpolateDataSources, applyShapeLayout, ASPECT_RE,
-  EXIT_ANIMATIONS, EXIT_SCRIPT, HOLD_SCRIPT,
+  EXIT_ANIMATIONS, EXIT_SCRIPT, HOLD_SCRIPT, MEDIA_SCRIPT, FIT_SCRIPT, PATCH_SCRIPT,
   GRADIENT_TYPES, fillCss, gradientPaint,
   // Exported for tests: the QR matrix and the constant script are the two pieces whose properties
   // have to be asserted directly rather than inferred from a rendered document.

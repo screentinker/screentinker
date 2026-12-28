@@ -629,7 +629,7 @@ function runTrigger(db, hook, cfg, io) {
     if (!d.trigger_secret) { counts.no_secret++; continue; }
     const room = ns && ns.adapter.rooms.get(d.id);
     if (!room || !room.size) { counts.offline++; continue; }
-    ns.to(d.id).emit('device:trigger-wire', { text: `ST1 ${d.trigger_secret} ${token}`, source: 'server', sourceIp: 'automation' });
+    require('../content-signing').sendSigned(d.id, 'device:trigger-wire', { text: `ST1 ${d.trigger_secret} ${token}`, source: 'server', sourceIp: 'automation' }, (p) => ns.to(d.id).emit('device:trigger-wire', p));
     counts.sent++;
   }
   const outcome = `${cfg.op === 'clear' ? 'cleared' : 'fired'} "${t.name}" on ${counts.sent} screen(s)`
