@@ -19,11 +19,10 @@ from screentinker_native.trust.guard import live_keys      # noqa: E402
 from screentinker_native.trust.keys import RELEASE         # noqa: E402
 
 
-# ⚠️ Our releases carry no signature yet (docs: ops/signer/README.md, "Player updates"). While this is False, blocking alone does not
-# make a Pi or a Windows PC demand one: it would refuse every update, and nobody could repair it from afar. A missing or wrong
-# signature is logged. "require_signed_updates": true in the root-owned config demands it anyway. Turn this on in a release that is
-# itself signed, never before.
-RELEASES_ARE_SIGNED = False
+# Our releases are signed: scripts/finalize-release.sh does not finish one without it (docs: ops/signer/README.md, "Player updates").
+# So a screen that refuses unsigned content installs only a signed package from its server. ⚠️ Never ship an unsigned release while this
+# is True: those screens would stay behind until a signed one is there. They keep playing, and turning blocking off lets them update.
+RELEASES_ARE_SIGNED = True
 
 
 def check(kind, sha256, version, answer, keys=RELEASE):
@@ -36,6 +35,20 @@ def check(kind, sha256, version, answer, keys=RELEASE):
     if m.get("kind") != kind or m.get("sha256") != sha256.lower() or (version is not None and m.get("version") != version):
         return "the signature is for a different package"
     return "ok"
+
+
+def offer_problem(kind, info, state_path, version):
+    """Asked by the player before it downloads anything: why root would refuse this offer, or None. Only saves the download and the
+    update attempts, the decision is the root helper's. Never raises."""
+    try:
+        if not required(state_path):
+            return None
+        why = check(kind, str(info.get("sha256") or ""), None, info)
+        if why == "ok" and older(json.loads(info["signature"]["manifest"]).get("version"), version):
+            why = "it is older than what runs here"
+        return None if why == "ok" else why
+    except Exception as e:
+        return "could not check (%s)" % type(e).__name__
 
 
 def older(a, b):

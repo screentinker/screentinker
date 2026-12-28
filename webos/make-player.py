@@ -24,7 +24,11 @@ pick = lambda n: re.search(r'  var %s = [^\n]+' % n, own).group(0)
 open(os.path.join(out, 'lg-update.js'), 'w', encoding='utf-8').write('''/* Written by make-player.py from js/app.js. */
 (function () {
   'use strict';
-  var serverUrl = '', trust = { locked: function () { return !window.StLg || StLg.refusesUpdates(); } };
+  var serverUrl = '', trust = {
+    locked: function () { return !window.StLg || StLg.refusesUpdates(); },
+    updateProblem: function () { var t = window.__stTrust; return t ? t.updateProblem.apply(t, arguments) : 'the checker is not running'; },
+    mustSign: function (kind) { var t = window.__stTrust; return !!(t && t.mustSign(kind)); }
+  };
   var APP_VERSION_FALLBACK = %s, IPK_FILE = %s;
 %s
 %s
@@ -32,7 +36,7 @@ open(os.path.join(out, 'lg-update.js'), 'w', encoding='utf-8').write('''/* Writt
 %s
   function server() { try { serverUrl = (localStorage.getItem('st_server_url') || '').replace(/\\/+$/, ''); } catch (e) { serverUrl = ''; } return serverUrl; }
   function check() { if (server()) checkUpdate(); }
-  window.StLgUpdate = { check: check, now: function () { return STWebOS.run('update', { url: server() + '/webos/' + IPK_FILE }); } };
+  window.StLgUpdate = { check: check, now: function () { server(); return updateNow(); } };
   setTimeout(check, 15000); setInterval(check, UPDATE_CHECK_MS);
 })();
 ''' % (json.dumps(ver), json.dumps(ipk), pick('KEY_UPDATE_TRIED'), pick('UPDATE_CHECK_MS'), part))

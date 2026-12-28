@@ -260,7 +260,7 @@ test('webos: the built-in player runs only where the server signs, and a panel t
   const repair = shell.slice(shell.indexOf('  function repair() {'), shell.indexOf('  function startBuiltin() {'));
   assert.match(repair, /checkUpdate/); assert.match(repair, /startBuiltin\(\)/); assert.doesNotMatch(repair, /mountPlayer|startPlayer/);
   const lg = fs.readFileSync(path.join(WEBOS, 'js', 'lg-platform.js'), 'utf8');
-  assert.match(lg, /function refusesUpdates\(\) \{[^\n]*t\.locked\(\)\); \}/, 'blocking alone never stops an update while LG updates are not signed');
+  assert.match(lg, /function refusesUpdates\(\) \{[^\n]*t\.locked\(\)\); \}/, 'blocking alone never stops an update a missing signature is SIGNED_UPDATES in trust.js');
 });
 
 test('webos: the page gives a pairing away only to an installed app, and only when the server signs', () => {

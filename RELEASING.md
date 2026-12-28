@@ -43,7 +43,7 @@ Pushing the tag fires `.github/workflows/release.yml`:
 not block the GitHub Release and can be re-run on its own. Nothing here deploys to
 production.
 
-## 3. Finalize (adds the signed APK)
+## 3. Finalize (adds the signed APK and signs the player packages)
 
 The Android signing keystore stays off CI, so the signed apk and the complete
 (apk + wgt) tarball are assembled locally, then uploaded to the release:
@@ -56,6 +56,15 @@ It builds the signed APK, pulls the CI-built unsigned `.wgt` back from the
 release, assembles a complete tarball (source + `ScreenTinker.apk` +
 `ScreenTinker.wgt` at the root, where `/download/apk` resolves the apk after
 extraction), and uploads the apk + complete tarball.
+
+It also signs the Pi, LG and BrightSign packages with the offline release key and asks for its passphrase once
+(`KEY_DIR` = the folder with `release.key.age`). Before that it rebuilds what CI made from the tag and compares every
+file. Run `npm ci` in `server/` first. A Windows installer in `native/dist/` is signed too. One that is built later:
+
+```bash
+ops/release-key.sh update native/dist/ScreenTinker-Setup-X.Y.Z.exe win X.Y.Z
+gh release upload vX.Y.Z native/dist/ScreenTinker-Setup-X.Y.Z.exe native/dist/ScreenTinker-Setup-X.Y.Z.exe.sig.json
+```
 
 Last, it pushes a **players layer** over the image tags CI published
 (`docker/Dockerfile.players`): the signed `ScreenTinker.apk` (+ `.version`), the

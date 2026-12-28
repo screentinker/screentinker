@@ -8,9 +8,10 @@
 #      (extract it and ScreenTinker.apk sits at the root, ready for /download/apk),
 #   4. build the Roku sideload zip (roku/, packaged by bsc),
 #   5. build the native Raspberry Pi player .deb (#634) and bundle it in the tarball at native/dist/,
-#   6. upload the APK + the complete tarball + the Roku zip + the Pi .deb to the release (replacing the
-#      source-only tarball CI uploaded),
-#   7. push a players layer over the release's image tags (docker/Dockerfile.players), so the published
+#   6. SIGN the player packages with the offline release key (it asks for the passphrase once),
+#   7. upload the APK + the complete tarball + the Roku zip + the Pi .deb + the signatures to the release
+#      (replacing the source-only tarball CI uploaded),
+#   8. push a players layer over the release's image tags (docker/Dockerfile.players), so the published
 #      image serves the APK, .wgt and .ipk builds out of the box. FINALIZE_SKIP_IMAGE=1 skips it; it
 #      also skips itself (with a message) without docker buildx or a registry login.
 #
@@ -53,7 +54,12 @@ fi
 : "${KEYSTORE_PASSWORD:?set KEYSTORE_PASSWORD (or put it in $RELEASE_ENV)}"
 : "${KEY_PASSWORD:?set KEY_PASSWORD (or put it in $RELEASE_ENV)}"
 
-cleanup() { rm -f ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "screentinker-$VERSION.tar.gz" screentinker-roku.zip; }
+# Screens that block unsigned content install only signed releases, so a release without signatures leaves them behind.
+RELEASE_KEY="${KEY_DIR:-$HOME/.config/screentinker/emergency}/release.key.age"
+[ "${SPARE:-}" = 1 ] && RELEASE_KEY="${RELEASE_KEY%/release.key.age}/spare-release.key.age"
+[ -f "$RELEASE_KEY" ] || { echo "ERROR: no release key at $RELEASE_KEY. Set KEY_DIR to the folder that holds it." >&2; exit 1; }
+
+cleanup() { rm -rf "${SIGN_DIR:-}"; rm -f ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "screentinker-$VERSION.tar.gz" screentinker-roku.zip; }
 trap cleanup EXIT
 
 echo "==> Building signed APK $VERSION"
@@ -75,6 +81,18 @@ rm -f native/dist/screentinker-pi_*_all.deb
 PI_DEB="native/dist/screentinker-pi_${VERSION}_all.deb"
 native/packaging/linux/build-deb.sh "$VERSION" >/dev/null
 [ -s "$PI_DEB" ] || { echo "ERROR: $PI_DEB was not built" >&2; exit 1; }
+# What CI built is compared with this tag's source before it is signed: the signature says "this is ours".
+echo "==> Checking what CI built against the source of $TAG"
+SIGN_DIR="$(mktemp -d)"
+gh release download "$TAG" -p ScreenTinker.ipk -p com.lg.app.signage.ipk -p autorun.zip -D "$SIGN_DIR" --clobber
+scripts/lib/same-packages.sh "$TAG" "$SIGN_DIR"
+SIGN_FILES=("$PI_DEB" "$SIGN_DIR/ScreenTinker.ipk" "$SIGN_DIR/com.lg.app.signage.ipk" "$SIGN_DIR/autorun.zip")
+# The Windows installer is built on a Windows PC. Put it in native/dist/ first; made later, sign it by itself (RELEASING.md).
+WIN_EXE="native/dist/ScreenTinker-Setup-$VERSION.exe"
+if [ -s "$WIN_EXE" ]; then SIGN_FILES+=("$WIN_EXE"); else echo "NOTE: no $WIN_EXE, so Windows screens get no signed update from this release yet."; WIN_EXE=""; fi
+echo "==> Signing the player packages"
+ops/release-key.sh packages "$VERSION" "${SIGN_FILES[@]}"
+SIGNATURES=("${SIGN_FILES[@]/%/.sig.json}")
 echo "==> Assembling complete tarball (source + apk + wgt + Pi package)"
 OUT="screentinker-$VERSION.tar.gz"
 # NOTE: `tar` archives DOTFILES too, so anything secret sitting under server/ ships
@@ -100,6 +118,7 @@ tar cf "$TMPTAR" \
   --exclude='brightsign/*.zip' --exclude='brightsign/server-payload.json' \
   server frontend scripts VERSION README.md LICENSE \
   ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "$PI_DEB"
+tar rf "$TMPTAR" "$PI_DEB.sig.json"
 tar rf "$TMPTAR" .env.example      # the one .env* that is meant to ship
 gzip -f "$TMPTAR"                  # -> $OUT
 
@@ -183,6 +202,7 @@ echo "==> Roku zip OK: $(du -h "$ROKU_ZIP" | cut -f1), app $ROKU_VER"
 
 echo "==> Uploading APK + complete tarball + Vega package + Roku zip + Pi package to $TAG"
 gh release upload "$TAG" "$OUT" ScreenTinker.apk ScreenTinker.apk.version "$VPKG" "$ROKU_ZIP" "$PI_DEB" --clobber
+gh release upload "$TAG" "${SIGNATURES[@]}" ${WIN_EXE:+"$WIN_EXE"} --clobber
 
 echo "==> Done: $TAG now carries the standalone APK, the Vega .vpkg, the Roku zip and a tarball bundling apk + wgt."
 
@@ -213,6 +233,12 @@ screentinker-$VERSION.tar.gz
 screentinker-sbom-$VERSION.cdx.json
 screentinker-vega_armv7.vpkg
 screentinker-roku.zip
+screentinker-pi_${VERSION}_all.deb
+screentinker-pi_${VERSION}_all.deb.sig.json
+ScreenTinker.ipk.sig.json
+com.lg.app.signage.ipk.sig.json
+autorun.zip.sig.json
+${WIN_EXE:+ScreenTinker-Setup-$VERSION.exe.sig.json}
 "
 echo "==> Checking $TAG carries every expected asset"
 PRESENT="$(gh release view "$TAG" --json assets -q '.assets[].name')"
@@ -275,12 +301,17 @@ echo "    manifest and payload agree ($M_VER, ${M_SHA%"${M_SHA#????????}"}...)"
 IMAGE="${FINALIZE_IMAGE_REPO:-ghcr.io/screentinker/screentinker}"
 IMAGE_REGISTRY="${IMAGE%%/*}"
 IMAGE_PLATFORMS="linux/amd64,linux/arm64"    # keep equal to the docker job in release.yml
-PLAYER_FILES="ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt ScreenTinker.ipk com.lg.app.signage.ipk"
+PLAYER_FILES="ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt ScreenTinker.ipk com.lg.app.signage.ipk
+  screentinker-pi_${VERSION}_all.deb autorun.zip screentinker-pi_${VERSION}_all.deb.sig.json ScreenTinker.ipk.sig.json
+  com.lg.app.signage.ipk.sig.json autorun.zip.sig.json"
+[ -n "$WIN_EXE" ] && PLAYER_FILES="$PLAYER_FILES $(basename "$WIN_EXE") $(basename "$WIN_EXE").sig.json"
+PLAYER_FILES="$(echo $PLAYER_FILES)"    # one line: it is also used inside a container
 IMAGE_TAGS="$IMAGE:$VERSION"
 case "$VERSION" in *-*) ;; *) IMAGE_TAGS="$IMAGE_TAGS $IMAGE:latest" ;; esac   # #80, as release.yml: a pre-release never moves :latest
 
 image_skip() {
   echo "==> SKIPPING the players image layer: $1"
+  echo "    Until this runs, screens on a Docker install that block unsigned content take no Pi update from it."
   echo "    $IMAGE:$VERSION serves no players until this runs. Fix the above and re-run this script"
   echo "    (every step before this one is safe to repeat), or see RELEASING.md."
 }
@@ -313,7 +344,7 @@ else
   echo "==> Building the players image layer over $IMAGE_TAGS ($IMAGE_PLATFORMS)"
   STAGE="$(mktemp -d)"
   trap 'cleanup; rm -rf "$STAGE"' EXIT
-  gh release download "$TAG" -p ScreenTinker.ipk -p com.lg.app.signage.ipk -D "$STAGE" --clobber
+  cp "${SIGN_FILES[@]}" "${SIGNATURES[@]}" "$STAGE/"      # exactly the files that were signed
   cp ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "$STAGE/"
   for f in $PLAYER_FILES; do
     [ -s "$STAGE/$f" ] || { echo "ERROR: $f is missing or empty, refusing to build the players layer." >&2; exit 1; }

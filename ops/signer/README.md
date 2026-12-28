@@ -35,12 +35,25 @@ certificate or account from us, and our emergency lock does not work on your scr
 Each screen keeps the FIRST lock key it learns, so someone who takes over your signer cannot swap it. Lose the key while screens are locked
 and each one has to be reset by hand. LG screens do not support your own lock yet: their shell never sees the signed playlist.
 
-**Player updates.** Blocking covers what a screen shows and does, not yet the player program itself. Android checks its own APK
-signature. Pi and Windows packages can be signed with `ops/release-key.sh update`, but our releases do not carry that signature yet
-(the Pi package is built again in every image and upgrade, so one signature would not fit), and LG and BrightSign have none at all. So a screen that
-blocks still takes an update from its server, and only logs a missing signature: refusing would leave screens nobody can repair from
-afar. If you sign your packages yourself, `"require_signed_updates": true` in the Pi or Windows system config refuses all others. When our
-releases are signed, set `RELEASES_ARE_SIGNED` in `native/screentinker_native/trust/check_update.py`, in a release that is signed itself.
+**Player updates** are signed with the offline release key, so a server that was broken into has no program of its own to offer. Android
+checks its own APK signature. The other packages carry `<package>.sig.json`, made by `scripts/finalize-release.sh` (one passphrase for all;
+it first compares what CI built with the tagged source, and does not finish a release without the signatures).
+
+| Player | Who checks | A screen that blocks unsigned content |
+|---|---|---|
+| Pi, Windows | the root helper, on its own copy | installs only a signed release, never an older one |
+| LG | the app, on the copy already saved on the panel | reports only, for now |
+| BrightSign | the page on the card, which writes down the one package the host may install | reports only, for now |
+
+LG and BrightSign refuse once `SIGNED_UPDATES` in `tizen/js/trust.js` (and its copy in `webos/js/`) says so. Turn each on only after a signed
+update was seen to install on a real panel or player: a screen that refuses every update cannot be repaired from afar. A screen that does not
+block installs as before. A refused update never stops playback, and turning blocking off lets a screen update again. An automatic rollback
+(`lib/ota-rollout.js`) is an older version, so a Pi or Windows screen that blocks does not follow it: ship a fixed release instead.
+
+The Pi package is built again in every image and checkout; those copies have no signature. The release's own one replaces them: in a git install
+through `scripts/upgrade.sh`, in Docker through the players layer. Without that layer, screens that block get no Pi update from the image.
+If you build and serve your own packages and block unsigned content, put your own keys in (below) and sign them with `ops/release-key.sh`.
+LG updates need the SCAP library in the app (`webos/vendor/README.md`); sign the build you made with it as `lg` or `lg-local`.
 
 **LG screens** start the player that checks only after their server has shown that it signs; until then nothing changes for them. If that
 player cannot start five times in a row on a screen that blocks, it shows a card, takes an update if there is one, and tries again every

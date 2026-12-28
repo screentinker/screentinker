@@ -12,7 +12,7 @@
  */
 (function (root) {
   'use strict';
-  var T = root.StTrust, SHELL = String(root.__stShell || ''), PACKED = root.__stPacked || {}, q = {};
+  var T = root.StTrust, SHELL = String(root.__stShell || ''), VERSION = String(root.__stVersion || ''), PACKED = root.__stPacked || {}, q = {};
   String(location.search || '').replace(/^\?/, '').split('&').forEach(function (x) { var i = x.indexOf('='); if (i > 0) try { q[x.slice(0, i)] = decodeURIComponent(x.slice(i + 1).replace(/\+/g, ' ')); } catch (e) { /* not ours */ } });
   var SUFFIX = Number(q.screen) > 1 ? '_s' + Number(q.screen) : '', BUNDLE = 'application/vnd.screentinker.bundle+zip';
   function get(k) { try { return localStorage.getItem(k + SUFFIX); } catch (e) { return null; } }
@@ -39,6 +39,19 @@
     var b = root.ScreenTinkerBS, on = trust.locked();
     if (SHELL !== 'brightsign' || held === on || !b || typeof b.holdUpdates !== 'function') return;
     held = on; try { b.holdUpdates(on); } catch (e) { held = null; }
+  }
+
+  /** BrightSign: which package may be installed. The offer is checked here, the host then takes only the file with that hash. */
+  var said = '';
+  function checkPackage() {
+    var b = root.ScreenTinkerBS, must = trust.mustSign('brightsign');
+    if (SHELL !== 'brightsign' || SUFFIX || !b || typeof b.approvePackage !== 'function') return;
+    function say(sha, why) { b.approvePackage(sha, must); if (why && why !== said) warn('update: ' + why + (must ? ', not installed' : ' (only reported)')); said = why; }
+    fetch(server + '/api/brightsign/package?version=' + encodeURIComponent(VERSION), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (o) {
+      if (!o.sha256 || o.version === VERSION) return say('', '');
+      var why = trust.updateProblem('brightsign', o.signature, o.sha256, VERSION) || (JSON.parse(o.signature.manifest).version === VERSION ? 'it is the version that runs here' : '');
+      say(why ? '' : String(o.sha256), why);
+    }).then(null, function () { b.approvePackage('', must); });
   }
 
   // ---- what is kept: files as Blobs, pages as text. In memory when the engine has no storage for it.
@@ -413,6 +426,7 @@
     late.forEach(function (fn) { try { fn.call(document, new Event('DOMContentLoaded')); } catch (e) { warn(e.message); } });
     if (trust.locked()) paused(!(json(get('st_trust_safe'), {}).assignments || []).length);
     watch.start(); holdUpdates(); setInterval(function () { pump(); holdUpdates(); }, 5000);
+    checkPackage(); setInterval(checkPackage, 600000);
   }
   function start() {
     if (server && conf.serverUrl !== server) { conf.serverUrl = server; set('rd_web_player', JSON.stringify(conf)); }
@@ -423,6 +437,6 @@
       watch.first(5000, function (line) { warn('verified before playing: ' + line); if (trust.locked()) lockedNow(null); run(); });
     }); }); });
   }
-  root.StGate = { trust: trust, files: files, pages: pages, standalone: standalone, parsePage: parsePage };
+  root.StGate = { checkPackage: checkPackage, trust: trust, files: files, pages: pages, standalone: standalone, parsePage: parsePage };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })(window);
