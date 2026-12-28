@@ -43,7 +43,7 @@ class LockWatch(private val guard: TrustGuard, private val ours: List<String>, p
                     204 -> Thread.sleep(((c.getHeaderField("Retry-After") ?: "0").toLongOrNull() ?: 0L).coerceIn(0, 300) * 1000)
                     else -> throw IllegalStateException("HTTP")
                 }
-                wait = 30_000L; told = asked
+                wait = 30_000L; told = asked; guard.answered()
             } finally { conn = null; c.disconnect() }
         } catch (e: InterruptedException) { return } catch (e: Throwable) {
             if (kicked) continue

@@ -34,7 +34,7 @@ class TrustGuardTest {
         for (e in listOf("device:command", "device:playlist-update", "device:unpaired", "device:auth-error", "device:content-delete", "device:paired", "wall:sync")) assertNull(e, g.admit(e, a, "d1"))
         val r = g.admit("device:registered", a, "d1")!![0] as JSONObject
         assertEquals("d1", r.getString("device_id")); assertFalse(r.has("device_token"))
-        assertNotNull(g.admit("device:trust-note", a, "d1"))
+        assertNull("a lock never comes by way of the server", g.admit("device:trust-note", a, "d1"))
     }
 
     @Test fun onlyLocalMediaPlaysWhileLocked() {

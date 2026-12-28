@@ -2026,8 +2026,9 @@
     show(elSetup); elUrl.focus();                    // first run — ask for the server
   }
   }
-  /* "Verifying" before anything plays: is there a lock? Bounded, so no internet never means a blank screen. */
-  if (trust && trust.lockable() && deviceId && deviceToken) {
+  /* "Verifying" before anything plays: is there a lock? Bounded, so no internet never means a blank screen;
+   * and only where a lock service has answered before: otherwise it is asked while the screen already plays. */
+  if (trust && trust.lockable() && trust.heard() && deviceId && deviceToken) {
     show(elStage); toast('Verifying…', true);
     lockWatch.first(5000, function (line) {
       try { console.log('verified before playing: ' + line); } catch (e) {}

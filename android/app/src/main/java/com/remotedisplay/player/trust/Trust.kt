@@ -71,7 +71,8 @@ object Trust {
     private fun verify(context: Context): String {
         val g = get(context); val config = ServerConfig(context.applicationContext); val cache = cacheOf(context)
         val facts = try { JSONObject(config.trustFacts) } catch (e: Throwable) { JSONObject() }
-        return beforePlaying(g, TrustKeys.LOCK_URLS, facts, { cache.getCachedFile(it) }, revOf = { cache.revOf(it) }, onWrong = { cache.deleteContent(it) }) { if (g.onNote(it) == "lock") keepOnlyLocal(context, it) }
+        // A lock service that never answered this screen is not waited for: LockWatch asks it right after.
+        return beforePlaying(g, if (g.heard) TrustKeys.LOCK_URLS else emptyList(), facts, { cache.getCachedFile(it) }, revOf = { cache.revOf(it) }, onWrong = { cache.deleteContent(it) }) { if (g.onNote(it) == "lock") keepOnlyLocal(context, it) }
     }
 
     /**
@@ -94,7 +95,7 @@ object Trust {
                         val c = URL("$url/v1/note?after=${g.serial}&d=&org=${g.org}&oafter=${g.orgSerial}&r=${if (g.retired) 1 else 0}&now=1&t=${System.nanoTime()}").openConnection() as HttpURLConnection
                         try {
                             c.connectTimeout = 3000; c.readTimeout = 3000; c.instanceFollowRedirects = false
-                            if (c.responseCode == 204) { line = "reached"; break }
+                            if (c.responseCode == 204) { g.answered(); line = "reached"; break }
                             if (c.responseCode != 200) { line = "answered ${c.responseCode}"; break }
                             val before = g.mark
                             onNote(JSONObject(c.inputStream.reader().use { it.readText() }.take(8192)))

@@ -61,12 +61,15 @@ class TrustGuard(
 
     @get:Synchronized val enforce: Boolean get() = s.optBoolean("enforce", false)
     private fun no() = if (enforce) "REFUSED" else "would refuse"
-    private fun forget() { for (k in listOf("signer", "seq", "org", "org_locked", "org_serial", "org_serial_for", "enforce", "cmd_at", "dev", "own_key", "own_urls")) s.remove(k); cmdAt = 0 }
+    private fun forget() { for (k in listOf("signer", "seq", "org", "org_locked", "org_serial", "org_serial_for", "enforce", "cmd_at", "dev", "own_key", "own_urls", "heard")) s.remove(k); cmdAt = 0 }
 
     // ---- who may lock this screen
     private val ownKey: String get() = s.optString("own_key", "")
     /** Hosted: by our emergency key. Self-hosted: by nobody, unless its own signer named its owner's key. */
     @get:Synchronized val lockable: Boolean get() = hosted || ownKey.isNotEmpty()
+    /** A lock service has answered this screen before. Only then is one worth waiting for at a start. */
+    @get:Synchronized val heard: Boolean get() = s.optBoolean("heard", false)
+    @Synchronized fun answered() { if (!heard) { s.put("heard", true); save() } }
     /** Where to ask for a lock. A self-hosted screen never contacts us, only an address its owner gave. */
     @Synchronized fun lockUrls(ours: List<String>): List<String> = if (hosted) ours else if (ownKey.isEmpty()) emptyList()
         else s.optJSONArray("own_urls").let { a -> (0 until (a?.length() ?: 0)).map { a!!.getString(it) } }
@@ -189,7 +192,7 @@ class TrustGuard(
         !locked -> args
         event == "device:registered" -> if (deviceId.isEmpty()) null else arrayOf(JSONObject().put("device_id", deviceId))
         event == "device:heartbeat-ack" -> arrayOf(JSONObject())
-        event == "device:throttled" || event == "device:trust-note" -> args
+        event == "device:throttled" -> args
         else -> null
     }
 

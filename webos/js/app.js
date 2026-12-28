@@ -25,6 +25,7 @@
   var KEY_UPDATE_TRIED = 'st_update_tried';
   var BACK_KEY = 461;                    // webOS remote "Back"
   var UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
+  var REPAIR_MS = 10 * 60 * 1000;
   // Baked default so a fresh panel plays with nothing typed. A value entered on the remote, or
   // shipped in config.json, still wins over it (see boot). Hard-coded to the hosted service.
   var DEFAULT_SERVER = 'https://screentinker.com';
@@ -104,22 +105,32 @@
 
   // ---------------------------------------------------------------- which player
   /*
-   * 'builtin': player.html, the player inside this app, which checks what it shows. 'page': the server's page in a frame, as
-   * every LG screen before it. A paired screen's identity lives in the server page's own storage, so it stays on 'page' until
-   * that page has handed the identity over once (host:identity), and starts built-in from the next start. New screens start
-   * built-in. ?engine=page in config.json ({"engine":"page"}) keeps a fleet where it was.
+   * 'page': the server's page in a frame, as on every LG screen before. 'builtin': player.html, the player inside this app, which
+   * checks what it shows. Every screen starts on 'page' and stays there while its server signs nothing. Once the server signs, its
+   * page hands this screen's identity over (host:identity) and the built-in player runs from the next start.
+   * {"engine":"page"} in config.json keeps a fleet on the page whatever the server does.
+   *
+   * 'repair': the built-in player did not stay up five times in a row. A screen that blocks unsigned content must not fall back to
+   * a page the server controls, so it shows a card, takes an update if there is one, and tries again. Locked screens go to 'page':
+   * that shows only the lock's own card, and still hears the all-clear.
    */
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* */ } return null; }
   function engine() {
     if (!window.__stBuiltin) return 'page';                             // a package without the player in it
     if ((packagedConfig && packagedConfig.engine) === 'page') return 'page';
     var t = {}; try { t = JSON.parse(ls('st_trust') || '{}') || {}; } catch (e) { /* */ }
-    var checks = t.enforce || t.locked || t.org_locked;                 // never back to a page the server controls
-    if ((Number(ls('st_engine_tries')) || 0) >= 5 && !checks) return 'page';
-    if (ls('st_device_id') && ls('st_device_token')) return 'builtin';
-    return ls(KEY_SERVER) && !ls('st_engine_new') ? 'page' : 'builtin'; // a server but no identity here: paired before this version
+    if (!ls('st_device_id') || !ls('st_device_token')) return 'page';
+    if ((Number(ls('st_engine_tries')) || 0) < 5) return 'builtin';
+    return t.enforce && !t.locked && !t.org_locked ? 'repair' : 'page';
   }
-  function startBuiltin() { ls('st_engine_new', '1'); if (!ls(KEY_SERVER)) ls(KEY_SERVER, serverUrl); log('built-in player'); location.replace('player.html'); }
+  var repairing = false;
+  function repair() {
+    repairing = true;
+    showStatus('This screen could not start. It tries again by itself.');
+    setTimeout(checkUpdate, 15000); setInterval(checkUpdate, UPDATE_CHECK_MS);
+    setTimeout(function () { if (repairing) startBuiltin(); }, REPAIR_MS);
+  }
+  function startBuiltin() { if (!ls(KEY_SERVER)) ls(KEY_SERVER, serverUrl); log('built-in player'); location.replace('player.html'); }
   function onIdentity(d, origin) {
     if (!window.__stBuiltin || !d || ls('st_device_id') || (origin !== new URL(serverUrl).origin && origin !== new URL(serverUrl).origin.replace(/^http:/, 'https:'))) return;
     if (!/^[0-9a-f-]{36}$/i.test(String(d.device_id)) || !/^[0-9a-zA-Z_-]{16,200}$/.test(String(d.device_token))) return;
@@ -163,7 +174,8 @@
   function startPlayer() {
     if (!trust) return mountPlayer();
     trust.noteServer(serverUrl);
-    if (!trust.lockable()) { lockWatch.start(); return mountPlayer(); }
+    // A lock service that never answered this screen is not waited for: it is asked while the screen already plays.
+    if (!trust.lockable() || !trust.heard()) { lockWatch.start(); return mountPlayer(); }
     $('setup').classList.add('hidden'); showStatus('Verifying…');
     lockWatch.first(5000, function (line) { log('verified before playing: ' + line); if (serverUrl) mountPlayer(); lockWatch.start(); });
   }
@@ -340,8 +352,13 @@
   function saveSetup() {
     var u = normaliseUrl($('server').value);
     if (!u) { $('setupError').textContent = 'Enter the server address.'; $('setupError').classList.remove('hidden'); return; }
+    var changed = !!serverUrl && u !== serverUrl;
     serverUrl = u;
     storeServer(u);
+    // A person at the screen chose this server: start over with it. This is also the way out when the built-in player cannot start.
+    if (trust) trust.noteServer(u, true);
+    if (repairing || changed) ['st_device_id', 'st_device_token', 'st_engine_tries'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* */ } });
+    repairing = false;
     startPlayer();
     setTimeout(checkUpdate, 15000);
   }
@@ -350,7 +367,7 @@
   // instead of waiting out the watchdog. Only when the player is not already up, so a working
   // player is never disturbed by a network blip.
   window.addEventListener('online', function () {
-    if (playerReady || !serverUrl) return;
+    if (playerReady || !serverUrl || repairing) return;
     log('network online; remounting player now');
     helloWait = PLAYER_HELLO_MS;
     mountPlayer();
@@ -384,7 +401,9 @@
     if (!supportsLegacyPlayer()) { showUnsupported(); return; }
     loadPackagedConfig().then(function (cfg) {
       serverUrl = normaliseUrl(storedServer() || (cfg && cfg.serverUrl) || DEFAULT_SERVER);
-      if (serverUrl && engine() === 'builtin') return startBuiltin();
+      var run = serverUrl ? engine() : '';
+      if (run === 'builtin') return startBuiltin();
+      if (run === 'repair') return repair();
       if (serverUrl) { startPlayer(); setTimeout(checkUpdate, 15000); setInterval(checkUpdate, UPDATE_CHECK_MS); }
       else showSetup(false);
     });
