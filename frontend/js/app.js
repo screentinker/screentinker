@@ -72,6 +72,7 @@ import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
 import { hiddenPageForHash, hiddenPageForAddress, syncHiddenNav, mixerAvailable, homeHashFor } from './lib/hidden-pages.js';
 import { applyScopeClass } from './lib/scope-limits.js';
 import * as simpleHome from './views/simple-home.js';
+import { installBrowserKey } from './lib/browser-key.js';
 import { syncReadonlyBanner, installReadonlyToast } from './components/readonly-banner.js';
 import { installPlanNudges, updateTrialBanner } from './components/plan-nudges.js';
 import { maybeShowFeedbackPrompt, openFeedback } from './components/feedback-prompt.js';
@@ -1595,6 +1596,7 @@ installFrameAssetBridge();
 window.addEventListener('st:ui-mode', () => { if (isAuthenticated()) route(); });
 enableHelpTips();
 route();
+installBrowserKey();   // only does something where a signer asks for it
 
 // Close-modal buttons (replaces inline onclick handlers — required for CSP).
 document.addEventListener('click', (e) => {

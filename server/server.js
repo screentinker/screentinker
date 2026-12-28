@@ -1922,6 +1922,9 @@ app.use('/unsubscribe',
 const mcpRoute = require('./routes/mcp');
 app.use('/mcp', rateLimit(60000, 120, mcpRoute.rateLimited), mcpRoute);
 
+// The browser check of a signer (off without one): signs nothing itself, see routes/browser-check.js. Its own limit: the dashboard asks after every save.
+app.use('/api/auth/browser-check/confirm', rateLimit(60000, 20));
+app.use('/api/auth/browser-check', rateLimit(60000, 240), express.json({ limit: '1200kb' }), require('./routes/browser-check'));
 app.use('/api/auth', require('./routes/auth'));
 /*
  * One read-only overview of every organization, workspace and screen the caller can reach
