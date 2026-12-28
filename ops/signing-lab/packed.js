@@ -81,6 +81,13 @@ const tmp = fs.mkdtempSync(os.tmpdir() + '/sigpk-'), key = tmp + '/key', stops =
   }
   // ---- the server is gone
   srv.kill('SIGKILL'); await sleep(500); await open(); T('no server at all: plays from what it holds', !!await until(async () => /^blob:/.test(await srcs()), 30000), await srcs());
+  if (SHELL === 'brightsign') {      // which update the player may install: the page checks the offer, the host reads what it wrote down
+    const S = require(D + '/signer/sig'), V = await page.evaluate(() => window.__stVersion), mk = (v, key, sha = 'a'.repeat(64)) => { const m = JSON.stringify({ v: 1, kind: 'brightsign', version: v, sha256: sha }); return { version: v, sha256: 'a'.repeat(64), signature: { manifest: m, sig: S.sign('update', m, key) } }; };
+    const key = rd('offline-key/release.pem'), offered = (o) => page.evaluate((x) => new Promise((ok) => { const was = window.fetch; window.fetch = (u, y) => (/brightsign\/package/.test(u) ? Promise.resolve({ json: () => Promise.resolve(x) }) : was(u, y)); ScreenTinkerBS.approvePackage = (sha, must) => ok([sha, must]); StGate.checkPackage(); }), o);
+    T('BrightSign: a signed newer release is approved', (await offered(mk('99.0.0', key)))[0] === 'a'.repeat(64)); const un = mk('99.0.0', key); delete un.signature;
+    const no = [await offered(un), await offered(mk('99.0.0', S.newKey().privateKey)), await offered(mk('99.0.0', key, 'b'.repeat(64))), await offered(mk('0.0.1', key)), await offered(mk(V, key)), await offered({ ...mk(V, key), version: '99.0.0' })];
+    T('unsigned, forged, for other bytes, older or the same version again: not approved', no.every((x) => x[0] === ''), JSON.stringify(no.map((x) => x[0].slice(0, 4)))); T('and only reported for now', no.every((x) => x[1] === false));
+  }
   T('no page errors', !said(/PAGEERROR/), logs.find((l) => /PAGEERROR/.test(l)) || '');
 } catch (e) { bad++; console.log('CRASH ' + e.stack); }
 if (chrome) await chrome.close(); if (srv) srv.kill('SIGKILL'); for (const s of stops.reverse()) await s(); if (!bad) fs.rmSync(tmp, { recursive: true, force: true });

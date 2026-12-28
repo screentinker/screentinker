@@ -20,6 +20,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { ZipArchive } = require('archiver');
+const config = require('../config');
+const { signed, hashOnce } = require('./release-signature');
 
 // The payload, mirroring scripts/build-autorun-zip.sh. autozip.brs must be present or nothing
 // unpacks the archive on the player; autorun.brs must be INSIDE it and never beside it on the
@@ -226,6 +228,20 @@ function available() {
 // and the player's own update check can never advertise different numbers.
 function version() { return readVersion(); }
 
+/*
+ * The release's own autorun.zip, when it is here WITH its release signature and is the version this server runs. Players update
+ * themselves from exactly this file, because a package built here (with this server's address in it) can carry no signature. They keep
+ * their own screentinker.json, so the address inside does not matter to them. A new card still gets the one built here.
+ */
+function releasePackage() {
+  const v = readVersion();
+  for (const p of [path.join(config.dataDir, 'autorun.zip'), path.join(brightsignDir(), 'autorun.zip'), path.join(config.playerDistDir, 'autorun.zip')]) {
+    const signature = signed(p); if (!signature) continue;
+    try { if (JSON.parse(signature.manifest).version === v) return { version: v, sha256: hashOnce(p), size: fs.statSync(p).size, path: p, signature }; } catch { /* not ours */ }
+  }
+  return null;
+}
+
 function _reset() { cache.clear(); inflight.clear(); }
 
-module.exports = { getPackage, packageServerUrl, available, version, _reset, PACKAGE_FILES };
+module.exports = { releasePackage, getPackage, packageServerUrl, available, version, _reset, PACKAGE_FILES };

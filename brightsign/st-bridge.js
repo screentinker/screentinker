@@ -735,6 +735,14 @@
       return post({ type: 'hold-updates', on: !!on });
     },
 
+    /*
+     * The package the page on the card has checked: only its sha256 may be installed while `must` is on. In the registry, because
+     * that is where the host reads it right before it downloads one.
+     */
+    approvePackage: function (sha256, must) {
+      return regSet({ pkg_approved: sha256 || '', pkg_must_sign: must ? '1' : '0' });
+    },
+
     clearIdentity: function () {
       regSet({ device_id: '', device_token: '' });
       return post({ type: 'identity', clear: true });

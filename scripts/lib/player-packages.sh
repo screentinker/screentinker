@@ -59,11 +59,15 @@ fetch_release() { # tag
     let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
       const root = new Set(["ScreenTinker.apk", "ScreenTinker.apk.version", "ScreenTinker.ipk", "com.lg.app.signage.ipk", "ScreenTinker.wgt"]);
       const dist = /^(screentinker-pi_[^/]+_all\.deb|ScreenTinker-Setup-[^/]+\.exe|ScreenTinker-[^/]+\.dmg)$/;
-      const rank = (n) => (n === "ScreenTinker.apk" ? 0 : n === "ScreenTinker.apk.version" ? 1 : 2);
-      const out = (JSON.parse(s).assets || [])
-        .filter((a) => /^sha256:[0-9a-f]{64}$/.test(a.digest || "") && (root.has(a.name) || dist.test(a.name)))
+      const all = JSON.parse(s).assets || [], names = new Set(all.map((a) => a.name)), sig = ".sig.json";
+      const dest = (n) => (root.has(n) ? n : dist.test(n) ? "native/dist/" + n : n === "autorun.zip" && names.has(n + sig) ? "brightsign/" + n : "");
+      // A package, then its release signature. autorun.zip is only wanted signed: the server makes the plain one itself.
+      const to = (n) => (n.endsWith(sig) ? (dest(n.slice(0, -sig.length)) && dest(n.slice(0, -sig.length)) + sig) : dest(n));
+      const rank = (n) => (n === "ScreenTinker.apk" ? 0 : n === "ScreenTinker.apk.version" ? 1 : n.endsWith(sig) ? 3 : 2);
+      const out = all
+        .filter((a) => /^sha256:[0-9a-f]{64}$/.test(a.digest || "") && to(a.name))
         .sort((a, b) => rank(a.name) - rank(b.name))
-        .map((a) => [a.name, root.has(a.name) ? a.name : "native/dist/" + a.name, a.digest, a.browser_download_url].join("\t"));
+        .map((a) => [a.name, to(a.name), a.digest, a.browser_download_url, names.has(a.name + sig) ? "signed" : "plain"].join("\t"));
       process.stdout.write(out.join("\n"));
     });')" || { echo "WARNING: could not read the asset list of $tag" >&2; return 0; }
   if [ -z "$list" ]; then echo "==> Player packages: none attached to $tag yet"; return 0; fi
@@ -72,13 +76,14 @@ fetch_release() { # tag
   printf '%s\n' "$list" > "$listfile"
   tab="$(printf '\t')"
   apk_state=none
-  while IFS="$tab" read -r name dest digest url; do
+  while IFS="$tab" read -r name dest digest url signed; do
     [ -n "$name" ] || continue
     if [ "$name" = ScreenTinker.apk.version ] && [ "$apk_state" = failed ]; then
       echo "    $name: kept, because the APK was not replaced" >&2; continue
     fi
-    # A Pi package built from this checkout is the same release; keep it rather than swap it.
-    case "$name" in *.deb) if [ -s "$dest" ]; then echo "    $name: built from the checkout"; continue; fi ;; esac
+    # A Pi package built from this checkout is the same release; keep it rather than swap it, unless the release's own is signed:
+    # screens that block unsigned content install only that one.
+    case "$name" in *.deb) if [ -s "$dest" ] && [ "$signed" != signed ]; then echo "    $name: built from the checkout"; continue; fi ;; esac
     if ! mkdir -p "$(dirname "$dest")"; then
       echo "WARNING: cannot write $(dirname "$dest"); $name not updated" >&2
       [ "$name" = ScreenTinker.apk ] && apk_state=failed; continue

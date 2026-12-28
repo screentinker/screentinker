@@ -745,15 +745,14 @@ End Sub
 ' the version comparison here would put the prerelease trap somewhere it cannot be tested.
 Sub CheckPackageUpdate(cfg As Object, root As String)
     if cfg.server_url = "" then return
-    ' Only signed content may play here, or the screen is locked for safety: a package is a whole new player and is not
-    ' signed, so none is taken from the server. It can still be put on the card by hand. The registry is asked again,
-    ' because the page's message about it can get lost.
+    ' Locked for safety: a package is a whole new player, so none is taken from the server. It can still be put on the card
+    ' by hand. The registry is asked again, because the page's message about it can get lost.
     hold = CreateObject("roRegistrySection", "screentinker")
     if hold <> invalid then
         if hold.Exists("hold_updates") then cfg.hold_updates = (hold.Read("hold_updates") = "1")
     end if
     if cfg.hold_updates and SameServer(cfg.signed_server, cfg.server_url) then
-        print "[st-update] only signed content may play here: no package is taken from the server"
+        print "[st-update] locked for safety: no package is taken from the server"
         return
     end if
 
@@ -799,6 +798,23 @@ Sub CheckPackageUpdate(cfg As Object, root As String)
     if manifest.url = invalid or manifest.sha256 = invalid or manifest.size = invalid then
         print "[st-update] manifest says download but is missing url/sha256/size — ignoring it"
         return
+    end if
+
+    ' The page on this card (signed.html) holds the server's offer against the ScreenTinker release key and writes down the
+    ' one package it approves. Where only signed updates may be installed, nothing else is even downloaded. No attempt is
+    ' counted: the page may simply not have looked yet.
+    if hold <> invalid and SameServer(cfg.signed_server, cfg.server_url) then
+        approved$ = ""
+        if hold.Exists("pkg_approved") then approved$ = hold.Read("pkg_approved")
+        must$ = "0"
+        if hold.Exists("pkg_must_sign") then must$ = hold.Read("pkg_must_sign")
+        if approved$ = "" or LCase(approved$) <> LCase(manifest.sha256) then
+            if must$ = "1" then
+                print "[st-update] not a signed release: not installed"
+                return
+            end if
+            print "[st-update] not known to be a signed release (only reported)"
+        end if
     end if
 
     print "[st-update] downloading package "; manifest.version

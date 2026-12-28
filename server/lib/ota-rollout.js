@@ -65,9 +65,10 @@ function archive(family, pkg) {
     fs.mkdirSync(dir, { recursive: true });
     const dest = path.join(dir, pkg.filename);
     if (!fs.existsSync(dest)) fs.copyFileSync(pkg.path, dest);
+    if (fs.existsSync(pkg.path + '.sig.json')) fs.copyFileSync(pkg.path + '.sig.json', dest + '.sig.json');
     // Bounded: keep the newest few archived packages per platform.
-    const files = fs.readdirSync(dir).map((n) => ({ n, t: fs.statSync(path.join(dir, n)).mtimeMs })).sort((a, b) => b.t - a.t);
-    for (const f of files.slice(ARCHIVE_KEEP)) { try { fs.unlinkSync(path.join(dir, f.n)); } catch (_) { /* */ } }
+    const files = fs.readdirSync(dir).filter((n) => !n.endsWith('.sig.json')).map((n) => ({ n, t: fs.statSync(path.join(dir, n)).mtimeMs })).sort((a, b) => b.t - a.t);
+    for (const f of files.slice(ARCHIVE_KEEP)) for (const n of [f.n, f.n + '.sig.json']) { try { fs.unlinkSync(path.join(dir, n)); } catch (_) { /* */ } }
     return { path: dest, filename: pkg.filename, sha256: pkg.sha256 || null, size: pkg.size || fs.statSync(dest).size };
   } catch (e) {
     console.warn(`[ota-rollout] could not archive ${family} ${pkg.version}: ${e.message}`);

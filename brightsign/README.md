@@ -573,7 +573,10 @@ file by `scripts/build-signed-player.js` (made at build time, never committed). 
 Once that server shows that it signs what it sends, `autorun.brs` starts `signed.html` from the card instead, and keeps doing so for
 that server (registry `signed_server`). Another `server_url` on the card starts over.
 
-- While a screen is locked, no package is taken from the server. Blocking alone does not stop updates, although packages are not signed
-  yet: a player that refused all of them could never be repaired from afar.
+- While a screen is locked, no package is taken from the server.
+- Updates: a release's `autorun.zip` is signed. The page on the card checks the offer and writes the hash of the one package it approves
+  into the registry (`pkg_approved`); the host reads it before it downloads. Until `SIGNED_UPDATES` in `tizen/js/trust.js` is turned on
+  for BrightSign, a package that is not signed is only reported, because a player that refused all of them could never be repaired
+  from afar (`ops/signer/README.md`, "Player updates").
 - Such a player does not follow a server move sent from the dashboard. Change the address on the card.
 - ⚠️ Tested in Chrome as a local file against a hostile server (`ops/signing-lab/packed.js`), not on a real player yet.

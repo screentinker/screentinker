@@ -1225,8 +1225,12 @@ app.get('/api/brightsign/package', async (req, res) => {
   // Same derivation as the download route below — they MUST agree, or the manifest advertises a
   // checksum for bytes the player never receives, which is the OTA loop this module exists to
   // prevent. One helper, called from both.
-  const pkg = await bsPackage.getPackage(bsPackage.packageServerUrl(req));
+  // The signed release file when this server has it: its download address says so, and then it is that very file.
+  const rel = bsPackage.releasePackage();
+  const pkg = rel || await bsPackage.getPackage(bsPackage.packageServerUrl(req));
   res.setHeader('Cache-Control', 'no-cache');
+  // The checked page on a player's card is a file:// page and holds this answer against the release key. Public metadata.
+  res.setHeader('Access-Control-Allow-Origin', '*');
 
   // No package (a deployment without brightsign/, or an unreadable VERSION) is reported as a
   // decision of "skip", not an error. A player that cannot be told about an update must keep
@@ -1249,11 +1253,14 @@ app.get('/api/brightsign/package', async (req, res) => {
     version: pkg.version,
     sha256: pkg.sha256,
     size: pkg.size,
-    url: '/api/brightsign/package/download'
+    url: '/api/brightsign/package/download' + (rel ? '?release=1' : ''),
+    ...(rel ? { signature: rel.signature } : {})
   });
 });
 
 app.get('/api/brightsign/package/download', async (req, res) => {
+  const rel = req.query.release === '1' && bsPackage.releasePackage();
+  if (rel) return res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="autorun.zip"', 'X-Package-Sha256': rel.sha256, 'Cache-Control': 'no-cache' }).sendFile(rel.path);
   const pkg = await bsPackage.getPackage(bsPackage.packageServerUrl(req));
   if (!pkg) return res.status(404).type('text/plain').send('package unavailable');
   res.setHeader('Content-Type', 'application/zip');

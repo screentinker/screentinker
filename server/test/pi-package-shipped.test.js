@@ -164,6 +164,14 @@ test('a verified package replaces the old one, which is kept as .bak-pre-<tag>; 
   assert.ok(!f.has('screentinker-9.0.0.tar.gz') && !f.has('autorun.zip'), 'only player packages');
 });
 
+test('the signed Pi package of the release replaces the one built here, and signatures land beside their packages', { skip: !haveSha && 'needs curl and sha256sum' }, (t) => {
+  const deb = 'screentinker-pi_9.0.0_all.deb', before = { ['native/dist/' + deb]: 'built here' };
+  const f = runFetch(t, { before, assets: { [deb]: 'signed one', [deb + '.sig.json']: 's1', 'ScreenTinker.ipk': 'ipk', 'ScreenTinker.ipk.sig.json': 's2', 'autorun.zip': 'zip', 'autorun.zip.sig.json': 's3', 'evil.sig.json': 'x', 'server-payload.zip.sig.json': 'x' } });
+  assert.equal(f.r.status, 0, f.out); assert.equal(f.body('native/dist/' + deb), 'signed one'); assert.equal(f.body(`native/dist/${deb}.sig.json`), 's1');
+  assert.equal(f.body('ScreenTinker.ipk.sig.json'), 's2'); assert.equal(f.body('brightsign/autorun.zip'), 'zip'); assert.equal(f.body('brightsign/autorun.zip.sig.json'), 's3'); assert.ok(!f.has('evil.sig.json') && !f.has('server-payload.zip.sig.json'));
+  const old = runFetch(t, { before, assets: { [deb]: 'other build' } }); assert.equal(old.body('native/dist/' + deb), 'built here', 'an unsigned one brings nothing');
+});
+
 test('a file that fails its checksum is not used, and the APK\'s .version never moves without the APK', { skip: !haveSha && 'needs curl and sha256sum' }, (t) => {
   const f = runFetch(t, {
     before: { 'ScreenTinker.apk': 'old apk', 'ScreenTinker.apk.version': '8.0.0\n' },
