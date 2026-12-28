@@ -9,7 +9,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAMES = ("emergency", "release", "spare-release")
-PLAYERS = ("native/screentinker_native/trust/keys.py", "android/app/src/main/java/com/remotedisplay/player/trust/TrustKeys.kt", "tizen/js/trust.js", "webos/js/trust.js")
+PLAYERS = ("native/screentinker_native/trust/keys.py", "android/app/src/main/java/com/remotedisplay/player/trust/TrustKeys.kt", "tizen/js/trust.js", "webos/js/trust.js", "roku/source/lib/trustkeys.brs")
 COPIES = {"signer/release.pub": 1, "signer/spare.pub": 2, "ops/lock-relay/emergency.pub": 0, "ops/lock-relay/spare.pub": 2}
 KEY = re.compile(r"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE[A-Za-z0-9+/\s]{86,90}==")
 
