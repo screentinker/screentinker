@@ -96,9 +96,19 @@
   /* The cache key: widget, rev and transparency (#986 renders a different page for each). */
   function keyOf(it) { return String(it.widget_id) + '_' + revOf(it) + '_' + (it.transparent_bg ? 1 : 0); }
 
+  /*
+   * Signing: an HTML bundle's page is code like a widget's, so it is asked for, checked and held in the same way. Here it goes
+   * as a widget entry whose id is the content's (that is also how the server signs it). Anything else is returned as it is.
+   */
+  var BUNDLE_MIME = 'application/vnd.screentinker.bundle+zip';
+  function asPage(it) {
+    if (!it || it.widget_id || !it.content_id || it.mime_type !== BUNDLE_MIME) return it;
+    return { widget_id: it.content_id, widget_rev: it.content_rev || 0, transparent_bg: it.transparent_bg, st_bundle: true };
+  }
+
   /* The URL the player loads for this widget (player.js renderWidget), minus any #st-end. */
   function renderUrl(base, deviceId, it) {
-    return String(base || '').replace(/\/+$/, '') + '/api/widgets/' + it.widget_id + '/render'
+    return String(base || '').replace(/\/+$/, '') + (it.st_bundle ? '/api/content/' + it.widget_id + '/bundle' : '/api/widgets/' + it.widget_id + '/render')
       + (deviceId ? '?device=' + encodeURIComponent(deviceId) : '?d=')
       + '&rev=' + (it.widget_rev || 0) + (it.transparent_bg ? '&transparent=1' : '');
   }
@@ -385,7 +395,10 @@
    * Is there something checked to show for this widget (this revision, or an earlier one)? Asked BEFORE anything leaves the
    * screen: a page that is not here yet, or was refused, must not put a black one up. No = it is asked for, at most every 15 s.
    */
+  SlideCache.asPage = asPage;
   SlideCache.canShow = function (it, base, deviceId) {
+    it = asPage(it);
+    if (!isWidget(it)) return true;
     var trust = root.__stTrust, sc = root.__stSlideCache, had = checked[checkedKey(it)];
     if (isLocked()) return !!exactly(it) || !!(sc && sc.holds(it) && sc.best(it));
     if (!trust || !trust.enforce() || (had && had.ok) || (sc && sc.holds(it) && sc.best(it))) return true;
@@ -418,7 +431,7 @@
     (function go() {
       askChecked(it, base, deviceId, trust).then(function (p) {
         if (p) { show(p); return; }
-        if (!trust.enforce() && !old) { f.__stTurn = (f.__stTurn || 0) + 1; f.__stWait = false; f.removeAttribute('sandbox'); f.src = src; return; }     // as it always loaded
+        if (!trust.enforce() && !old) { f.__stTurn = (f.__stTurn || 0) + 1; f.__stWait = false; if (!it.st_bundle) f.removeAttribute('sandbox'); f.src = src; return; }     // as it always loaded
         if (tries++ < 240) setTimeout(function () { if (f.parentNode) go(); }, 15000);
       });
     })();
@@ -648,7 +661,7 @@
     var keep = {}, keepWidgets = {}, keepFonts = {}, self = this;
     // What a lock can go back to stays too (js/app.js remember).
     if ((items || []).length && root.__stHistoryItems) { try { items = items.concat(root.__stHistoryItems().filter(isWidget)); } catch (e) { /* no history */ } }
-    (items || []).forEach(function (it) { if (self.holds(it)) { keep[keyOf(it)] = 1; var b = self.best(it); if (b) keep[b] = 1; keepWidgets[String(it.widget_id)] = 1; } });
+    (items || []).map(asPage).forEach(function (it) { if (self.holds(it)) { keep[keyOf(it)] = 1; var b = self.best(it); if (b) keep[b] = 1; keepWidgets[String(it.widget_id)] = 1; } });
     Object.keys(this.index.pages).forEach(function (key) {
       if (!keep[key]) { self.dropPage(key); return; }
       (self.index.pages[key].fonts || []).forEach(function (p) { keepFonts[p] = 1; });
@@ -773,7 +786,7 @@
     if (this.busy || !base) return Promise.resolve();
     this.busy = true;
     var self = this;
-    var list = (items || []).filter(function (it) { return self.holds(it); });
+    var list = (items || []).map(asPage).filter(function (it) { return self.holds(it); });
     if (prune && (items || []).length) { try { this.prune(items); } catch (e) { /* never blocks fetching */ } }
     var seen = {};
     list = list.filter(function (it) { var k = keyOf(it); if (seen[k]) return false; seen[k] = 1; return true; });

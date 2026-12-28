@@ -31,6 +31,19 @@ class SignedPagesReadyTest {
     @Test fun anUncheckedCopyDoesNot() { put(name(1), 0); assertFalse(pages(true).ready("w", 1, false)) }
     @Test fun aBadIdNever() { assertFalse(pages(true).ready("../w", 1, false)); assertEquals(0, asked) }
 
+    // ---- an HTML bundle's page is code like a widget's
+    @Test fun aBundleIsCheckedLikeAPage() {
+        val key = com.remotedisplay.player.data.SlidePageCache.bundleKeyOf("https://s", "https://s/api/content/c1/bundle?rev=3&transparent=1", "GET")
+        assertEquals(com.remotedisplay.player.data.SlidePageCache.Key("c1", 3, true, true), key)
+        assertEquals("https://s/api/content/c1/bundle?device=d&rev=3&transparent=1&proof=1", com.remotedisplay.player.data.SlidePageCache.renderUrl("https://s", "d", key!!) + "&proof=1")
+        assertNull(com.remotedisplay.player.data.SlidePageCache.bundleKeyOf("https://s", "https://other/api/content/c1/bundle?rev=3", "GET"))
+        assertNull(pages(false).bundle("w", 1))                     // nothing signed: as before
+        val p = pages(true)
+        assertNotNull(p.bundle("w", 1)); assertNull(p.bundle("w", 1)!!.html); assertFalse(p.ready("w", 1, false, true))
+        put(name(1), 0); assertNull(p.bundle("w", 1)!!.html)        // here, but never checked
+        put(name(1), 1); assertEquals("<html>", p.bundle("w", 1)!!.html); assertTrue(p.ready("w", 1, false, true))
+    }
+
     // ---- locked
     private fun locked(): SignedPages {
         var saved = JSONObject().put("locked", "EM-1").toString()

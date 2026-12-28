@@ -2396,7 +2396,7 @@ app.get('/api/content/:id/bundle', async (req, res) => {
     // Signing (lib/content-signing.js): what a bundle shows is code, like a widget's page, so a screen that checks asks for its proof
     // and the browser check looks at it. Everybody else is answered as always.
     const signed = looking ? { html: page, self: String(req.get('x-st-look-host') || req.get('host') || '').toLowerCase() }
-      : req.query.proof === '1' && process.env.SIGNER_SOCKET ? await require('./lib/content-signing').signPage({ id: content.id, workspace_id: content.workspace_id }, req.query, page, '', String(req.get('host') || '').toLowerCase()) : null;
+      : req.query.proof === '1' && process.env.SIGNER_SOCKET ? await require('./lib/content-signing').signPage({ id: content.id, workspace_id: content.workspace_id }, req.query, page, BUNDLE_SANDBOX_CSP, String(req.get('host') || '').toLowerCase()) : null;
     // security-ok(security-header-off): JSON, not a page; the player shows the text inside in a closed frame
     if (signed) { res.removeHeader('Content-Security-Policy'); res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'application/json; charset=utf-8'); return res.send(JSON.stringify(signed)); }
     return res.send(page);

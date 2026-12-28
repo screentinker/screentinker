@@ -17,3 +17,5 @@ test('screens report what they refuse, and one mail comes of it', () => passes('
 test('commands are judged alike by the Samsung, Pi and Android checkers', { skip: !python && 'needs python3' }, async () => { await run('commands', 'vectors'); await passes('commands'); });
 test('the LG shell obeys the lock', { skip: SKIP }, () => passes('webos'));
 test('the Samsung player against a hostile server', { skip: SKIP }, () => passes('tizen'));
+// The web player's page packed with its checks: what the iPhone/iPad, Vega and BrightSign apps start (scripts/build-signed-player.js).
+for (const [shell, port] of [['ios', 4710], ['brightsign', 4730]]) test(`the packed web player on ${shell} against a hostile server`, { skip: SKIP }, () => Promise.all([passes('packed', `shell=${shell}`, 'part=files', `port=${port}`), passes('packed', `shell=${shell}`, 'part=pages', `port=${port + 10}`)]));
