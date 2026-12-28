@@ -94,7 +94,7 @@ export async function mountEnrollmentKeys(host) {
     const list = rows.length ? `
       <div class="table-wrap">
       <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:640px">
-        <thead><tr style="border-bottom:1px solid var(--border);text-align:left">
+        <thead><tr style="border-bottom:1px solid var(--border);text-align:start">
           <th style="padding:8px 12px;color:var(--text-muted);font-weight:500">${esc(t('enroll.col_key'))}</th>
           <th style="padding:8px 12px;color:var(--text-muted);font-weight:500">${esc(t('enroll.col_name'))}</th>
           <th style="padding:8px 12px;color:var(--text-muted);font-weight:500">${esc(t('enroll.col_defaults'))}</th>
@@ -116,7 +116,7 @@ export async function mountEnrollmentKeys(host) {
               <td style="padding:10px 12px">${esc(usesText(k))}</td>
               <td style="padding:10px 12px">${esc(k.expires_at ? fmtDate(k.expires_at) : t('enroll.expiry_never'))}</td>
               <td style="padding:10px 12px">${esc((STATE_LABEL[k.state] || (() => k.state))())}</td>
-              <td style="padding:10px 12px;text-align:right">${k.revoked_at ? '' : `<button class="btn btn-secondary btn-sm" data-revoke="${esc(String(k.id))}">${esc(t('enroll.revoke'))}</button>`}</td>
+              <td style="padding:10px 12px;text-align:end">${k.revoked_at ? '' : `<button class="btn btn-secondary btn-sm" data-revoke="${esc(String(k.id))}">${esc(t('enroll.revoke'))}</button>`}</td>
             </tr>`).join('')}
         </tbody>
       </table>

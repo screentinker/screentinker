@@ -17,12 +17,12 @@ export async function mountCurbsideEditor(box, config = {}, { get }) {
   const c = config || {};
   const vol = Number.isFinite(Number(c.chime_volume)) ? Math.max(0, Math.min(100, Number(c.chime_volume))) : 60;
   const rows = Number.isInteger(Number(c.max_rows)) && Number(c.max_rows) > 0 ? Math.min(20, Number(c.max_rows)) : 8;
-  const colour = (id, label, v) => h('label', { style: 'font-size:13px;margin-right:12px' }, label, h('br'), h('input', { attrs: { type: 'color', id, value: v } }));
+  const colour = (id, label, v) => h('label', { style: 'font-size:13px;margin-inline-end:12px' }, label, h('br'), h('input', { attrs: { type: 'color', id, value: v } }));
   // While the list loads, the only option carries the widget's CURRENT location: saving before the
   // list arrives keeps the link instead of sending '' and unlinking the widget.
   const sel = h('select', { className: 'input', attrs: { id: 'wCurbLoc' } }, h('option', { attrs: { value: typeof c.location_id === 'string' ? c.location_id : '' }, text: t('curbside.widget.loading') }));
   const volIn = h('input', { attrs: { type: 'range', id: 'wCurbVol', min: 0, max: 100, step: 5, value: vol }, style: 'flex:1' });
-  const volOut = h('span', { style: 'font-size:13px;width:44px;text-align:right', text: `${vol}%` });
+  const volOut = h('span', { style: 'font-size:13px;width:44px;text-align:end', text: `${vol}%` });
   volIn.addEventListener('input', () => { volOut.textContent = `${volIn.value}%`; });
   const when = h('select', { className: 'input', attrs: { id: 'wCurbWhen' }, style: 'max-width:260px' },
     h('option', { attrs: { value: 'ack' }, text: t('curbside.widget.when_ack') }),
@@ -40,9 +40,9 @@ export async function mountCurbsideEditor(box, config = {}, { get }) {
       colour('wCurbColor', t('curbside.widget.color'), hex(c.color, '#ffffff')),
       colour('wCurbAccent', t('curbside.widget.accent'), hex(c.accent, '#4ade80'))),
     h('div', { className: 'form-group' },
-      h('label', { style: 'display:flex;align-items:center' }, h('input', { attrs: { type: 'checkbox', id: 'wCurbChime', checked: c.chime === true }, style: 'margin-right:8px' }), t('curbside.widget.chime')),
+      h('label', { style: 'display:flex;align-items:center' }, h('input', { attrs: { type: 'checkbox', id: 'wCurbChime', checked: c.chime === true }, style: 'margin-inline-end:8px' }), t('curbside.widget.chime')),
       h('div', { style: 'margin-top:6px' }, when),
-      h('div', { style: 'display:flex;align-items:center;margin-top:6px' }, h('span', { style: 'font-size:13px;margin-right:8px', text: t('curbside.widget.volume') }), volIn, volOut),
+      h('div', { style: 'display:flex;align-items:center;margin-top:6px' }, h('span', { style: 'font-size:13px;margin-inline-end:8px', text: t('curbside.widget.volume') }), volIn, volOut),
       h('div', { style: 'font-size:12px;color:var(--text-muted);margin-top:4px', text: t('curbside.widget.chime_hint') })));
   try {
     const locs = await get('/curbside');

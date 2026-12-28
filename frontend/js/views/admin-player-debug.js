@@ -251,7 +251,7 @@ async function loadList() {
       el.innerHTML = `
         <div class="table-wrap">
           <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:960px">
-            <thead><tr style="border-bottom:1px solid var(--border);text-align:left">
+            <thead><tr style="border-bottom:1px solid var(--border);text-align:start">
               <th style="padding:8px;width:50px">ID</th>
               <th style="padding:8px;width:140px">${esc(t('player_debug.col_time'))}</th>
               <th style="padding:8px;width:180px" title="${esc(t('player_debug.col_device_title'))}">${esc(t('player_debug.col_device'))}</th>
@@ -269,7 +269,7 @@ async function loadList() {
                   <td style="padding:8px;font-family:monospace;font-size:12px;color:var(--text-secondary)">${esc(r.ip || '')}</td>
                   <td style="padding:8px;font-size:12px;color:var(--text-secondary)">${esc(uaShort(r.user_agent))}</td>
                   <td style="padding:8px;font-family:monospace;font-size:11px;color:var(--text-muted)">${esc(r.error_fingerprint || '')}</td>
-                  <td style="padding:8px;text-align:right">
+                  <td style="padding:8px;text-align:end">
                     <button class="btn btn-secondary btn-sm" data-expand="${r.id}" style="font-size:11px;padding:2px 8px">${esc(t('player_debug.expand'))}</button>
                   </td>
                 </tr>

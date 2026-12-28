@@ -421,7 +421,7 @@ export function openContentPicker({ multiple = false, title, returnItem = false 
         <div id="cpList" style="flex:1;overflow-y:auto;min-height:200px"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px;flex-wrap:wrap">
           <div style="font-size:12px;color:var(--text-muted)" id="cpSelCount"></div>
-          <div style="display:flex;gap:8px;margin-left:auto">
+          <div style="display:flex;gap:8px;margin-inline-start:auto">
             <button class="btn btn-secondary" id="cpCancel">${t('common.cancel')}</button>
             ${multiple ? `<button class="btn btn-primary" id="cpDone">${t('common.done')}</button>` : ''}
           </div>
@@ -1100,7 +1100,7 @@ export async function render(container) {
               <button type="button" id="wTransPlay" class="btn btn-secondary" style="min-width:84px">${t('widget.trans.play')}</button>
               <input type="range" id="wTransScrub" min="0" max="1000" value="0" style="flex:1;accent-color:var(--accent)">
             </div>
-            <div id="wTransProgress" style="font-size:11px;color:var(--text-muted);text-align:right;margin-top:2px">0.00</div>
+            <div id="wTransProgress" style="font-size:11px;color:var(--text-muted);text-align:end;margin-top:2px">0.00</div>
           </div>
           <div class="form-group"><label>${t('widget.trans.params')}</label><div id="wTransParams"></div></div>
           <div class="form-group" style="max-width:220px"><label>${t('widget.trans.duration')}</label>
@@ -1378,7 +1378,7 @@ export async function render(container) {
         const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:6px';
         const lab = document.createElement('label'); lab.textContent = pp.name; lab.style.cssText = 'font-size:12px;color:var(--text-muted);min-width:104px';
         const r = document.createElement('input'); r.type = 'range'; r.min = pp.min; r.max = pp.max; r.step = (pp.max - pp.min) / 200 || 0.001; r.value = vals[pp.name]; r.style.cssText = 'flex:1;accent-color:var(--accent)';
-        const v = document.createElement('span'); v.textContent = (+vals[pp.name]).toFixed(2); v.style.cssText = 'font:600 11px ui-monospace,monospace;color:var(--text-muted);min-width:44px;text-align:right';
+        const v = document.createElement('span'); v.textContent = (+vals[pp.name]).toFixed(2); v.style.cssText = 'font:600 11px ui-monospace,monospace;color:var(--text-muted);min-width:44px;text-align:end';
         r.oninput = () => { vals[pp.name] = +r.value; v.textContent = (+r.value).toFixed(2); render(); };
         row.appendChild(lab); row.appendChild(r); row.appendChild(v); paramsBox.appendChild(row);
       });

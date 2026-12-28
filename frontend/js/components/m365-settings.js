@@ -378,7 +378,7 @@ export async function openCloudFolders({ onChange } = {}) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'btn btn-secondary btn-sm';
-      b.style.cssText = `display:block;width:100%;text-align:left;margin:2px 0;${muted ? 'opacity:.7' : ''}`;
+      b.style.cssText = `display:block;width:100%;text-align:start;margin:2px 0;${muted ? 'opacity:.7' : ''}`;
       b.textContent = label;
       b.disabled = disabled;
       if (onClick) b.addEventListener('click', onClick);

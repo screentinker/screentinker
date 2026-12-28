@@ -127,7 +127,7 @@ export function openCanvaPicker({ onImported, folderId = null } = {}) {
       data = await api.get(`/canva/designs?${qs}`);
     } catch (err) { grid.innerHTML = `<p style="color:var(--danger)">${esc(err.message)}</p>`; return; }
     const cards = (data.items || []).map((d) => `
-      <button type="button" class="content-item" data-design="${esc(d.id)}" style="text-align:left;cursor:pointer;padding:0;border:1px solid var(--border);background:var(--bg-card);border-radius:var(--radius)">
+      <button type="button" class="content-item" data-design="${esc(d.id)}" style="text-align:start;cursor:pointer;padding:0;border:1px solid var(--border);background:var(--bg-card);border-radius:var(--radius)">
         <div style="aspect-ratio:16/9;background:var(--bg-secondary);display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:var(--radius) var(--radius) 0 0">
           ${d.thumbnail ? `<img src="${esc(d.thumbnail)}" alt="" style="width:100%;height:100%;object-fit:contain" referrerpolicy="no-referrer">` : ''}
         </div>

@@ -292,7 +292,7 @@ export async function openContentPicker(opts = {}) {
 
     const hidden = kids.length - shown.length;
     if (hidden > 0) {
-      parts.push(`<span style="flex:0 0 auto;align-self:center;color:var(--text-muted);font-size:11px;padding-left:4px"
+      parts.push(`<span style="flex:0 0 auto;align-self:center;color:var(--text-muted);font-size:11px;padding-inline-start:4px"
         >${esc(t('playlist.folders_empty_hidden', { n: hidden }))}</span>`);
     }
     bar.innerHTML = parts.join('');

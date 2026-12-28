@@ -42,7 +42,7 @@ function statusPill(status) {
 }
 
 const STYLE = `<style>.exp-table{width:100%;border-collapse:collapse;font-size:13px}
-  .exp-table th,.exp-table td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+  .exp-table th,.exp-table td{text-align:start;padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
   .exp-table th{color:var(--text-muted);font-weight:500;white-space:nowrap}</style>`;
 
 export async function render(app) {

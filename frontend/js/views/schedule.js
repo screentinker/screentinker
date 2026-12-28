@@ -442,7 +442,7 @@ export async function render(container) {
         </div>
         <div class="modal-footer" style="display:flex;justify-content:space-between;gap:8px">
           <button class="btn btn-danger" id="deleteScheduleBtn" ${canWrite() ? '' : 'hidden'} style="display:none">${t('common.delete')}</button>
-          <div style="display:flex;gap:8px;margin-left:auto">
+          <div style="display:flex;gap:8px;margin-inline-start:auto">
             <button class="btn btn-secondary" data-close-modal="scheduleModal">${t('common.cancel')}</button>
             <button class="btn btn-primary" id="saveScheduleBtn" ${canWrite() ? '' : 'hidden'}>${t('common.save')}</button>
           </div>
@@ -1411,7 +1411,7 @@ export async function render(container) {
     items.forEach(([label, fn]) => {
       const b = document.createElement('button');
       b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = label;
-      b.style.cssText = 'display:block;width:100%;text-align:left;padding:7px 10px;border-radius:var(--radius);cursor:pointer;color:var(--text-primary);background:transparent;border:0;font:inherit';
+      b.style.cssText = 'display:block;width:100%;text-align:start;padding:7px 10px;border-radius:var(--radius);cursor:pointer;color:var(--text-primary);background:transparent;border:0;font:inherit';
       b.onmouseenter = () => { b.style.background = 'var(--bg-card-hover)'; };
       b.onmouseleave = () => { b.style.background = ''; };
       b.onclick = () => { menu.remove(); fn(); };

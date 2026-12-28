@@ -37,7 +37,7 @@ export async function mountEmailChange(el) {
   el.innerHTML = `
     ${pending ? `<p role="status" data-email-pending style="font-size:12px;margin:4px 0 6px;color:var(--text-secondary)">
       ${esc(t('email_change.pending', { email: pending.email }))}
-      <button type="button" class="btn btn-secondary btn-sm" data-email-cancel style="margin-left:6px">${esc(t('email_change.cancel'))}</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-email-cancel style="margin-inline-start:6px">${esc(t('email_change.cancel'))}</button>
     </p>` : ''}
     <button type="button" class="btn btn-secondary btn-sm" data-email-change style="margin-top:4px">${esc(t('email_change.button'))}</button>`;
   el.querySelector('[data-email-change]').addEventListener('click', () => openEmailChangeDialog(info, () => mountEmailChange(el)));

@@ -66,7 +66,7 @@ async function renderAlerts() {
 
   el.innerHTML = `
     ${rollups.map((r) => `
-      <div style="border-left:3px solid var(--warning,#f59e0b);padding:10px 12px;margin-bottom:10px;background:var(--bg-card)">
+      <div style="border-inline-start:3px solid var(--warning,#f59e0b);padding:10px 12px;margin-bottom:10px;background:var(--bg-card)">
         <strong>${esc(t('activity.alerts.check_self'))}</strong>
         <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${esc(r.summary)}</div>
       </div>`).join('')}

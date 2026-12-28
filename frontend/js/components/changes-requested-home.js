@@ -42,13 +42,13 @@ export async function mountChangesRequested(host, { hrefFor = itemHref, moreHref
   const card = document.createElement('div');
   card.className = 'card';
   card.setAttribute('role', 'status');
-  card.style.cssText = 'margin:0 0 16px;padding:12px 16px;border-left:4px solid var(--warning,#d97706)';
+  card.style.cssText = 'margin:0 0 16px;padding:12px 16px;border-inline-start:4px solid var(--warning,#d97706)';
   const title = document.createElement('div');
   title.style.cssText = 'font-weight:600;margin-bottom:6px';
   title.textContent = t('changes_home.title', { n: list.length });
   card.appendChild(title);
   const ul = document.createElement('ul');
-  ul.style.cssText = 'margin:0;padding-left:18px;font-size:13px';
+  ul.style.cssText = 'margin:0;padding-inline-start:18px;font-size:13px';
   for (const s of list.slice(0, max)) {
     const li = document.createElement('li');
     const a = document.createElement('a');

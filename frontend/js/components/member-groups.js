@@ -71,7 +71,7 @@ export async function renderMemberGroups(el) {
       <td>${esc(who)}</td>
       <td>${ro.length ? esc(tn('member_groups.n_hidden', ro.length)) : ''}</td>
       <td>${esc(tn('member_groups.n_hidden', g.hidden_pages.filter((p) => !p.startsWith('plugin:')).length))}${g.hidden_pages.some((p) => p.startsWith('plugin:')) ? `<div style="font-size:12px;color:var(--text-muted)">${esc(tn('member_groups.n_plugin_rules', g.hidden_pages.filter((p) => p.startsWith('plugin:')).length))}</div>` : ''}${g.plugin_pages_default === 'hide' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.plus_unlisted_plugins'))}</div>` : ''}</td>
-      <td style="white-space:nowrap;text-align:right">
+      <td style="white-space:nowrap;text-align:end">
         <button type="button" class="btn btn-secondary btn-sm" data-mg-edit="${esc(g.id)}">${esc(t('common.edit'))}</button>
         <button type="button" class="btn btn-secondary btn-sm" data-mg-del="${esc(g.id)}">${esc(t('common.delete'))}</button>
       </td>

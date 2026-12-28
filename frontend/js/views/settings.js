@@ -426,7 +426,7 @@ export async function render(container) {
       <h3>${t('settings.platform_moved_title')}</h3>
       <p style="font-size:13px;color:var(--text-secondary);margin:0 0 12px">${t('settings.platform_moved_desc')}</p>
       <a class="btn btn-secondary btn-sm" href="#/platform/users">${t('settings.platform_moved_users')} &rarr;</a>
-      <a class="btn btn-secondary btn-sm" href="#/platform/overview" style="margin-left:6px">${t('settings.platform_moved_overview')} &rarr;</a>
+      <a class="btn btn-secondary btn-sm" href="#/platform/overview" style="margin-inline-start:6px">${t('settings.platform_moved_overview')} &rarr;</a>
     </div>
     ` : ''}
 
@@ -446,7 +446,7 @@ export async function render(container) {
         <div class="form-group"><label>${t('settings.custom_css')}</label><textarea id="wlCustomCss" class="input" rows="3" style="font-family:monospace;font-size:12px" placeholder=":root { --accent: #ff6600; }"></textarea></div>
         <div class="form-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="wlHideBranding"> ${t('settings.hide_branding')}</label></div>
         <button class="btn btn-primary btn-sm" id="saveWhiteLabelBtn">${t('settings.save_branding')}</button>
-        <button class="btn btn-secondary btn-sm" id="previewWhiteLabelBtn" style="margin-left:8px">${t('settings.preview')}</button>
+        <button class="btn btn-secondary btn-sm" id="previewWhiteLabelBtn" style="margin-inline-start:8px">${t('settings.preview')}</button>
       </div>
     </div>
     ` : ''}
@@ -469,7 +469,7 @@ export async function render(container) {
     <div class="settings-section">
       <h3>${t('settings.setup_guide')}</h3>
       <div style="color:var(--text-secondary);font-size:13px;line-height:1.8">
-        <ol style="padding-left:20px;list-style:decimal">
+        <ol style="padding-inline-start:20px;list-style:decimal">
           <li>${t('settings.setup_step_1')}</li>
           <li>${t('settings.setup_step_2_prefix')} <code style="background:var(--bg-input);padding:2px 6px;border-radius:4px">${serverUrl}</code></li>
           <li>${t('settings.setup_step_3')}</li>
@@ -844,7 +844,7 @@ export async function render(container) {
     el.innerHTML = `
       <div class="table-wrap">
       <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:640px">
-        <thead><tr style="border-bottom:1px solid var(--border);text-align:left">
+        <thead><tr style="border-bottom:1px solid var(--border);text-align:start">
           ${['col_token', 'col_name', 'col_workspace', 'col_created_by', 'col_last_used', 'col_status'].map((k) => `<th style="padding:8px 12px;color:var(--text-muted);font-weight:500">${esc(t('apitoken.' + k))}</th>`).join('')}
           <th></th></tr></thead>
         <tbody>
@@ -856,7 +856,7 @@ export async function render(container) {
               <td style="padding:10px 12px">${esc(tok.created_by ? (tok.created_by.name || tok.created_by.email) : t('apitoken.creator_gone'))}</td>
               <td style="padding:10px 12px">${tok.last_used_at ? esc(fmtTokenDate(tok.last_used_at)) : esc(t('apitoken.never'))}</td>
               <td style="padding:10px 12px${tok.status === 'stopped' ? ';color:var(--danger)' : ''}" ${tok.status === 'stopped' ? `title="${esc(t('apitoken.status_stopped_hint'))}"` : ''}>${esc(statusText(tok.status))}</td>
-              <td style="padding:10px 12px;text-align:right">${tok.status === 'revoked' ? '' : `<button class="btn btn-secondary btn-sm org-revoke-token-btn" data-id="${esc(String(tok.id))}">${esc(t('apitoken.revoke'))}</button>`}</td>
+              <td style="padding:10px 12px;text-align:end">${tok.status === 'revoked' ? '' : `<button class="btn btn-secondary btn-sm org-revoke-token-btn" data-id="${esc(String(tok.id))}">${esc(t('apitoken.revoke'))}</button>`}</td>
             </tr>`).join('')}
         </tbody>
       </table>
@@ -883,7 +883,7 @@ export async function render(container) {
       <div class="table-wrap">
       <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:560px">
         <thead>
-          <tr style="border-bottom:1px solid var(--border);text-align:left">
+          <tr style="border-bottom:1px solid var(--border);text-align:start">
             <th style="padding:8px 12px;color:var(--text-muted);font-weight:500">${t('apitoken.col_token')}</th>
             <th style="padding:8px 12px;color:var(--text-muted);font-weight:500">${t('apitoken.col_name')}</th>
             <th style="padding:8px 12px;color:var(--text-muted);font-weight:500">${t('apitoken.col_scope')}</th>
@@ -903,7 +903,7 @@ export async function render(container) {
                   : ''}</td>
               <td style="padding:10px 12px">${esc(fmtTokenDate(tok.created_at))}</td>
               <td style="padding:10px 12px">${tok.last_used_at ? esc(fmtTokenDate(tok.last_used_at)) : t('apitoken.never')}</td>
-              <td style="padding:10px 12px;white-space:nowrap;text-align:right">
+              <td style="padding:10px 12px;white-space:nowrap;text-align:end">
                 ${tok.revoked_at
                   ? `<span style="color:var(--text-muted);font-size:12px">${t('apitoken.revoked')}</span>`
                   : `${tok.scope === 'agency' ? `<button class="btn btn-secondary btn-sm edit-targets-btn" data-id="${esc(String(tok.id))}" data-targets="${esc((tok.targets || []).map(p => p.id).join(','))}">${t('apitoken.edit_targets')}</button> <button class="btn btn-secondary btn-sm edit-folder-btn" data-id="${esc(String(tok.id))}" data-folder="${esc(String(tok.upload_folder_id || ''))}">${t('apitoken.edit_folder')}</button> ` : ''}<button class="btn btn-secondary btn-sm revoke-token-btn" data-id="${esc(String(tok.id))}">${t('apitoken.revoke')}</button>`}
@@ -1204,7 +1204,7 @@ export async function render(container) {
     function showDisabled() {
       paint(`
         <p style="${muted};margin-bottom:12px">${t('settings.2fa_desc')}
-          <span style="color:var(--text-secondary);margin-left:6px">${t('settings.2fa_status_off')}</span></p>
+          <span style="color:var(--text-secondary);margin-inline-start:6px">${t('settings.2fa_status_off')}</span></p>
         <button class="btn btn-primary btn-sm" id="enable2faBtn">${t('settings.2fa_enable')}</button>`);
       document.getElementById('enable2faBtn').addEventListener('click', startEnroll);
     }
@@ -1302,7 +1302,7 @@ export async function render(container) {
       paint(`
         <p style="margin-bottom:12px">
           <span style="color:var(--success);font-weight:600">✓ ${t('settings.2fa_status_on')}</span>
-          <span style="${muted};margin-left:10px">${t('settings.2fa_recovery_remaining', { n: remaining })}</span></p>
+          <span style="${muted};margin-inline-start:10px">${t('settings.2fa_recovery_remaining', { n: remaining })}</span></p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-secondary btn-sm" id="regen2faBtn">${t('settings.2fa_recovery_regenerate')}</button>
           <button class="btn btn-danger btn-sm" id="disable2faBtn">${t('settings.2fa_disable')}</button>
@@ -1371,7 +1371,7 @@ export async function render(container) {
     const rows = st.passkeys.map((p) => `
       <div class="passkey-row" data-id="${esc(p.id)}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)">
         <div style="flex:1;min-width:180px">
-          <div style="font-weight:500">${esc(p.name)}${p.backed_up ? ` <span style="${muted};margin-left:6px">${esc(t('passkey.synced'))}</span>` : ''}</div>
+          <div style="font-weight:500">${esc(p.name)}${p.backed_up ? ` <span style="${muted};margin-inline-start:6px">${esc(t('passkey.synced'))}</span>` : ''}</div>
           <div style="${muted}">${esc(t('passkey.added_on', { date: fmt(p.created_at) }))} · ${esc(p.last_used_at ? t('passkey.last_used', { date: fmt(p.last_used_at) }) : t('passkey.never_used'))}</div>
         </div>
         <button class="btn btn-secondary btn-sm" data-pk-rename>${esc(t('passkey.rename'))}</button>
