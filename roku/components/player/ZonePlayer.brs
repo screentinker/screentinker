@@ -181,6 +181,27 @@ function cfgOf(key as string) as dynamic
     return cfg[key]
 end function
 
+' ---- signing: with m.top.safe.mode set, only what was checked is shown (source/lib/safeshow.brs)
+
+function safeMode() as string
+    return ST_Str(m.top.safe, "mode")
+end function
+
+function safeSource(item as object) as object
+    return ST_SafeSource(item, m.top.safe, ST_IsTrue(cfgOf("canVideo")), cfgOf("tzTable"), cfgOf("tzTables"))
+end function
+
+' Where an item is played from. "" when it may not be (a checked file that is gone).
+function sourceOf(item as object) as string
+    if safeMode() = "" then return ST_MediaUrl(ST_Str(m.top.config, "serverUrl"), item)
+    return safeSource(item).uri
+end function
+
+' A file was checked, or lost. What is on screen stays; an idle zone starts.
+sub onSafe()
+    if safeMode() <> "" then onRecheckFire()
+end sub
+
 function eligibility() as object
     items = m.top.items
     allows = []
@@ -192,7 +213,12 @@ function eligibility() as object
         if ok then ok = not ST_IsOff(it.enabled)
         if ok then
             ok = ST_ItemKind(it) <> "skip"
-            if not ok then logSkipOnce(it)
+            if not ok then logSkipOnce(it, "")
+        end if
+        if ok and safeMode() <> "" then
+            src = safeSource(it)
+            ok = src.state = "show"
+            if src.state = "never" then logSkipOnce(it, src.why)
         end if
         if ok then ok = not m.failedThisRound.DoesExist(ST_ItemIdentity(it))
         if ok then ok = ST_ItemScheduleActive(it, now, tz)
@@ -203,12 +229,13 @@ end function
 
 ' Say once per item why it never plays (an Ogg audio file, an RTSP camera...), instead of on every
 ' eligibility pass (each advance and every 30 s recheck).
-sub logSkipOnce(it as object)
-    id = ST_ItemIdentity(it)
+sub logSkipOnce(it as object, because as string)
+    id = ST_ItemIdentity(it) + because
     if m.skipLogged.DoesExist(id) then return
     m.skipLogged[id] = true
     why = "this Roku cannot play it"
     if ST_IsOggAudio(it) then why = "Ogg/Opus audio is not supported by the Roku media player; upload MP3, M4A, WAV or FLAC instead"
+    if because <> "" then why = because
     ST_Log(m.top.id, "skipping " + ST_Str(it, "filename", ST_Str(it, "mime_type")) + " (" + ST_Str(it, "mime_type") + "): " + why)
 end sub
 
@@ -355,12 +382,12 @@ sub playIndex(i as integer)
     ST_Log(m.top.id, "show " + m.top.status)
     if kind = "image" then
         stopVideo()
-        loadIntoBack(ST_MediaUrl(ST_Str(m.top.config, "serverUrl"), item), fitOf(item))
+        loadIntoBack(sourceOf(item), fitOf(item))
         armAdvance(durationOf(item, 10))
     else if kind = "raster" and startNativeClock(item) then
         stopVideo()
         armAdvance(durationOf(item, 15))
-    else if kind = "raster" then
+    else if kind = "raster" and safeMode() = "" then
         stopVideo()
         requestRaster(item)
         startQueueWatch(item)
@@ -602,7 +629,7 @@ end sub
 ' ---------------------------------------------------------------- video
 
 sub playVideo(item as object, kind as string)
-    url = ST_MediaUrl(ST_Str(m.top.config, "serverUrl"), item)
+    url = sourceOf(item)
     if url = "" then
         if m.current = invalid then return
         if kind = "audio" then itemFailed("An audio file has no address to play from.") else itemFailed("A video has no address to play from.")
@@ -614,7 +641,8 @@ sub playVideo(item as object, kind as string)
     c.streamFormat = ST_StreamFormat(item)
     if kind = "stream" then c.live = true
     subs = ST_Str(item, "subtitle_url")
-    if subs <> "" then
+    ' the server's subtitle file has no signed fingerprint
+    if subs <> "" and safeMode() = "" then
         c.subtitleTracks = [{ Language: ST_Str(item, "subtitle_lang", "und"), TrackName: subs }]
         if ST_IsTrue(item.captions_enabled) then m.video.globalCaptionMode = "On" else m.video.globalCaptionMode = "Off"
     end if
@@ -722,11 +750,14 @@ sub showIdle()
     m.advance.control = "stop"
     m.refresh.control = "stop"
     dc = cfgOf("defaultContent")
+    if ST_IsAA(dc) and safeMode() <> "" then
+        if safeSource(dc).state <> "show" then dc = invalid
+    end if
     if ST_IsAA(dc) then
         kind = ST_ItemKind(dc)
         if kind = "image" then
             stopVideo()
-            loadIntoBack(ST_MediaUrl(ST_Str(m.top.config, "serverUrl"), dc), fitOf(dc))
+            loadIntoBack(sourceOf(dc), fitOf(dc))
             return
         else if (kind = "video" or kind = "audio") and ST_IsTrue(cfgOf("canVideo")) then
             m.eligibleCount = 1
@@ -744,31 +775,10 @@ end sub
 
 ' ---------------------------------------------------------------- native clock widget
 
-' The offsets for a clock's zone: the screen's table, a payload tz_tables entry, or UTC for a clock
-' with no zone (as renderClock() does). invalid when this player cannot know them — then the clock
-' is a server frame instead.
-function clockTable(zone as string) as dynamic
-    if zone = "" or zone = "UTC" or zone = "Etc/UTC" then return { zone: "UTC", spans: [{ from_ms: 0&, offset_min: 0 }] }
-    t = cfgOf("tzTable")
-    if ST_IsAA(t) and ST_Str(t, "zone") = zone then return t
-    all = cfgOf("tzTables")
-    if ST_IsAA(all) and ST_IsAA(all[zone]) then return all[zone]
-    return invalid
-end function
-
 function startNativeClock(item as object) as boolean
     if ST_Str(item, "widget_type") <> "clock" then return false
-    c = item.widget_config
-    if ST_IsString(c) then c = ParseJson(c)
-    if not ST_IsAA(c) then c = {}
-    ' English only: other locales' month and day names come from Intl on the server.
-    loc = LCase(ST_Str(c, "locale"))
-    if loc = "" then
-        di = CreateObject("roDeviceInfo")
-        loc = LCase(di.GetCurrentLocale())
-    end if
-    if loc <> "" and Left(loc, 2) <> "en" then return false
-    table = clockTable(ST_Str(c, "timezone"))
+    c = ST_ClockConfig(item)
+    table = ST_ClockTable(item, cfgOf("tzTable"), cfgOf("tzTables"))
     if table = invalid then return false
 
     m.clockCfg = {
