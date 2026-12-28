@@ -12264,4 +12264,7 @@ export default {
   'browser_key.refused': "This browser was rejected, so new content you add here will not reach your screens. If that was a mistake, ask your administrator.",
   'browser_key.joining': "Someone in your organization has to let you publish first. We sent them an email.",
   'browser_key.nokey': "This browser cannot be approved here because the page is not opened over https. New content you add will not reach your screens.",
+  'browser_key.extra': "New in what you just saved, but not added by you ({n}): {names}. It reaches your screens only if you allow it.",
+  'browser_key.allow': "Allow",
+  'browser_key.failed': "This browser could not be registered ({error}). New content you add here will not reach your screens. Please tell your administrator.",
 };

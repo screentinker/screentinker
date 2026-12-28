@@ -70,7 +70,7 @@ test('watching refuses nothing, and says what it would have held', async () => {
 test('on: new content is held until the browser that added it signs, then it goes out by itself', async () => {
   const id = await upload(ann); await must(ann.token, 'POST', `/api/playlists/${list}/items`, { content_id: id }); const n = scr.got.length; await must(ann.token, 'POST', `/api/playlists/${list}/publish`);
   assert.ok(await until(() => scr.got.length > n)); assert.ok(!signedIds(scr).includes(id), 'not signed yet');
-  assert.ok(await annB.saved([list]) >= 1); assert.ok(await until(() => signedIds(scr).includes(id)), 'signed and sent again');
+  assert.ok(await annB.saved([list, id]) >= 1); assert.ok(await until(() => signedIds(scr).includes(id)), 'signed and sent again');
 });
 test('reordering and removing what is already known needs no browser', async () => {
   const items = db.prepare('SELECT id, content_id FROM playlist_items WHERE playlist_id = ? ORDER BY sort_order').all(list), n = scr.got.length; await must(ann.token, 'DELETE', `/api/playlists/${list}/items/${items.at(-1).id}`); await must(ann.token, 'POST', `/api/playlists/${list}/publish`);
@@ -78,7 +78,7 @@ test('reordering and removing what is already known needs no browser', async () 
 });
 test('a stolen sign-in without the browser gets nothing signed', async () => {
   const id = await upload(ann); await must(ann.token, 'POST', `/api/playlists/${list}/items`, { content_id: id }); await must(ann.token, 'POST', `/api/playlists/${list}/publish`);
-  const thief = new Browser(ann); assert.equal((await thief.hello()).state, 'waiting'); assert.match(String(await thief.saved([list])), /not approved/); await sleep(300); assert.ok(!signedIds(scr).includes(id));
+  const thief = new Browser(ann); assert.equal((await thief.hello()).state, 'waiting'); assert.match(String(await thief.saved([list, id])), /not approved/); await sleep(300); assert.ok(!signedIds(scr).includes(id));
   const l = await mails(); await must(null, 'POST', '/api/auth/browser-check/confirm', { token: link(l[0], 'reject') }); assert.equal((await thief.hello()).state, 'refused'); assert.equal((await mails()).length, 0, 'a rejected browser cannot ask again');
   assert.equal((await api(null, 'POST', '/api/auth/browser-check/confirm', { token: link(l[0], 'add') })).status, 409, 'rejecting kills the other links'); assert.match(await admin('alerts'), /REJECTED/);
   const item = db.prepare('SELECT id FROM playlist_items WHERE playlist_id = ? AND content_id = ?').get(list, id); await must(ann.token, 'DELETE', `/api/playlists/${list}/items/${item.id}`); await must(ann.token, 'POST', `/api/playlists/${list}/publish`);
@@ -88,7 +88,7 @@ test('"add" keeps the others, "only this one" signs them out, and a late "reject
   const three = new Browser(ann); await three.hello(); const l3 = await mails(); const r = await must(null, 'POST', '/api/auth/browser-check/confirm', { token: link(l3[0], 'new') }); assert.equal(r.browsers, 1); assert.equal((await three.hello()).state, 'ok');
   const id = await upload(ann); assert.match(String(await two.saved([id])), /not approved/); assert.equal((await two.hello()).state, 'waiting', 'has to ask again'); await mails();
   await must(null, 'POST', '/api/auth/browser-check/confirm', { token: link(l3[0], 'reject') }); assert.equal((await three.hello()).state, 'refused'); assert.match(String(await three.saved([id])), /not approved/);
-  const h = await annB.hello(); assert.equal(h.state, 'waiting'); assert.match(await admin('browser-accept ' + h.code), /accepted/); assert.equal((await annB.hello()).state, 'ok', 'by hand, for somebody without mail'); await mails();
+  const h = await annB.hello(); assert.equal(h.state, 'waiting'); assert.match(await admin(`browser-accept ${ann.email} ${h.code}`), /accepted/); assert.equal((await annB.hello()).state, 'ok', 'by hand, for somebody without mail'); await mails();
 });
 test('A HACKED SERVER: content put into the database, and lies about people, addresses and links', async () => { hourLater();
   const bad = c.randomUUID(), before = signedIds(scr), pay = { device: scr.id, payload: { assignments: [{ content_id: bad }] }, facts: { [bad]: { sha256: 'e'.repeat(64), size: 9 } }, owners: { device: ann.org, items: { [bad]: ann.org } } };
@@ -115,12 +115,12 @@ test('a new widget with somebody else\'s code: signed for when it was saved, hel
   assert.ok((await got()).page, 'not signed yet'); assert.ok(await annB.saved([w.id]) >= 1); assert.ok((await got()).signed, 'signed after her browser said so');
   db.prepare('UPDATE widgets SET config = ? WHERE id = ?').run(JSON.stringify({ html: '<script>evil()</script>', text: '<script>evil()</script>' }), w.id); const after = await got(); assert.ok(after.page || !/evil\(\)<\/script>/.test(JSON.parse(after.signed.m).html), 'code changed in the database is not signed');
 });
-test('a passkey vouches for a new browser in the same touch as the sign-in', async () => { hourLater();
+test('a passkey alone does not let another browser in: the server picks which one it is asked about', async () => { hourLater();
   const auth = new SoftAuthenticator({ origin: ORIGIN, rpId: 'localhost' }), P = '/api/auth/passkeys', o = await must(ann.token, 'POST', P + '/register/options', { password: PW }), made = auth.create(o.options), v = await must(ann.token, 'POST', P + '/register/verify', { challenge_id: o.challenge_id, response: made.response });
   assert.ok(v.vouch); const login = async (b, opt = {}) => { const q = await must(null, 'POST', P + '/login/options', { browser: opt.bind || b.pub }), response = auth.get(q.options, made.cred); return must(null, 'POST', P + '/login/verify', { challenge_id: q.challenge_id, response, browser: { pub: b.pub, nonce: q.nonce, agent: 'Safari on Mac' } }); };
   const early = new Browser(ann); early.user = { ...ann, token: (await login(early)).token }; assert.equal((await early.hello()).state, 'waiting', 'a passkey the signer has not heard of counts for nothing'); await mails();
   await must(ann.token, 'POST', '/api/auth/browser-check/proof', annB.note(undefined, undefined, { passkey: v.vouch })); assert.match((await mails())[0].subject, /passkey was added/);
-  const mac = new Browser(ann); mac.user = { ...ann, token: (await login(mac)).token }; assert.equal((await mac.hello()).state, 'ok'); const l = await mails(); assert.equal(l.length, 1); assert.match(l[0].subject, /was added/); assert.ok(link(l[0], 'reject') && !link(l[0], 'add'));
+  const mac = new Browser(ann); mac.user = { ...ann, token: (await login(mac)).token }; assert.equal((await mac.hello()).state, 'waiting'); const l = await mails(); assert.equal(l.length, 1); assert.match(l[0].subject, /Approve a new browser/); assert.ok(link(l[0], 'reject') && link(l[0], 'add'));
   const other = new Browser(ann); other.user = { ...ann, token: (await login(other, { bind: mac.pub })).token }; assert.equal((await other.hello()).state, 'waiting', 'the touch counts only for the key it was made for'); await mails();
   await must(null, 'POST', '/api/auth/browser-check/confirm', { token: link(l[0], 'reject') }); assert.equal((await mac.hello()).state, 'refused');
 });
@@ -164,6 +164,46 @@ test('an API key a customer made vouches for what comes in with it, and only for
 test('keys that were there before are learned while watching, and not once it is on', async () => {
   const d = tmp + '/w'; fs.mkdirSync(d); const got = [], b = Browsers.make({ file: d + '/p.json', log() {}, alarm() {}, learn: (o, t) => got.push([o, t]), orgSeen: () => true }), h = c.createHash('sha256').update('st_old').digest('hex'); b.admin['browser-links']('https://x.example'); b.admin['browser-check']('watch');
   b.people({ list: [{ user: 'u', email: 'u@x.example', orgs: ['o'], keys: [{ hash: h, org: 'o' }, { hash: c.createHash('sha256').update('st_other').digest('hex'), org: 'not-theirs' }] }] }); assert.ok(b.keyProof({ key: 'st_old', things: ['c:a:b'] }).ok); assert.deepEqual(got, [['o', ['c:a:b']]]); assert.throws(() => b.keyProof({ key: 'st_other', things: ['c:a:b'] }), /do not know/);
+});
+const alone = (name, more = {}) => { const d = `${tmp}/${name}`; fs.mkdirSync(d, { recursive: true }); const b = Browsers.make({ file: d + '/p.json', log() {}, alarm() {}, learn() {}, orgSeen: () => true, passkey: async () => true, now, ...more }); b.admin['browser-links']('https://x.example'); b.admin['browser-check']('watch'); return b; };
+const meet = (b, br, more = {}) => b.hello({ user: br.user.id, email: br.user.email, orgs: ['o'], pub: br.pub, sig: br.sign('browser', JSON.stringify([br.user.id, br.kid])), ...more });
+const U = (id) => ({ id, email: id + '@x.example' }), touch = (n) => ({ nonce: n, response: { id: 'pk' } }), PK = [{ id: 'pk', pk: 'cGs', rp: 'x.example' }];
+test('a passkey lets in the first browser, once per touch, and one that was away for months', async () => {
+  let at = 1e12; const b = alone('pk', { now: () => at }), one = new Browser(U('u')), two = new Browser(U('u')); b.people({ list: [{ user: 'u', email: 'u@x.example', orgs: ['o'], passkeys: PK }] });
+  assert.equal((await meet(b, one, { touch: touch('n1') })).state, 'ok'); assert.equal((await meet(b, two, { touch: touch('n2') })).state, 'waiting');
+  at += 130 * 86400e3; assert.equal((await meet(b, one, { touch: touch('n1') })).state, 'waiting', 'an old touch, played again'); assert.equal((await meet(b, one, { touch: touch('n3') })).state, 'ok');
+});
+test('a rejected browser stays rejected, also when many others come after it', async () => {
+  const b = alone('rej'), bad = new Browser(U('u')); await meet(b, bad); const m = JSON.parse(b.admin.outbox()), t = link(m, 'reject'); b.press({ token: t });
+  for (let i = 0; i < 25; i++) await meet(b, new Browser(U('u'))); const h = await meet(b, bad, { touch: touch('x') }); assert.equal(h.state, 'refused'); assert.ok(!b.admin.browsers().includes(h.code), 'it was pushed off the list');
+  assert.match(b.admin['browser-accept']('u@x.example ' + h.code), /may ask again/); assert.equal((await meet(b, bad)).state, 'waiting'); assert.match(b.admin['browser-accept']('u ' + h.code), /accepted/); assert.equal((await meet(b, bad)).state, 'ok');
+  assert.match(b.admin['browser-accept']('v ' + h.code), /^use:/); assert.match(b.admin['browser-accept'](h.code), /^use:/, 'the person has to be named');
+});
+test('people are learned once each, and never again after it was on', async () => {
+  const b = alone('ppl'), one = new Browser(U('u')); await meet(b, one); const say = (email, passkeys = []) => b.people({ list: [{ user: 'u', email, orgs: ['o'], passkeys }] });
+  say('evil@evil.example', PK); assert.match(b.admin.people(), /^u@x\.example/); assert.match(b.admin.people(), /passkeys: 1/); say('evil@evil.example', [{ id: 'evil', pk: 'cGs', rp: 'x.example' }]); assert.match(b.admin.people(), /passkeys: 1/);
+  b.press({ token: link(JSON.parse(b.admin.outbox()), 'add') }); assert.match(b.admin['browser-check']('on'), /is on.*1 people \(1 with an approved browser\), 1 passkeys/); b.admin['browser-check']('watch'); assert.throws(() => say('u@x.example'), /is or was on/);
+  assert.deepEqual((await meet(b, new Browser(U('ghost')))).joining, ['o'], 'and nobody joins a customer by the word of the server'); b.admin['browser-relearn'](); assert.ok(say('u@x.example').ok);
+});
+test('an address without a dot, and somebody in very many organizations, are not turned away', async () => {
+  const b = alone('odd'), u = { id: 'r', email: 'admin@localhost' }; assert.equal((await meet(b, new Browser(u), { orgs: Array.from({ length: 900 }, (_, i) => 'o' + i) })).state, 'waiting');
+});
+test('something slipped into a playlist is not waved through by the next save: it is named, and asked about', async () => {
+  hourLater(); const mine = await upload(ann), slipped = await upload(ann); db.prepare("UPDATE content SET filename = 'slipped.png' WHERE id = ?").run(slipped); for (const id of [mine, slipped]) await must(ann.token, 'POST', `/api/playlists/${list}/items`, { content_id: id });
+  const ask = (ids) => must(ann.token, 'POST', '/api/auth/browser-check/missing', { ids }), r = await ask([list, mine]); assert.ok(r.things.length && r.things.every((t) => t.includes(mine))); const x = r.extra.find((e) => e.thing.includes(slipped)); assert.equal(x.name, 'slipped.png');
+  await must(ann.token, 'POST', '/api/auth/browser-check/proof', annB.note(ann.org, r.things)); await must(ann.token, 'POST', `/api/playlists/${list}/publish`); await sleep(800); assert.ok(!signedIds(scr).includes(slipped));
+  const again = await ask([list]); await must(ann.token, 'POST', '/api/auth/browser-check/proof', annB.note(ann.org, again.extra.map((e) => e.thing))); assert.ok(await until(() => signedIds(scr).includes(slipped) && signedIds(scr).includes(mine))); assert.equal((await ask([list])).extra, undefined);
+});
+test('a web address counts with everything behind the question mark', async () => {
+  const id = c.randomUUID(), pay = (u) => ({ org: ann.org, payload: { x: { content_id: id, remote_url: u } }, facts: {} }), a = 'https://w.example/p?page=1'; assert.ok((await sock('/proof', annB.note(ann.org, (await sock('/missing', pay(a))).missing))).ok);
+  assert.deepEqual((await sock('/missing', pay(a))).missing, []); assert.deepEqual((await sock('/missing', pay('https://w.example/p?page=2'))).missing, ['u:https://w.example/p?page=2']);
+});
+test('an API key taken back in any way is forgotten by the signer', async () => {
+  const sha = (t) => c.createHash('sha256').update(t).digest('hex'), k = await must(ann.token, 'POST', '/api/tokens', { name: 'k', scope: 'write' }), stays = await must(ann.token, 'POST', '/api/tokens', { name: 'k2', scope: 'write' }); hourLater();
+  for (const x of [k, stays]) assert.ok((await sock('/proof', annB.note(ann.org, undefined, { key: sha(x.token) }))).ok); await mails();
+  db.prepare("UPDATE api_tokens SET revoked_at = strftime('%s','now') WHERE id = ?").run(k.id);
+  const run = await new Promise((ok) => { let t = ''; const p = spawn(process.execPath, ['-e', "require('./lib/content-signing').dropDeadKeys().then((n)=>{console.log('gone '+n);process.exit(0)},(e)=>{console.log(e.stack);process.exit(1)})"], { cwd: path.join(__dirname, '..'), env: { ...process.env, DATA_DIR: tmp + '/data', SELF_HOSTED: 'true', NODE_ENV: 'test', SIGNER_SOCKET: SOCK } }); for (const s of [p.stdout, p.stderr]) s.on('data', (d) => (t += d)); p.on('exit', () => ok(t)); });
+  assert.match(run, /gone [1-9]/); const { keys } = await sock('/keys', {}); assert.ok(!keys.includes(sha(k.token)) && keys.includes(sha(stays.token)));
 });
 test('plain http: the check cannot be turned on there', () => { const b = Browsers.make({ file: tmp + '/h.json', log() {}, alarm() {}, learn() {}, orgSeen() {} }); assert.match(b.admin['browser-links']('http://192.168.1.5:3001'), /needs https/); assert.match(b.admin['browser-check']('watch'), /first say which address/); assert.equal(b.mode(), 'off'); });
 test('a warning comes at half the limit, before anything is held', async () => {

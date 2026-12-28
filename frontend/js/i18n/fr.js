@@ -11875,4 +11875,7 @@ export default {
   'browser_key.refused': "Ce navigateur a été refusé : le nouveau contenu ajouté ici n'atteindra pas vos écrans. Si c'est une erreur, contactez votre administrateur.",
   'browser_key.joining': "Une personne de votre organisation doit d'abord vous autoriser à publier. Nous lui avons envoyé un e-mail.",
   'browser_key.nokey': "Ce navigateur ne peut pas être approuvé ici, car la page n'est pas ouverte en https. Le nouveau contenu n'atteindra pas vos écrans.",
+  'browser_key.extra': "Nouveau dans ce que vous venez d'enregistrer, mais pas ajouté par vous ({n}) : {names}. Cela n'atteindra vos écrans que si vous l'autorisez.",
+  'browser_key.allow': "Autoriser",
+  'browser_key.failed': "Ce navigateur n'a pas pu être enregistré ({error}). Le nouveau contenu ajouté ici n'atteindra pas vos écrans. Prévenez votre administrateur.",
 };

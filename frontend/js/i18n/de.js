@@ -11926,4 +11926,7 @@ export default {
   'browser_key.refused': "Dieser Browser wurde abgelehnt. Neue Inhalte, die Sie hier hinzufügen, erreichen Ihre Bildschirme nicht. Falls das ein Versehen war, fragen Sie Ihren Administrator.",
   'browser_key.joining': "Jemand in Ihrer Organisation muss Ihnen zuerst das Veröffentlichen erlauben. Wir haben eine E-Mail geschickt.",
   'browser_key.nokey': "Dieser Browser kann hier nicht bestätigt werden, weil die Seite nicht über https geöffnet ist. Neue Inhalte erreichen Ihre Bildschirme nicht.",
+  'browser_key.extra': "Neu in dem, was Sie gerade gespeichert haben, aber nicht von Ihnen hinzugefügt ({n}): {names}. Es erreicht Ihre Bildschirme nur, wenn Sie es erlauben.",
+  'browser_key.allow': "Erlauben",
+  'browser_key.failed': "Dieser Browser konnte nicht registriert werden ({error}). Neue Inhalte, die Sie hier hinzufügen, erreichen Ihre Bildschirme nicht. Bitte informieren Sie Ihren Administrator.",
 };

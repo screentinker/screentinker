@@ -1109,7 +1109,6 @@ router.get('/:id/render', (req, res) => {
     const send = res.send.bind(res), host = String(req.get('x-st-look-host') || req.get('host') || '').toLowerCase();
     res.send = (body) => { if (typeof body !== 'string' || res.statusCode !== 200) return send(body); res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' }); return send(JSON.stringify({ html: require('../lib/widget-inline').inlineOwnScripts(body, `${req.protocol}://${host}`), self: host })); };
   } else if (req.query.proof === '1' && process.env.SIGNER_SOCKET) {
-    require('../lib/content-signing').noteOwnHost(String(req.get('host') || '').toLowerCase());
     const send = res.send.bind(res);
     res.send = (body) => {
       if (typeof body !== 'string' || res.statusCode !== 200) return send(body);

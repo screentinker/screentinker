@@ -55,10 +55,13 @@ own keys in the four files named in `ops/check-player-keys.py`.
 ## The browser check (optional, off until you turn it on)
 
 Without it the signer signs new content up to its limits, whoever put it there. With it, content that is new for a customer is signed only
-when an approved browser of one of that customer's people signed for it. Nobody clicks anything for that: it happens on every save.
+when an approved browser of one of that customer's people signed for it. Nobody clicks anything for that: it happens on every save. Only when
+what was saved also holds something new that this person did not put there, the dashboard names it and asks first.
 
 The first time somebody uses a new browser they get an email with three links: **add** this browser, use **only** this one, or **reject** it.
-Signing in with a passkey the signer knows approves the browser right away. Reordering, scheduling and removing need no browser.
+Signing in with a passkey the signer knows approves somebody's very first browser right away, and one that was approved before but not
+used for months. Every other new browser waits for the email: the server chooses which browser a passkey is asked about, so a hacked one
+could name its own. A rejected browser stays rejected. Reordering, scheduling and removing need no browser.
 
 1. `browser-links https://your.server`: where the links in the emails open. Only you can set this, not the server. It has to be https. A server
    on plain http does not get this check, and everything there goes on as before.
@@ -66,12 +69,15 @@ Signing in with a passkey the signer knows approves the browser right away. Reor
    ScreenTinker server can open**: a hacked server would read the links there and approve itself. Use a separate account that can only send.
 3. `browser-check watch`. Nothing is refused yet. The signer learns who works for which customer, and people approve their browsers.
    Its log says `NO BROWSER yet` for everything it would have held.
-4. After some weeks: a fresh `backup`, then `browser-check on`.
+4. After some weeks: a fresh `backup`, then `browser-check on`. It says how many people, passkeys and
+   API keys it learned from the server: look through `people` once. From then on nobody is added that way, also not after an `off`.
 
 | When | Do |
 |---|---|
 | Anything goes wrong | `browser-check off`. Everything is signed as before, at once. |
-| Somebody cannot get at their email | Call them, compare the code on their screen, `browser-accept ABC-123`. `browsers` lists all. |
+| Somebody cannot get at their email | Call them, compare the code on their screen, `browser-accept their@address ABC-123`. `browsers` lists all. |
+| The check was off for a long time | `browser-check watch`, `browser-relearn`, and after some weeks `browser-check on`. |
+| An API key was taken back | Nothing. The signer forgets it within ten minutes, also when an account was disabled or deleted. |
 | Somebody's address changed | `person-email <user id> <address>`. Until then mail goes to the old one, on purpose. |
 | A customer adds content through the API | Nothing. Their API key vouches for it, for that customer only: the signer knows the fingerprint of every key an approved browser created, and of those that existed during `watch`. |
 | A customer adds content by plugin or synced folder | `browser-auto <organization id>`: no browser needed, the ordinary limits stay. |

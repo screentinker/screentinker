@@ -12041,4 +12041,7 @@ export default {
   'browser_key.refused': "Este navegador fue rechazado, así que el contenido nuevo que añadas aquí no llegará a tus pantallas. Si fue un error, consulta a tu administrador.",
   'browser_key.joining': "Alguien de tu organización tiene que permitirte publicar primero. Le enviamos un correo.",
   'browser_key.nokey': "Este navegador no se puede aprobar aquí porque la página no se abrió con https. El contenido nuevo que añadas no llegará a tus pantallas.",
+  'browser_key.extra': "Nuevo en lo que acabas de guardar, pero no añadido por ti ({n}): {names}. Solo llegará a tus pantallas si lo permites.",
+  'browser_key.allow': "Permitir",
+  'browser_key.failed': "No se pudo registrar este navegador ({error}). El contenido nuevo que añadas aquí no llegará a tus pantallas. Avisa a tu administrador.",
 };
