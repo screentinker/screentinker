@@ -11830,4 +11830,7 @@ export default {
   'browser_key.refused': "Denne nettleseren ble avvist, så nytt innhold du legger til her, når ikke skjermene dine. Spør administratoren din hvis dette var en feil.",
   'browser_key.joining': "Noen i organisasjonen din må først gi deg lov til å publisere. Vi har sendt dem en e-post.",
   'browser_key.nokey': "Denne nettleseren kan ikke godkjennes her fordi siden ikke er åpnet med https. Nytt innhold du legger til, når ikke skjermene dine.",
+  'browser_key.extra': "Nytt i det du nettopp lagret, men ikke lagt til av deg ({n}): {names}. Det når bare skjermene dine hvis du tillater det.",
+  'browser_key.allow': "Tillat",
+  'browser_key.failed': "Denne nettleseren kunne ikke registreres ({error}). Nytt innhold du legger til her, når ikke skjermene dine. Kontakt administratoren din.",
 };

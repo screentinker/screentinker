@@ -117,8 +117,8 @@ case "$verb" in
                | python3 -c 'import json,sys; print((json.load(sys.stdin).get("sha256") or "").lower())' 2>/dev/null || true)
         [[ -n "$want" && "$want" == "$have" ]] && trusted=yes
         # That is only the server's own word, and a hacked server vouches for its own package.
-        # Refused once this screen blocks what is not signed (a signature turned that on), or with
-        # "require_signed_updates": true in the root-owned config. Until then: report only.
+        # Refused with "require_signed_updates": true in the root-owned config, and, once our releases are signed
+        # (RELEASES_ARE_SIGNED in check_update.py), on a screen that blocks what is not signed. Until then: report only.
         must=$(cfg require_signed_updates)
         [[ "$(python3 -I "$(dirname "$(readlink -f "$0")")/screentinker_native/trust/check_update.py" required "$(dirname "$(dirname "$real")")/state.json" 2>/dev/null)" == yes ]] && must=True
         if [[ $trusted == yes ]]; then

@@ -203,6 +203,15 @@ class TrustGuard:
         """Hosted: by our emergency key. Self-hosted: by nobody, unless its own signer named its owner's key."""
         return self.hosted or bool(self._s.get("own_key"))
 
+    @property
+    def heard(self):
+        """A lock service has answered this screen before. Only then is one worth waiting for at a start."""
+        return bool(self._s.get("heard"))
+
+    def answered(self):
+        if not self.heard:
+            self._save(heard=True)
+
     def lock_urls(self, ours):
         """Where to ask for a lock. A self-hosted screen never contacts us, only an address its owner gave."""
         return list(ours) if self.hosted else list(self._s.get("own_urls") or []) if self._s.get("own_key") else []
@@ -221,7 +230,7 @@ class TrustGuard:
         if key != self._s.get("own_key") or urls != self._s.get("own_urls"):
             self._save(own_key=key, own_urls=urls)
 
-    FORGET = dict.fromkeys(("signer", "seq", "org", "org_locked", "org_serial", "org_serial_for", "enforce", "cmd_at", "dev", "own_key", "own_urls"))       # not move_at: an old redirect must stay used up
+    FORGET = dict.fromkeys(("signer", "seq", "org", "org_locked", "org_serial", "org_serial_for", "enforce", "cmd_at", "dev", "own_key", "own_urls", "heard"))       # not move_at: an old redirect must stay used up
 
     def forget_if_asked(self, n):
         """`screentinker-pi forget-signer` raised the number in the root-owned config file."""
@@ -347,7 +356,7 @@ class TrustGuard:
             return bool(own), {"device_id": own}
         if event == "device:heartbeat-ack":     # alive, but it may not set our clock
             return True, {}
-        return event in ("device:throttled", "device:trust-note"), d
+        return event == "device:throttled", d
 
     def _command(self, event, d):
         """Overlays, remote control, screen share, talk, camera, commands: what was SIGNED is what the player gets."""

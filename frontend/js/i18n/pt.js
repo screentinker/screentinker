@@ -12124,4 +12124,7 @@ export default {
   'browser_key.refused': "Este navegador foi recusado, então o novo conteúdo adicionado aqui não chegará às suas telas. Se foi um engano, fale com o administrador.",
   'browser_key.joining': "Alguém da sua organização precisa primeiro permitir que você publique. Enviamos um e-mail para essa pessoa.",
   'browser_key.nokey': "Este navegador não pode ser aprovado aqui porque a página não foi aberta por https. O novo conteúdo não chegará às suas telas.",
+  'browser_key.extra': "Novo no que você acabou de salvar, mas não adicionado por você ({n}): {names}. Só chegará às suas telas se você permitir.",
+  'browser_key.allow': "Permitir",
+  'browser_key.failed': "Não foi possível registrar este navegador ({error}). O novo conteúdo adicionado aqui não chegará às suas telas. Avise o administrador.",
 };

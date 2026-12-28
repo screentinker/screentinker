@@ -1109,12 +1109,11 @@ router.get('/:id/render', (req, res) => {
     const send = res.send.bind(res), host = String(req.get('x-st-look-host') || req.get('host') || '').toLowerCase();
     res.send = (body) => { if (typeof body !== 'string' || res.statusCode !== 200) return send(body); res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' }); return send(JSON.stringify({ html: require('../lib/widget-inline').inlineOwnScripts(body, `${req.protocol}://${host}`), self: host })); };
   } else if (req.query.proof === '1' && process.env.SIGNER_SOCKET) {
-    require('../lib/content-signing').noteOwnHost(String(req.get('host') || '').toLowerCase());
     const send = res.send.bind(res);
     res.send = (body) => {
       if (typeof body !== 'string' || res.statusCode !== 200) return send(body);
       const html = require('../lib/widget-inline').inlineOwnScripts(body, `${req.protocol}://${req.get('host')}`), csp = String(res.getHeader('Content-Security-Policy') || '');
-      require('../lib/content-signing').signPage(widget || { id: req.params.id, workspace_id: null }, req.query, html, csp, String(req.get('host') || '').toLowerCase()).then((out) => {
+      require('../lib/content-signing').signPage(widget || { id: req.params.id, workspace_id: null }, req.query, html, csp).then((out) => {
         if (!out) return send(body);
         // security-ok(security-header-off): the answer is JSON, not a page; the page's policy travels inside the signed text and the player applies it
         res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.removeHeader('Content-Security-Policy');

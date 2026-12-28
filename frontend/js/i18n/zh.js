@@ -10776,4 +10776,7 @@ export default {
   'browser_key.refused': "此浏览器已被拒绝，您在此添加的新内容不会显示在屏幕上。如果这是误操作，请联系管理员。",
   'browser_key.joining': "您所在组织的成员需要先允许您发布内容。我们已向其发送邮件。",
   'browser_key.nokey': "由于页面不是通过 https 打开的，无法在此批准此浏览器。您添加的新内容不会显示在屏幕上。",
+  'browser_key.extra': "您刚保存的内容中有并非由您添加的新项目（{n} 个）：{names}。只有在您允许后才会显示在屏幕上。",
+  'browser_key.allow': "允许",
+  'browser_key.failed': "无法注册此浏览器（{error}）。您在此添加的新内容不会显示在屏幕上。请告知管理员。",
 };

@@ -63,6 +63,7 @@ async def _line(guard, on_note, url, retry, i):
                             continue
                         note, pause = ask.result()
                         told = asked
+                        guard.answered()
                     finally:
                         ask.cancel()
                     if note is not None:
@@ -77,7 +78,7 @@ async def _line(guard, on_note, url, retry, i):
             wait = min(retry[1], wait * 2)
 
 
-async def before_playing(guard, on_note, facts, path_of, url=None, limit=8.0):
+async def before_playing(guard, on_note, facts, path_of, url=None, limit=8.0, ask=True):
     """The "Verifying" step: hear about a lock and check the saved files BEFORE anything plays. Returns
     (what was found out about the lock service, wrong files, files there was no time for). Bounded: no
     internet must never mean a blank screen, so when time is up the last good content plays."""
@@ -89,6 +90,7 @@ async def before_playing(guard, on_note, facts, path_of, url=None, limit=8.0):
             for _ in range(6):                      # at most: key cancelled, everyone, this customer
                 note, _pause = await _ask(s, at, guard, "", now=True)
                 before = guard.mark
+                guard.answered()
                 if note is None:
                     return "reached"
                 on_note(note)
@@ -101,7 +103,10 @@ async def before_playing(guard, on_note, facts, path_of, url=None, limit=8.0):
             return await notes(at)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError) as e:
             return "not reachable (%s)" % type(e).__name__
-    asks = {asyncio.ensure_future(one(u)) for u in _urls(guard, url)}
+    # `ask` is false on a screen no lock service ever answered: it must not start later for one that is not there. run() asks anyway.
+    asks = {asyncio.ensure_future(one(u)) for u in _urls(guard, url)} if ask else set()
+    if not ask:
+        line = "never answered yet, not waited for"
     left, said = time.monotonic() + limit * 0.6, []
     while asks and time.monotonic() < left:
         done, asks = await asyncio.wait(asks, timeout=max(0.0, left - time.monotonic()), return_when=asyncio.FIRST_COMPLETED)

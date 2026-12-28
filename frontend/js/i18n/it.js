@@ -11957,4 +11957,7 @@ export default {
   'browser_key.refused': "Questo browser è stato rifiutato, quindi i nuovi contenuti aggiunti qui non raggiungeranno i tuoi schermi. Se è stato un errore, chiedi al tuo amministratore.",
   'browser_key.joining': "Qualcuno nella tua organizzazione deve prima permetterti di pubblicare. Gli abbiamo inviato un'email.",
   'browser_key.nokey': "Questo browser non può essere approvato qui perché la pagina non è aperta in https. I nuovi contenuti non raggiungeranno i tuoi schermi.",
+  'browser_key.extra': "Nuovo in ciò che hai appena salvato, ma non aggiunto da te ({n}): {names}. Raggiungerà i tuoi schermi solo se lo consenti.",
+  'browser_key.allow': "Consenti",
+  'browser_key.failed': "Non è stato possibile registrare questo browser ({error}). I nuovi contenuti aggiunti qui non raggiungeranno i tuoi schermi. Avvisa il tuo amministratore.",
 };

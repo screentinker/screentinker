@@ -55,8 +55,16 @@ async function call(path, body) {
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'failed'), { status: r.status }); return j;
 }
 
-let who = null, state = null, watching = false, poll = 0;
+let who = null, state = null, watching = false, poll = 0, extra = null;
+/** New things in what was saved that this page did not put there: signed for only after the person has seen their names. */
+async function allowExtra() { const x = extra; extra = null; banner(); try { const k = await browserKey(), m = JSON.stringify({ v: 1, user: who, kid: k.kid, org: x.org, at: Date.now(), things: x.list.map((i) => i.thing) }); await call('/proof', { m, sig: await signed('st-browser-proof/1\n', m) }); } catch { extra = x; banner(); soon(400); } }
 const touched = new Map();                                                         // id -> when this page saved it
+/** What the person sent, and what the server says it MADE for that. Not everything an answer mentions: the list of a playlist also holds
+ *  what somebody else, or nobody, put there. That is shown first (extra, below). */
+function made(url, answer) {
+  let o; try { o = JSON.parse(answer); } catch { return ''; } const out = [], deep = /^\/api\/playlists\b/.test(url) ? 0 : 2;
+  (function walk(v, d) { if (!v || typeof v !== 'object') return; if (typeof v.id === 'string') out.push(v.id); if (d < deep) for (const x of Object.values(v)) walk(x, d + 1); })(o, 0); return out.join(' ');
+}
 function touch(...texts) { const now = Date.now(); for (const s of texts) if (typeof s === 'string') for (const id of s.slice(0, 2e6).match(UUID) || []) touched.set(id.toLowerCase(), now); for (const [id, at] of touched) if (now - at > KEEP) touched.delete(id); if (touched.size) soon(400); }
 let timer = 0, tries = 0, busy = false;
 function soon(ms) { clearTimeout(timer); timer = setTimeout(sync, ms); if (ms <= 400) tries = 0; }
@@ -64,6 +72,8 @@ async function sync() {
   if (busy) return soon(500); if (!token() || me() !== who || !state || state.state !== 'ok' || !touched.size) return; busy = true;
   try { const ids = [...touched.keys()].slice(-500), k = await browserKey(), r = await call('/missing', { ids });
     if (r.things && r.things.length) { const m = JSON.stringify({ v: 1, user: who, kid: k.kid, org: r.org, at: Date.now(), things: r.things }); await call('/proof', { m, sig: await signed('st-browser-proof/1\n', m) }); }
+    if (r.mode && state) state.mode = r.mode;      // it may have been turned on since this page was opened
+    const l = state.mode === 'on' && Array.isArray(r.extra) ? r.extra : []; if (l.length || extra) { extra = l.length ? { org: r.org, list: l } : null; banner(); }
     // A video still being converted has no fingerprint yet; a screen may ask for a page a moment later. Look again a few times.
     if (tries < (r.later ? 40 : 3)) { tries++; soon(r.later ? 5000 : 2000 * tries); }
   } catch (e) { if (tries < 5) { tries++; soon(5000 * tries); } else if (e.status === 409) start(true); }
@@ -74,30 +84,34 @@ const counts = (method, url) => { try { const u = new URL(url, location.href); r
 function watch() {
   if (watching) return; watching = true;
   window.fetch = async (input, init) => { const url = typeof input === 'string' || input instanceof URL ? String(input) : input.url, hit = counts((init && init.method) || input.method, url), res = await realFetch(input, init);
-    if (hit && res.ok) { const body = init && init.body; const c = /json/.test(res.headers.get('content-type') || '') ? res.clone().text().catch(() => '') : Promise.resolve(''); c.then((x) => touch(hit, typeof body === 'string' ? body : '', x)); } return res; };
+    if (hit && res.ok) { const body = init && init.body; const c = /json/.test(res.headers.get('content-type') || '') ? res.clone().text().catch(() => '') : Promise.resolve(''); c.then((x) => touch(hit, typeof body === 'string' ? body : '', made(hit, x))); } return res; };
   const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.open = function (method, url, ...rest) { this.__stHit = counts(method, url); return open.call(this, method, url, ...rest); };
-  XMLHttpRequest.prototype.send = function (body) { if (this.__stHit) this.addEventListener('load', () => { if (this.status >= 200 && this.status < 300) { let x = ''; try { x = this.responseText; } catch { /* not text */ } touch(this.__stHit, typeof body === 'string' ? body : '', x); } }); return send.call(this, body); };
+  XMLHttpRequest.prototype.send = function (body) { if (this.__stHit) this.addEventListener('load', () => { if (this.status >= 200 && this.status < 300) { let x = ''; try { x = this.responseText; } catch { /* not text */ } touch(this.__stHit, typeof body === 'string' ? body : '', made(this.__stHit, x)); } }); return send.call(this, body); };
 }
 
 function banner() {
   let bar = document.getElementById('browserKeyBanner'); const s = state, app = document.getElementById('app');
-  const show = s && s.mode !== 'off' && (s.state !== 'ok' || (s.joining && s.joining.length) || s.state === 'nokey');
+  const show = s && s.mode !== 'off' && (s.state !== 'ok' || (s.joining && s.joining.length) || extra);
   if (!show || !app || !app.parentNode) { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'browserKeyBanner'; bar.className = 'readonly-banner'; bar.setAttribute('role', 'status'); app.parentNode.insertBefore(bar, app); }
-  const text = s.state === 'nokey' ? t('browser_key.nokey') : s.state === 'refused' ? t('browser_key.refused') : s.state === 'waiting' ? t('browser_key.waiting', { email: s.email, code: s.code }) : t('browser_key.joining');
+  const names = extra ? [...new Set(extra.list.map((x) => x.name).filter(Boolean))] : [];
+  const text = s.state === 'failed' ? t('browser_key.failed', { error: s.error }) : s.state === 'nokey' ? t('browser_key.nokey') : s.state === 'refused' ? t('browser_key.refused') : s.state === 'waiting' ? t('browser_key.waiting', { email: s.email, code: s.code }) : s.joining && s.joining.length ? t('browser_key.joining') : t('browser_key.extra', { n: extra.list.length, names: names.slice(0, 5).join(', ') + (names.length > 5 ? ', …' : '') });
   bar.textContent = text;
   if (s.state === 'waiting') { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-secondary btn-sm'; b.style.marginInlineStart = '12px'; b.textContent = t('browser_key.again'); b.addEventListener('click', () => { b.disabled = true; start(true, true); }); bar.append(b); }
+  else if (s.state === 'ok' && extra && !(s.joining && s.joining.length)) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-secondary btn-sm'; b.style.marginInlineStart = '12px'; b.textContent = t('browser_key.allow'); b.addEventListener('click', allowExtra); bar.append(b); }
 }
 /** Introduce this browser. While it waits for the email it asks again now and then, so the banner goes by itself. */
 async function start(force = false, again = false) {
-  const id = token() && me(); if (!id) { who = null; state = null; banner(); return; } if (id === who && state && !force) return banner(); who = id; clearTimeout(poll);
+  const id = token() && me(); if (!id) { who = null; state = null; extra = null; banner(); return; } if (id !== who) extra = null; if (id === who && state && !force) return banner(); who = id; clearTimeout(poll);
   try { const k = await browserKey();
     // Plain http: this browser can make no key. Only worth a word where new content is really held, not while the signer just watches.
     if (!k) { const r = await call('/hello', {}).catch(() => ({ mode: 'off' })); state = r.mode === 'on' ? { mode: 'on', state: 'nokey' } : { mode: 'off' }; return banner(); }
     const was = state && state.state; state = await call('/hello', { pub: k.pub, sig: await signed('st-browser/1\n', JSON.stringify([id, k.kid])), agent: agent(), again });
     if (state.mode !== 'off') { watch(); sendKeys().catch(() => {}); if (state.state === 'ok' && was && was !== 'ok') soon(100); if (state.state === 'waiting' || (state.joining || []).length) poll = setTimeout(() => start(true), 10000); }
-  } catch { poll = setTimeout(() => start(true), 60000); }                          // the signer is away: say nothing, try later
+  } catch (e) { poll = setTimeout(() => start(true), 60000);                         // the signer is away: say nothing, try later
+    // It answered and said no: then nothing new gets out from here, and that has to be seen.
+    if (e.status === 409) { const r = await call('/hello', {}).catch(() => ({ mode: 'off' })); state = r.mode === 'on' ? { mode: 'on', state: 'failed', error: e.message } : { mode: 'off' }; } }
   banner();
 }
 export function installBrowserKey() { if (!realFetch) return; start(); window.addEventListener('hashchange', () => start());

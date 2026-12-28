@@ -242,6 +242,34 @@ test('webos: the player only forms a host bridge when a shell asks for one', () 
   assert.match(bridge, /d\.source !== 'screentinker-host'\) return/);
 });
 
+// Which player runs. A wrong answer here is a panel somebody has to visit.
+test('webos: the built-in player runs only where the server signs, and a panel that blocks can always be repaired', () => {
+  const shell = fs.readFileSync(path.join(WEBOS, 'js', 'app.js'), 'utf8');
+  const src = shell.slice(shell.indexOf('  function engine() {'), shell.indexOf('  var repairing = false;'));
+  const run = (store, packagedConfig = null, builtin = 1) => vm.runInNewContext(`${src}; engine()`, { window: { __stBuiltin: builtin }, packagedConfig, ls: (k) => store[k] ?? null });
+  const paired = { st_device_id: 'd', st_device_token: 't' }, blocks = { st_trust: '{"enforce":true}' };
+  assert.equal(run({}), 'page', 'a new panel');
+  assert.equal(run({ st_server_url: 'https://x' }), 'page', 'a paired panel whose server signs nothing');
+  assert.equal(run(paired), 'builtin', 'the server signs and its page handed the pairing over');
+  assert.equal(run(paired, { engine: 'page' }), 'page');
+  assert.equal(run(paired, null, 0), 'page');
+  assert.equal(run({ ...paired, st_engine_tries: '4' }), 'builtin');
+  assert.equal(run({ ...paired, st_engine_tries: '5' }), 'page');
+  assert.equal(run({ ...paired, ...blocks, st_engine_tries: '5' }), 'repair', 'never the page of the server it does not believe');
+  for (const l of ['locked', 'org_locked']) assert.equal(run({ ...paired, st_trust: `{"enforce":true,"${l}":"x"}`, st_engine_tries: '5' }), 'page', 'the lock card, which hears the all-clear');
+  const repair = shell.slice(shell.indexOf('  function repair() {'), shell.indexOf('  function startBuiltin() {'));
+  assert.match(repair, /checkUpdate/); assert.match(repair, /startBuiltin\(\)/); assert.doesNotMatch(repair, /mountPlayer|startPlayer/);
+  const lg = fs.readFileSync(path.join(WEBOS, 'js', 'lg-platform.js'), 'utf8');
+  assert.match(lg, /function refusesUpdates\(\) \{[^\n]*t\.locked\(\)\); \}/, 'blocking alone never stops an update while LG updates are not signed');
+});
+
+test('webos: the page gives a pairing away only to an installed app, and only when the server signs', () => {
+  const player = fs.readFileSync(path.join(__dirname, '..', 'player', 'index.html'), 'utf8');
+  const a = player.indexOf("'host:identity-please'"), part = player.slice(a, a + 1200);
+  assert.match(part, /window\.parent === window\.top/); assert.match(part, /ancestorOrigins/); assert.match(part, /serverSigns && h\.giveIdentity/);
+  assert.match(player, /serverSigns = !!data\.signs;/);
+});
+
 test('webos: old browser engines keep the shell and load the legacy player in its iframe', () => {
   const shell = fs.readFileSync(path.join(WEBOS, 'js', 'app.js'), 'utf8');
   assert.match(shell, /supportsModernPlayer\(\) \? '\/player' : '\/player\/legacy'/);

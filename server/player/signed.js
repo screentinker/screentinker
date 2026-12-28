@@ -33,9 +33,10 @@
   var watch = new T.Watch(trust, root.__stLockUrl || T.KEYS.lockUrls, onNote);
   function must() { return trust.enforce() || trust.locked(); }
   var held = null;
-  /** BrightSign: its packages are not signed, so while blocking is on (or in a lock) the host takes none from the server. */
+  /** BrightSign: during a lock the host takes no package from the server. Blocking alone does not stop them, though they are not signed
+   *  yet: a player that refused every update could never be repaired from afar. */
   function holdUpdates() {
-    var b = root.ScreenTinkerBS, on = must();
+    var b = root.ScreenTinkerBS, on = trust.locked();
     if (SHELL !== 'brightsign' || held === on || !b || typeof b.holdUpdates !== 'function') return;
     held = on; try { b.holdUpdates(on); } catch (e) { held = null; }
   }
@@ -418,7 +419,7 @@
     hookAll();
     openDb(function () { readAll('files', files, function () { Object.keys(files).forEach(function (k) { delete files[k].url; }); readAll('pages', pages, function () {
       walk([json(get('rd_playlist_cache'), []), json(get('rd_triggers_cache'), []), historyList()], note, 0);      // which file is which, before anything plays
-      if (!(trust.lockable() && deviceId)) return run();
+      if (!(trust.lockable() && trust.heard() && deviceId)) return run();      // one that never answered is not waited for: watch.start() asks it
       watch.first(5000, function (line) { warn('verified before playing: ' + line); if (trust.locked()) lockedNow(null); run(); });
     }); }); });
   }

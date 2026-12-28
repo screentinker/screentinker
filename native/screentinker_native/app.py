@@ -269,7 +269,7 @@ class App:
     async def _net_run(self):
         """Verify first. The server is not contacted, and nothing plays, until this is done."""
         try:
-            line, bad, late = await trust_watch.before_playing(self.trust, self.on_trust_note, self.config.get("trust_facts"), self.cache.cached_file)
+            line, bad, late = await trust_watch.before_playing(self.trust, self.on_trust_note, self.config.get("trust_facts"), self.cache.cached_file, ask=self.trust.heard)
             log.info("verified before playing: lock service %s, %d wrong file(s), %d not checked in time", line, len(bad), late)
             self._wrong_files(bad)
         except Exception:
@@ -508,9 +508,7 @@ class App:
     def on_event(self, event, d):
         """Every app-level server event, on the net thread."""
         d = d if isinstance(d, dict) else {}
-        if event == "device:trust-note":
-            self.on_trust_note(d)
-        elif event == "device:playlist-update":
+        if event == "device:playlist-update":
             signed = d.get("signed")
             if signed is not None:                    # The playlist is INSIDE the signed text
                 try:
@@ -595,7 +593,8 @@ class App:
 
     # ------------------------------------------------------------------ signing (trust/)
     def on_trust_note(self, note):
-        """Net thread. From the lock service or the server's own socket: only the signature counts."""
+        """Net thread. From the lock service only, never by way of the server: a new screen has not seen any note yet, so a
+        hacked server could play it an old lock that was lifted long ago."""
         did = self.trust.on_note(note)
         if did == "lock":
             self._take_down()

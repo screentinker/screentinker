@@ -43,7 +43,7 @@ exports.start = ({ dir, socket, refuseWrongCustomer = false, movesListed = false
   const things = (v, facts, out = new Set(), depth = 0) => { if (depth > 40) throw new Error('nested too deep'); if (v && typeof v === 'object') { if (!Array.isArray(v)) {
     if (typeof v.content_id === 'string' && v.content_id) out.add('c:' + v.content_id + ':' + String((facts[v.content_id] || {}).sha256 || ''));
     if (typeof v.widget_id === 'string' && v.widget_id) out.add('w:' + v.widget_id);
-    if (typeof v.remote_url === 'string' && v.remote_url) { let u = v.remote_url; try { const x = new URL(u); u = x.origin + x.pathname; } catch { /* as it is */ } out.add('u:' + u); } }
+    if (typeof v.remote_url === 'string' && v.remote_url) out.add('u:' + (v.remote_url.length > 2000 ? v.remote_url.slice(0, 200) + '#' + c.createHash('sha256').update(v.remote_url).digest('hex') : v.remote_url)); }   // all of it: ?page=2 is another page
     for (const k of Object.keys(v)) things(v[k], facts, out, depth + 1); } return out; };
   const short = (x) => c.createHash('sha256').update(x).digest('base64').slice(0, 16);
   const learn = (who, list) => { const had = known.get(who) || new Set(), fresh = [...new Set(list.map(short))].filter((x) => !had.has(x)); if (!fresh.length) return;
@@ -61,7 +61,7 @@ exports.start = ({ dir, socket, refuseWrongCustomer = false, movesListed = false
     log(`HELD ${device}: ${raw.length} new thing(s) that no browser signed for`); throw new Error('refused, needs a browser'); };
   /** What the server may ask on behalf of a browser: which of these are new, and what was held lately. */
   const missing = ({ org, payload, facts }) => { if (typeof org !== 'string' || !org || people.mode() === 'off') throw new Error('bad request'); const had = known.get(org), isNew = (x) => !PAUSED.test(x) && !(had && had.has(short(x)));
-    return { missing: [...things(payload || {}, facts && typeof facts === 'object' ? facts : {})].filter(isNew), held: [...(asked.get(org) || [])].filter(isNew) }; };
+    return { mode: people.mode(), missing: [...things(payload || {}, facts && typeof facts === 'object' ? facts : {})].filter(isNew), held: [...(asked.get(org) || [])].filter(isNew) }; };
   // Top-level fields that carry code, or that no rule has been written for yet.
   const KNOWN = new Set(['assignments', 'layout', 'orientation', 'background_color', 'timezone', 'playback_order', 'default_content', 'wall_config', 'group_sync', 'power_schedule', 'preload_mode', 'play_log_overlays', 'suspended', 'reason', 'message', 'detail', 'site_cache', 'tz_table', 'tz_tables', 'audience', 'offline_plan', 'provisioning']);
   const empty = (v) => v == null || v === false || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
@@ -171,12 +171,12 @@ exports.start = ({ dir, socket, refuseWrongCustomer = false, movesListed = false
   const seen = new Map(); try { for (const l of fs.readFileSync(P('pages.jsonl'), 'utf8').split('\n')) if (l) try { const [w, k] = JSON.parse(l); if (!seen.has(w)) seen.set(w, new Set()); seen.get(w).add(k); } catch { /* cut off */ } } catch { /* first start */ }
   // The server's own address. The first one it ever names is taken; a different one later is treated as any outside address.
   let home = ''; try { home = fs.readFileSync(P('home'), 'utf8'); } catch { /* first page */ }
-  const ownHost = (h) => { if (!home && h) { home = h; fs.writeFileSync(P('home'), h); log('OWN ADDRESS ' + h); } return [home, ...places.map((x) => new URL(x).host)]; };
-  const signPage = ({ device, widget, rev, transparent, html, csp, self, owner: said }) => {
+  const ownHost = (h, at) => { if (!home && (h || at)) { home = h = String(at || h).toLowerCase(); fs.writeFileSync(P('home'), h); log('OWN ADDRESS ' + h); } return [home, ...places.map((x) => new URL(x).host)]; };
+  const signPage = ({ device, widget, rev, transparent, html, csp, self, home: at, owner: said }) => {
     if (typeof device !== 'string' || !device || typeof widget !== 'string' || !widget || typeof html !== 'string') throw new Error('bad request');
     const { org, bad } = checkOwners(device, said && typeof said === 'object' ? said : {}, { widget_id: widget });
     if (bad.length) { log(`WRONG CUSTOMER ${device} widget ${widget}`); if (refuseWrongCustomer || enforce) throw new Error('refused, ' + bad.join(', ')); }
-    const { code, hosts } = Pages.look(html, codeList, ownHost(String(self || '').toLowerCase())), k = Pages.sha(JSON.stringify([code, hosts])).slice(0, 16), had = seen.get(widget), notes = [];
+    const { code, hosts } = Pages.look(html, codeList, ownHost(String(self || '').toLowerCase(), at)), k = Pages.sha(JSON.stringify([code, hosts])).slice(0, 16), had = seen.get(widget), notes = [];
     if (code.length) notes.push('own-code:' + code.length); if (hosts.length) notes.push('outside:' + hosts.slice(0, 3).join('+'));
     const page = `p:${widget}:${k}`, vouched = known.get(org) && known.get(org).has(short(page));
     if ((code.length || hosts.length) && !(had && had.has(k)) && !vouched) {
@@ -186,7 +186,7 @@ exports.start = ({ dir, socket, refuseWrongCustomer = false, movesListed = false
     const m = JSON.stringify({ v: 1, device, widget, rev: Number(rev) || 0, transparent: !!transparent, at: tick(), csp: String(csp || ''), notes, html });
     return { m, sig: S.sign('page', m, priv), pub, cert }; };
   /** What a browser has to sign for before a page of this widget with new code or a new address may go out. Signs nothing. */
-  const lookPage = ({ org, widget, html, self }) => { if (typeof widget !== 'string' || typeof html !== 'string') throw new Error('bad request'); const { code, hosts } = Pages.look(html, codeList, ownHost(String(self || '').toLowerCase())), k = Pages.sha(JSON.stringify([code, hosts])).slice(0, 16), t = `p:${widget}:${k}`;
+  const lookPage = ({ org, widget, html, self, home: at }) => { if (typeof widget !== 'string' || typeof html !== 'string') throw new Error('bad request'); const { code, hosts } = Pages.look(html, codeList, ownHost(String(self || '').toLowerCase(), at)), k = Pages.sha(JSON.stringify([code, hosts])).slice(0, 16), t = `p:${widget}:${k}`;
     return { thing: (code.length || hosts.length) && !(seen.has(widget) && seen.get(widget).has(k)) && !(known.get(org) && known.get(org).has(short(t))) ? t : null }; };
   // A screen really sold or moved to another customer: `docker exec <signer> node /app/signer.js forget <id>`, or `forget all` after a
   // clean-up. The socket sits in the signer's own key folder, so the server cannot reach it.
@@ -200,7 +200,7 @@ exports.start = ({ dir, socket, refuseWrongCustomer = false, movesListed = false
     forget: (id) => { if (id === 'all') { fs.rmSync(P('owners.jsonl'), { force: true }); owner.clear(); devices.clear(); log('FORGET ALL'); return 'forgotten: every screen and file owner\n'; }
       remember([['d:' + id, null], ['i:' + id, null], ['p:' + id, null]]); devices.delete(id); log('FORGET ' + id); return 'forgotten: ' + id + '\n'; } };
   for (const [k, f] of Object.entries(people.admin)) ADMIN[k] = (x) => f(x || '') + '\n';
-  const CALLS = { '/sign': sign, '/move': signMove, '/command': signCommand, '/page': signPage, '/code': signCode, '/browser': people.hello, '/press': people.press, '/proof': people.proof, '/key-proof': people.keyProof, '/people': people.people, '/missing': missing, '/look': lookPage };
+  const CALLS = { '/sign': sign, '/move': signMove, '/command': signCommand, '/page': signPage, '/code': signCode, '/browser': people.hello, '/press': people.press, '/proof': people.proof, '/key-proof': people.keyProof, '/people': people.people, '/keys': people.keys, '/keys-gone': people.keysGone, '/missing': missing, '/look': lookPage };
   const admin = P('admin.sock'); try { fs.unlinkSync(admin); } catch { /* none */ }
   const adm = http.createServer((q, r) => { const t = decodeURIComponent(q.url.slice(1)), i = t.indexOf(' '), k = i < 0 ? 'forget' : t.slice(0, i); r.end(Object.hasOwn(ADMIN, k) ? ADMIN[k](i < 0 ? t : t.slice(i + 1)) : 'no such command\n'); }); adm.listen(admin, () => fs.chmodSync(admin, 0o600));
   try { fs.unlinkSync(socket); } catch { /* none */ }
@@ -219,5 +219,5 @@ exports.restore = (dir, text) => {
   return `restored ${Object.keys(files).length} files, blocking is ${files.enforce ? 'on' : 'off'}` + (files['cert.json'] || files['pub.pem'] ? '' : '. Only the key: put cert.json back too if this is the hosted signer'); };
 const cli = process.argv[2], arg = process.argv.slice(3).join(' ');
 if (require.main === module && cli === 'restore') { try { console.log(exports.restore('/key', fs.readFileSync(0, 'utf8'))); } catch (e) { console.error('not restored: ' + e.message); process.exit(1); } }
-else if (require.main === module && (['backup', 'backup-key', 'alerts', 'browsers', 'browser-check', 'browser-auto', 'outbox', 'outbox-mail'].includes(cli) || (['forget', 'allow-move', 'enforce', 'limit', 'own-lock', 'browser-links', 'browser-accept', 'person-allow', 'person-email', 'outbox-done'].includes(cli) && arg))) http.get({ socketPath: '/key/admin.sock', path: '/' + encodeURIComponent(cli + ' ' + (arg || '')) }, (r) => r.pipe(process.stdout));
+else if (require.main === module && (['backup', 'backup-key', 'alerts', 'browsers', 'people', 'browser-relearn', 'browser-check', 'browser-auto', 'outbox', 'outbox-mail'].includes(cli) || (['forget', 'allow-move', 'enforce', 'limit', 'own-lock', 'browser-links', 'browser-accept', 'person-allow', 'person-email', 'outbox-done'].includes(cli) && arg))) http.get({ socketPath: '/key/admin.sock', path: '/' + encodeURIComponent(cli + ' ' + (arg || '')) }, (r) => r.pipe(process.stdout));
 else if (require.main === module) exports.start({ dir: '/key', refuseWrongCustomer: process.env.REFUSE_WRONG_CUSTOMER === '1', movesListed: process.env.MOVES === 'listed', socket: process.env.SIGNER_SOCKET || '/run/sign/sign.sock', log: console.log }).then((s) => console.log('signer ready, key ' + S.kid(s.pub)));

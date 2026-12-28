@@ -12205,4 +12205,7 @@ export default {
   'browser_key.refused': "Ta przeglądarka została odrzucona, więc nowe treści dodane tutaj nie trafią na Twoje ekrany. Jeśli to pomyłka, zapytaj administratora.",
   'browser_key.joining': "Ktoś z Twojej organizacji musi najpierw zezwolić Ci na publikowanie. Wysłaliśmy tej osobie e-mail.",
   'browser_key.nokey': "Tej przeglądarki nie można tu zatwierdzić, ponieważ strona nie jest otwarta przez https. Nowe treści nie trafią na Twoje ekrany.",
+  'browser_key.extra': "Nowe w tym, co właśnie zapisano, ale niedodane przez Ciebie ({n}): {names}. Trafi na Twoje ekrany tylko, jeśli na to zezwolisz.",
+  'browser_key.allow': "Zezwól",
+  'browser_key.failed': "Nie udało się zarejestrować tej przeglądarki ({error}). Nowe treści dodane tutaj nie trafią na Twoje ekrany. Powiadom administratora.",
 };

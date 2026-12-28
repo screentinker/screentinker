@@ -42,11 +42,15 @@ function complain(e, what) {
 }
 /** What the build that is connected NOW said when it registered. The stored list can be a newer build's (a screen rolled back,
  *  or a reinstalled old app taking its screen back by fingerprint), and an old player cannot read a signed message. */
-const heard = new Map(), had = new Map();
-function heardFrom(deviceId, data) {
+const heard = new Map(), had = new Map(), hosts = new Map(); let lookHost = '';
+function heardFrom(deviceId, data, socket) {
   if (!process.env.SIGNER_SOCKET || !deviceId) return;
   const list = require('./player-capabilities').parseDeclared(data && (data.capabilities ?? (data.device_info && data.device_info.capabilities)));
   heard.set(deviceId, !!(list && list.includes('playlist.verify')));
+  // The address this screen itself reached us at. It proved who it is on this line; anybody can put any address on a page request.
+  const host = String((socket && socket.handshake && socket.handshake.headers && socket.handshake.headers.host) || '').toLowerCase();
+  if (host && list && list.includes('playlist.verify')) lookHost = home() || lookHost || host;
+  if (host) hosts.set(deviceId, host); else hosts.delete(deviceId);
   // A screen that was given a new id since it last got something signed says which one it had: the signer decides.
   const was = data && typeof data.verified_id === 'string' && data.verified_id.length <= 64 ? data.verified_id : '';
   if (was && was !== deviceId) had.set(deviceId, was); else had.delete(deviceId);
@@ -106,16 +110,25 @@ async function sendCodeList() {
 }
 /** A widget page with its proof in the same message: { signed } or, when the signer is down or refuses, { page }. The player
  *  decides. Null = this caller gets the page as always (no signer, or a screen that does not check). */
-async function signPage(widget, query, html, csp, self) {
-  const v = verifier(String(query.device || '')); if (!v) return null;
+/** The address in this server's own settings, where there is one. Not what somebody wrote on a request. */
+const home = () => { try { return new URL(process.env.APP_URL).host.toLowerCase(); } catch { return ''; } };
+async function signPage(widget, query, html, csp) {
+  const v = verifier(String(query.device || '')), self = v && hosts.get(v.row.id); if (!self) return null;
   await sendCodeList();
   const org = (ws) => { const r = ws && v.db.prepare('SELECT organization_id o FROM workspaces WHERE id = ?').get(ws); return (r && r.o) || ''; };
-  try { return { signed: await ask(JSON.stringify({ device: v.row.id, widget: widget.id, rev: Number(query.rev) || 0, transparent: query.transparent === '1', html, csp, self, owner: { device: org(v.row.workspace_id), items: { [widget.id]: org(widget.workspace_id) } } }), '/page') }; }
+  try { return { signed: await ask(JSON.stringify({ device: v.row.id, widget: widget.id, rev: Number(query.rev) || 0, transparent: query.transparent === '1', html, csp, self, home: home(), owner: { device: org(v.row.workspace_id), items: { [widget.id]: org(widget.workspace_id) } } }), '/page') }; }
   catch (e) { noteHeld(e, v.row.id); complain(e, `widget ${widget.id}`); return { page: { html, csp } }; }
 }
 module.exports = { signPage, heardFrom, sendPlaylist, sendCommand, sendSigned, confirmPin, ownersOf };
 
 /* ---- THE BROWSER CHECK: this side only carries messages and says which things belong to what somebody touched. ---- */
+/** API keys that no longer work here, whichever way they were taken back: the signer forgets them. Asked every ten minutes. */
+async function dropDeadKeys() {
+  const { db } = require('../db/database'), { keys } = await ask('{}', '/keys'), q = db.prepare('SELECT t.revoked_at r, u.disabled_at d FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?');
+  const gone = keys.filter((h) => { const t = q.get(h); return !t || t.r || t.d; }); return gone.length ? (await ask(JSON.stringify({ gone }), '/keys-gone')).gone : 0;
+}
+let keyTimer = null;
+function watchKeys() { if (!keyTimer) { keyTimer = setInterval(() => dropDeadKeys().catch((e) => complain(e, 'old API keys')), 600e3); keyTimer.unref(); } }
 /** Every customer this person works for. */
 function orgsOf(userId) {
   const { db } = require('../db/database');
@@ -136,7 +149,7 @@ async function tellPeople() {
 async function browserHello(user, said, touch) {
   const row = require('../db/database').db.prepare('SELECT id, email, name FROM users WHERE id = ?').get(user.id); if (!row) throw new Error('bad request');
   const hello = () => ask(JSON.stringify({ ...said, user: row.id, email: row.email, name: row.name || '', orgs: orgsOf(row.id), ...(touch ? { touch } : {}) }), '/browser');
-  let r = await hello(); if (r.mode === 'watch' && !toldPeople) { await tellPeople(); r = await hello(); }
+  let r = await hello(); if (r.mode !== 'off') watchKeys(); if (r.mode === 'watch' && !toldPeople) { await tellPeople(); r = await hello(); }
   return r;
 }
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
@@ -166,21 +179,26 @@ const LOOK = require('crypto').randomBytes(24).toString('hex');      // only thi
 async function lookAt(w, org, bundle) {
   // security-ok(ssrf-outbound): always this server itself on 127.0.0.1; only the encoded widget id and its revision vary
   const rev = encodeURIComponent(w.updated_at || 0), r = await fetch(`http://127.0.0.1:${require('../config').port}/api/${bundle ? 'content' : 'widgets'}/${encodeURIComponent(w.id)}/${bundle ? 'bundle' : 'render'}?rev=${rev}`, { headers: { 'x-st-look': LOOK, ...(lookHost ? { 'x-st-look-host': lookHost } : {}) }, signal: AbortSignal.timeout(8000) });
-  if (!r.ok) return null; const o = await r.json(); return (await ask(JSON.stringify({ org, widget: w.id, html: o.html, self: o.self }), '/look')).thing;
+  if (!r.ok) return null; const o = await r.json(); return (await ask(JSON.stringify({ org, widget: w.id, html: o.html, self: o.self, home: home() }), '/look')).thing;
 }
-let lookHost = '';
+/** What is new, in two parts: `things` this person put there just now, and `extra`: what else is new in the same playlist, widget or
+ *  screen. Nobody signs for `extra` without seeing it, or one save would wave through whatever was slipped in before. */
 async function missingFor(org, ids, req, remember = true) {
   const { db } = require('../db/database'), { content, widgets, seen } = reach(db, org, ids, editor(req)), facts = {}, waiting = [];
   for (const [id, f] of require('./site-cache/origin').digestsFor(db, content.keys())) facts[id] = { sha256: f.sha256, size: f.size };
   for (const [id, c] of content) if (!c.remote_url && !facts[id]) { waiting.push(id); content.delete(id); }      // still being converted or measured
   const payload = { items: [...[...content.values()].map((c) => ({ content_id: c.id, ...(c.remote_url ? { remote_url: c.remote_url } : {}) })), ...[...widgets.keys()].map((id) => ({ widget_id: id }))] };
-  const r = await ask(JSON.stringify({ org, payload, facts }), '/missing'), things = new Set(r.missing), urls = [...content.values()].map((c) => c.remote_url).filter(Boolean);
-  for (const h of r.held) { const id = /^[cwp]:([^:]+)/.exec(h); if (id ? seen.has(id[1]) : urls.some((u) => u.startsWith(h.slice(2)))) things.add(h); }
+  const r = await ask(JSON.stringify({ org, payload, facts }), '/missing'), things = new Set(r.missing), direct = new Set(ids.map((x) => x.toLowerCase())), extra = [];
+  const urls = new Map([...content.values()].filter((c) => c.remote_url).map((c) => [c.remote_url, c.id])), about = (t) => { const id = /^[cwp]:([^:]+)/.exec(t); return id ? id[1] : urls.get(t.slice(2)) || ''; };
+  for (const h of r.held) if (seen.has(about(h))) things.add(h);
   await sendCodeList();
   const { BUNDLE_MIME } = require('./html-bundle'), bundles = [...content.values()].filter((c) => c.mime_type === BUNDLE_MIME);
   for (const [w, bundle] of [...[...widgets.values()].map((x) => [x, false]), ...bundles.map((x) => [x, true])].slice(0, 40)) try { const t = await lookAt(w, org, bundle); if (t) things.add(t); } catch (e) { complain(e, `look at ${bundle ? 'bundle' : 'widget'} ${w.id}`); }
-  const list = [...things].slice(0, 2000); if (remember) shown.delete(req.user.id); if (remember && list.length) shown.set(req.user.id, { org, list: new Set(list), at: Date.now() }); while (shown.size > 2000) shown.delete(shown.keys().next().value);
-  return { things: list, later: waiting.length > 0 };
+  const list = [...things].slice(0, 2000), named = (id) => String((content.get(id) || {}).filename || (widgets.get(id) || {}).name || '').slice(0, 80);
+  if (remember) for (const t of list) if (!direct.has(about(t))) extra.push({ thing: t, name: named(about(t)) });
+  if (remember) shown.delete(req.user.id); if (remember && list.length) shown.set(req.user.id, { org, list: new Set(list), at: Date.now() }); while (shown.size > 2000) shown.delete(shown.keys().next().value);
+  const asks = new Set(extra.map((x) => x.thing));
+  return { mode: r.mode, things: list.filter((t) => !asks.has(t)), ...(extra.length ? { extra } : {}), later: waiting.length > 0 };
 }
 /** What each person was last shown. A signature for anything else is not passed on: nobody vouches for what they may not change. */
 const shown = new Map(), wasShown = (user, org, list) => { const s = shown.get(user); return !!s && s.org === org && Date.now() - s.at < 600e3 && Array.isArray(list) && list.every((x) => s.list.has(x)); };
@@ -220,4 +238,4 @@ async function keyRun(raw, k) {
   } catch (e) { if (/^(refused|bad request)/.test(e.message)) { KEYS.delete(raw); if (!/^bad request/.test(e.message)) complain(e, 'API key'); } else again(10000); }
   finally { k.busy = false; }
 }
-Object.assign(module.exports, { keyUsed, orgsOf, browserHello, missingFor, wasShown, browserProof, browserPress, retryHeld, LOOK, noteOwnHost: (h) => { lookHost = h; } });
+Object.assign(module.exports, { keyUsed, orgsOf, browserHello, missingFor, wasShown, browserProof, browserPress, retryHeld, LOOK, dropDeadKeys });

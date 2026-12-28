@@ -670,6 +670,7 @@ function onIOS() {
     return false;
   }
 }
+let serverSigns = false;
 const HOST = (() => {
   let platform = null;
   try {
@@ -760,13 +761,20 @@ const HOST = (() => {
       return;
     }
     if (ev.source !== window.parent) return;
-    if (platform === "webos" && ev.data && ev.data.type === "host:identity-please" && /^file:/.test(String(ev.origin))) {
-      setTimeout(() => {
+    if (platform === "webos" && ev.data && ev.data.type === "host:identity-please" && window.parent === window.top && /^file:/.test(String(ev.origin)) && location.ancestorOrigins && Array.from(location.ancestorOrigins).every((o) => /^file:/.test(o))) {
+      h.giveIdentity = () => {
+        h.giveIdentity = null;
         try {
           if (config && config.deviceId && config.deviceToken) ev.source.postMessage({ source: "screentinker-player", type: "host:identity", device_id: config.deviceId, device_token: config.deviceToken }, "*");
         } catch (e) {
         }
-      }, 3e3);
+      };
+      setTimeout(() => {
+        try {
+          if (serverSigns && h.giveIdentity) h.giveIdentity();
+        } catch (e) {
+        }
+      }, 0);
       return;
     }
     onHostMessage(ev.data);
@@ -4700,6 +4708,8 @@ function connect(serverUrl) {
     if (data.device_token) config.deviceToken = data.device_token;
     saveConfig(config);
     console.log("Registered:", data.device_id);
+    serverSigns = !!data.signs;
+    if (serverSigns && HOST && HOST.giveIdentity) HOST.giveIdentity();
     offlinePlaysLink("registered");
     if (data.signs) useSignedPage();
     if (typeof maybeFetchAudioGuide === "function") maybeFetchAudioGuide();
