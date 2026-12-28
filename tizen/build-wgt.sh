@@ -93,6 +93,9 @@ if command -v tizen >/dev/null 2>&1; then
   # private dir and move, so a --store build can never clobber the SSSP package beside it.
   mkdir -p "$STAGE/out"
   tizen package -t wgt -s "$PROFILE" -- "$STAGE" -o "$STAGE/out" >/dev/null
+  # The key file still carries the certificate that ended 2027-01-01: put the renewed one in. Checks both
+  # signatures, and stops the build before $OUT exists when anything is off.
+  [ "$STORE" = 1 ] && python3 store-cert/apply.py "$STAGE/out/"*.wgt
   mv "$STAGE/out/"*.wgt "$OUT"
   rm -rf "$STAGE"
   echo "Signed $OUT ready ($(du -h "$OUT" | cut -f1))."
