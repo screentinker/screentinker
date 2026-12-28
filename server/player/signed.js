@@ -32,6 +32,13 @@
   trust.noteServer(server);
   var watch = new T.Watch(trust, root.__stLockUrl || T.KEYS.lockUrls, onNote);
   function must() { return trust.enforce() || trust.locked(); }
+  var held = null;
+  /** BrightSign: its packages are not signed, so while blocking is on (or in a lock) the host takes none from the server. */
+  function holdUpdates() {
+    var b = root.ScreenTinkerBS, on = must();
+    if (SHELL !== 'brightsign' || held === on || !b || typeof b.holdUpdates !== 'function') return;
+    held = on; try { b.holdUpdates(on); } catch (e) { held = null; }
+  }
 
   // ---- what is kept: files as Blobs, pages as text. In memory when the engine has no storage for it.
   var files = {}, pages = {}, db = null, RAM = 96 * 1048576;
@@ -404,7 +411,7 @@
     document.addEventListener = add;
     late.forEach(function (fn) { try { fn.call(document, new Event('DOMContentLoaded')); } catch (e) { warn(e.message); } });
     if (trust.locked()) paused(!(json(get('st_trust_safe'), {}).assignments || []).length);
-    watch.start(); setInterval(pump, 5000);
+    watch.start(); holdUpdates(); setInterval(function () { pump(); holdUpdates(); }, 5000);
   }
   function start() {
     if (server && conf.serverUrl !== server) { conf.serverUrl = server; set('rd_web_player', JSON.stringify(conf)); }

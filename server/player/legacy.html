@@ -1016,6 +1016,14 @@ function restartPlayer(reason) {
   }
   location.reload();
 }
+function useSignedPage() {
+  try {
+    if (window.StGate) return;
+    if (BS && typeof BS.useSignedPage === "function" && BS.useSignedPage()) return;
+    if (HOST && HOST.ready && HOST.info.signedPage) HOST.command("signed-page");
+  } catch (e) {
+  }
+}
 function urlEnrolKey() {
   try {
     return new URLSearchParams(location.search).get("k") || null;
@@ -4693,6 +4701,7 @@ function connect(serverUrl) {
     saveConfig(config);
     console.log("Registered:", data.device_id);
     offlinePlaysLink("registered");
+    if (data.signs) useSignedPage();
     if (typeof maybeFetchAudioGuide === "function") maybeFetchAudioGuide();
     kioskFlushInFlight = false;
     flushKioskSessions();

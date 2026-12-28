@@ -52,6 +52,8 @@ COPY scripts/ /app/scripts/
 # The BrightSign bridge and sync modules are served to the player from ../brightsign so the copy
 # the player loads can never drift from the one on the player's own storage.
 COPY brightsign/ /app/brightsign/
+# The BrightSign package carries the player with its signature checks (scripts/build-signed-player.js).
+COPY tizen/js/trust.js /app/tizen/js/trust.js
 # Bundled plugins. Loaded only when PLUGINS_ENABLED=true; operator-installed
 # copies live on the /data volume at $DATA_DIR/plugins.
 COPY plugins/ /app/plugins/
