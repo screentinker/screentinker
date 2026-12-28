@@ -7,7 +7,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FILES = ("native/screentinker_native/trust/keys.py", "tizen/js/trust.js", "webos/js/trust.js", "android/app/src/main/java/com/remotedisplay/player/trust/TrustKeys.kt")
+FILES = ("native/screentinker_native/trust/keys.py", "tizen/js/trust.js", "webos/js/trust.js", "android/app/src/main/java/com/remotedisplay/player/trust/TrustKeys.kt", "roku/source/lib/trustkeys.brs")
 URLS = {FILES[0]: "native/screentinker_native/trust/watch.py"}
 COPIES = {"signer/release.pub": 1, "signer/spare.pub": 2, "ops/lock-relay/emergency.pub": 0, "ops/lock-relay/spare.pub": 2}
 # The start of each lab key's own part: emergency, release, spare release.
