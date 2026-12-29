@@ -52,7 +52,7 @@ Identical wire format and gating to the Pi. The differences are what runs on the
 | `install_apk {url}` | `system.install_apk` | the dashboard labels it "Install package (.exe/.msi URL)"; the player downloads and hands the file to the helper's `install` verb (§4) |
 | `reboot` / `set_time` / `set_timezone` / `set_screen_timeout` | `system.reboot` / `system.time` / `system.screen_timeout` | helper verbs (§4) |
 | `kiosk_lock` / `kiosk_unlock` / `lock_now` / `power_menu` | `system.kiosk` | the player is the fullscreen shell; `kiosk_lock` hides its on-screen exit |
-| `screen_off` / `screen_on` | `display.power` | `SC_MONITORPOWER` broadcast + DDC/CI VCP `D6` + the black overlay |
+| `screen_off` / `screen_on` | `display.power` | `SC_MONITORPOWER` broadcast + DDC/CI VCP `D6` + the black overlay. On a Modern Standby (S0 Low Power Idle) PC, `screen_off` skips the broadcast when DDC/CI turned a monitor off, because it would put the PC into connected standby and take the player offline |
 | `set_system_brightness` | `system.brightness` | DDC/CI VCP `10` (dxva2) or WMI `WmiMonitorBrightness`; declared only when one is present |
 
 Dashboard: the Terminal tab uses PowerShell presets (`Get-ComputerInfo`, `Get-CimInstance
