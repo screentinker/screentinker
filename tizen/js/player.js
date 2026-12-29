@@ -14,6 +14,7 @@
 // "mark it Landscape" switch that did not exist — it names the real one (video_prerotated).
 var TIZEN_I18N = {
   en: {
+    paused_for_safety: 'Paused for safety. This screen comes back by itself.',
     nothing_scheduled: 'Nothing scheduled right now',
     no_content: 'No content assigned yet',
     portrait_video_unsupported: 'This TV couldn’t play this video rotated. Upload a copy already turned for portrait screens and tick “Already rotated for portrait screens” in its details.',
@@ -22,6 +23,7 @@ var TIZEN_I18N = {
     tall_video_unavailable: 'This TV can’t play tall videos directly, and no TV-friendly copy is available. Upload a landscape version, or ask your administrator.'
   },
   es: {
+    paused_for_safety: 'En pausa por seguridad. Esta pantalla volverá a funcionar sola.',
     nothing_scheduled: 'No hay nada programado en este momento',
     no_content: 'Aún no hay contenido asignado',
     portrait_video_unsupported: 'Este televisor no pudo reproducir este vídeo girado. Sube una copia ya girada para pantallas en vertical y marca «Ya está girado para pantallas en vertical» en sus detalles.',
@@ -30,6 +32,7 @@ var TIZEN_I18N = {
     tall_video_unavailable: 'Este televisor no puede reproducir vídeos altos directamente y no hay ninguna copia apta para TV. Sube una versión horizontal o consulta a tu administrador.'
   },
   fr: {
+    paused_for_safety: 'En pause par sécurité. Cet écran reprendra tout seul.',
     nothing_scheduled: 'Rien de programmé pour le moment',
     no_content: 'Aucun contenu attribué pour l’instant',
     portrait_video_unsupported: 'Ce téléviseur n’a pas pu lire cette vidéo pivotée. Importez une copie déjà tournée pour les écrans en portrait et cochez « Déjà pivotée pour les écrans en portrait » dans ses détails.',
@@ -38,6 +41,7 @@ var TIZEN_I18N = {
     tall_video_unavailable: 'Ce téléviseur ne peut pas lire directement les vidéos hautes, et aucune copie adaptée n’est disponible. Importez une version paysage, ou contactez votre administrateur.'
   },
   de: {
+    paused_for_safety: 'Aus Sicherheitsgründen angehalten. Dieser Bildschirm läuft von selbst wieder an.',
     nothing_scheduled: 'Derzeit ist nichts geplant',
     no_content: 'Noch kein Inhalt zugewiesen',
     portrait_video_unsupported: 'Dieser TV konnte das Video nicht gedreht abspielen. Lade eine bereits für Hochformat-Bildschirme gedrehte Kopie hoch und aktiviere in den Details „Bereits für Hochformat-Bildschirme gedreht“.',
@@ -46,6 +50,7 @@ var TIZEN_I18N = {
     tall_video_unavailable: 'Dieser TV kann hohe Videos nicht direkt abspielen, und es gibt keine TV-taugliche Kopie. Lade eine Querformat-Version hoch oder wende dich an deine Administration.'
   },
   pt: {
+    paused_for_safety: 'Em pausa por segurança. Esta tela volta sozinha.',
     nothing_scheduled: 'Nada programado no momento',
     no_content: 'Nenhum conteúdo atribuído ainda',
     portrait_video_unsupported: 'Esta TV não conseguiu reproduzir este vídeo girado. Envie uma cópia já girada para telas em retrato e marque “Já está girado para telas em retrato” nos detalhes.',
@@ -54,30 +59,35 @@ var TIZEN_I18N = {
     tall_video_unavailable: 'Esta TV não consegue reproduzir vídeos altos diretamente, e não há cópia própria para TV disponível. Envie uma versão em paisagem ou fale com o administrador.'
   },
   it: {
+    paused_for_safety: 'In pausa per sicurezza. Questo schermo riprenderà da solo.',
     portrait_video_unsupported: 'Questa TV non è riuscita a riprodurre il video ruotato. Carica una copia già ruotata per schermi verticali e seleziona “Già ruotato per schermi verticali” nei dettagli.',
     tall_video_preparing: 'Questa TV non riesce a riprodurre direttamente i video alti. ScreenTinker sta preparando una copia adatta alla TV: verrà riprodotta automaticamente quando è pronta.',
     tall_video_no_ffmpeg: 'Questa TV non riesce a riprodurre direttamente i video alti e il server ScreenTinker non può creare una copia adatta perché ffmpeg non è installato. Installa ffmpeg sul server o carica una versione orizzontale.',
     tall_video_unavailable: 'Questa TV non riesce a riprodurre direttamente i video alti e non è disponibile alcuna copia adatta. Carica una versione orizzontale o rivolgiti all’amministratore.'
   },
   ja: {
+    paused_for_safety: '安全のため一時停止しています。この画面は自動的に再開します。',
     portrait_video_unsupported: 'このテレビでは、この動画を回転して再生できませんでした。縦向き画面用に回転済みのコピーをアップロードし、詳細で「縦向き画面用に回転済み」をオンにしてください。',
     tall_video_preparing: 'このテレビは縦長の動画を直接再生できません。ScreenTinker がテレビ向けのコピーを準備しています。準備ができ次第、自動的に再生されます。',
     tall_video_no_ffmpeg: 'このテレビは縦長の動画を直接再生できません。また、ScreenTinker サーバーに ffmpeg がインストールされていないため、テレビ向けのコピーを作成できません。サーバーに ffmpeg をインストールするか、横向きの動画をアップロードしてください。',
     tall_video_unavailable: 'このテレビは縦長の動画を直接再生できず、テレビ向けのコピーもありません。横向きの動画をアップロードするか、管理者にお問い合わせください。'
   },
   nl: {
+    paused_for_safety: 'Gepauzeerd voor de veiligheid. Dit scherm gaat vanzelf weer verder.',
     portrait_video_unsupported: 'Deze tv kon deze video niet gedraaid afspelen. Upload een kopie die al gedraaid is voor staande schermen en vink in de details “Al gedraaid voor staande schermen” aan.',
     tall_video_preparing: 'Deze tv kan hoge video’s niet direct afspelen. ScreenTinker maakt een tv-geschikte kopie — die speelt automatisch zodra hij klaar is.',
     tall_video_no_ffmpeg: 'Deze tv kan hoge video’s niet direct afspelen, en de ScreenTinker-server kan geen tv-geschikte kopie maken omdat ffmpeg er niet op staat. Installeer ffmpeg op de server, of upload een liggende versie.',
     tall_video_unavailable: 'Deze tv kan hoge video’s niet direct afspelen, en er is geen tv-geschikte kopie. Upload een liggende versie, of vraag het je beheerder.'
   },
   zh: {
+    paused_for_safety: '为安全起见已暂停。此屏幕会自动恢复。',
     portrait_video_unsupported: '此电视无法旋转播放此视频。请上传已为竖屏旋转好的副本，并在其详情中勾选“已为竖屏旋转”。',
     tall_video_preparing: '此电视无法直接播放竖长视频。ScreenTinker 正在准备适合电视的副本，准备好后会自动播放。',
     tall_video_no_ffmpeg: '此电视无法直接播放竖长视频，而且 ScreenTinker 服务器未安装 ffmpeg，无法制作适合电视的副本。请在服务器上安装 ffmpeg，或上传横屏版本。',
     tall_video_unavailable: '此电视无法直接播放竖长视频，且没有可用的适合电视的副本。请上传横屏版本，或联系管理员。'
   },
   hi: {
+    paused_for_safety: 'सुरक्षा के लिए रोका गया। यह स्क्रीन अपने आप वापस चलेगी।',
     portrait_video_unsupported: 'यह टीवी इस वीडियो को घुमाकर नहीं चला सका। पोर्ट्रेट स्क्रीन के लिए पहले से घुमाई गई कॉपी अपलोड करें और उसके विवरण में “पोर्ट्रेट स्क्रीन के लिए पहले से घुमाया हुआ” चुनें।',
     tall_video_preparing: 'यह टीवी लंबे वीडियो सीधे नहीं चला सकता। ScreenTinker टीवी-अनुकूल कॉपी तैयार कर रहा है — तैयार होते ही यह अपने-आप चलेगी।',
     tall_video_no_ffmpeg: 'यह टीवी लंबे वीडियो सीधे नहीं चला सकता, और ScreenTinker सर्वर पर ffmpeg इंस्टॉल न होने से टीवी-अनुकूल कॉपी नहीं बन सकती। सर्वर पर ffmpeg इंस्टॉल करें, या लैंडस्केप वर्ज़न अपलोड करें।',
@@ -466,7 +476,7 @@ PlaylistPlayer.prototype.release = function () {
 };
 /** The interactive config for this item on THIS screen, or null (passive render). */
 PlaylistPlayer.prototype.kioskConfigFor = function (item) {
-  if (!item || !this.kiosk || !this.interactiveAllowed || this.wallFollower || this.scheduleDriven) return null;
+  if (!item || !this.kiosk || !this.interactiveAllowed || stLocked() || this.wallFollower || this.scheduleDriven) return null;
   if (!(item.widget_id && !item.content_id)) return null;
   try { return (typeof KioskLogic !== 'undefined') ? KioskLogic.parse(item.widget_type, item.widget_config) : null; }
   catch (e) { return null; }
@@ -792,7 +802,7 @@ PlaylistPlayer.prototype.idle = function () {
   this.clearStage();
   this.stage.innerHTML =
     '<div class="card" style="position:relative"><h1>ScreenTinker</h1>' +
-    '<p class="sub">' + tzt('no_content') + '</p></div>';
+    '<p class="sub">' + tzt(stLocked() ? 'paused_for_safety' : 'no_content') + '</p></div>';
 };
 
 PlaylistPlayer.prototype.durationMs = function (item) {
@@ -818,6 +828,8 @@ PlaylistPlayer.prototype.contentUrl = function (item) {
   var local = window.MediaCache && window.__stMediaCache
     && window.__stMediaCache.localUrl(item.content_id, item.content_rev);
   if (local) return local;
+  // Signing (js/trust.js): with blocking on, never the server's copy of a file this TV can check first.
+  if (window.__stTrust && window.__stMediaCache && window.__stTrust.enforce() && window.__stTrust.want(item.content_id, item.content_rev)) return 'data:,';
   return this.getBase() + '/api/content/' + item.content_id + '/file'
     + (item.content_rev ? '?rev=' + encodeURIComponent(item.content_rev) : '');
 };
@@ -1175,7 +1187,30 @@ PlaylistPlayer.prototype.absUrl = function (u) {
   return this.getBase() + u;
 };
 
+/* Signing (js/trust.js): may this item take the screen? An interactive site is not one of our pages. */
+PlaylistPlayer.prototype._showable = function (item) {
+  return !item || (!item.widget_id && item.mime_type !== BUNDLE_MIME) || (!!item.widget_id && !!item.content_id) || stCanShow(item, this.getBase(), this.getDeviceId()) || !!this.kioskConfigFor(item);
+};
+
+/* A page that is not checked yet is passed over; with nothing else to show, what is on screen stays and it is tried again. */
+PlaylistPlayer.prototype._passOver = function () {
+  if (this._showable(this.items[this.index])) return false;
+  if (!this._stepDone && !this.wallFollower && !this.scheduleDriven && !this.wallActive()) {
+    for (var n = 0, j = this.index; n < this.items.length; n++) {
+      j = this.nextActiveIndex(j);
+      if (j < 0) break;
+      if (this._showable(this.items[j])) { this.index = j; return false; }
+    }
+  }
+  if (this._stepDone) { this.schedule(2000); return true; }
+  var self = this;
+  if (this.timer) clearTimeout(this.timer);
+  this.timer = setTimeout(function () { if (!self.held) self.playCurrent(); }, 3000);
+  return true;
+};
+
 PlaylistPlayer.prototype.playCurrent = function () {
+  if (this.items.length && this._passOver()) return;
   if (this.timer) { clearTimeout(this.timer); this.timer = null; }
   // #649: whatever bundle was on screen may no longer ask to be skipped.
   if (this._bundleReg) { stRevokeBundleFrame(this._bundleReg); this._bundleReg = null; }
@@ -2273,16 +2308,19 @@ PlaylistPlayer.prototype.renderWidget = function (item, single) {
   f.setAttribute('frameborder', '0');
   f.setAttribute('allowfullscreen', '');
   f.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;border:0;opacity:0';
-  var revealed = false;
+  var revealed = false, revealSeq = this._playSeq;
   var reveal = function () {
-    if (revealed) return; revealed = true;
+    if (revealed || f.__stWait) return;                                 // still empty: its page is being checked
+    revealed = true;
+    if (f.parentNode !== self.stage || self._playSeq !== revealSeq) return;   // too late: something else has the stage
     var kids = self.stage.children;
     for (var i = kids.length - 1; i >= 0; i--) { if (kids[i] !== f) self.stage.removeChild(kids[i]); }
     f.style.opacity = '1';
   };
-  f.addEventListener('load', reveal, { once: true });
+  f.addEventListener('load', reveal);
   setTimeout(reveal, 4000); // fallback: reveal even if a blocked widget never fires load
-  if (held) stMountHeld(f, held); else f.src = src;
+  if (held) stMountHeld(f, held);
+  if ((!held || held.old) && !stMountChecked(f, item, src, this.getBase(), this.getDeviceId(), endMs, held) && !held) f.src = src;
   this.stage.appendChild(f);
   // "Now serving" chime: silent for a wall follower, under the operator's live mute or the item's
   // own, and once this frame's item is no longer the one playing (the anti-flash swap above keeps
@@ -2327,14 +2365,16 @@ PlaylistPlayer.prototype.renderBundle = function (item, single) {
   f.setAttribute('frameborder', '0');
   f.setAttribute('sandbox', 'allow-scripts');
   f.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;border:0;opacity:0';
-  var revealed = false;
+  var revealed = false, revealSeq = this._playSeq;
   var reveal = function () {
-    if (revealed) return; revealed = true;
+    if (revealed || f.__stWait) return;                                 // still empty: its page is being checked
+    revealed = true;
+    if (f.parentNode !== self.stage || self._playSeq !== revealSeq) return;   // too late: something else has the stage
     var kids = self.stage.children;
     for (var i = kids.length - 1; i >= 0; i--) { if (kids[i] !== f) self.stage.removeChild(kids[i]); }
     f.style.opacity = '1';
   };
-  f.addEventListener('load', reveal, { once: true });
+  f.addEventListener('load', reveal);
   // Longer than the widget path's 4s: a widget's `load` means "the server answered", but a
   // flattened bundle's means "the parser walked a document full of data: URIs", and TV silicon is
   // slow at that. Revealing early shows a half-painted page.
@@ -2360,7 +2400,9 @@ PlaylistPlayer.prototype.renderBundle = function (item, single) {
       ? BundleStore.load(item.content_id, item.content_rev || 0) : null;
   } catch (e) { cached = null; }
 
-  if (cached) {
+  if (stMountBundle(f, item, src, this.getBase(), this.getDeviceId(), !!cached)) {
+    // Signing (js/trust.js): checked before it is shown, and kept with the checked pages.
+  } else if (cached) {
     f.srcdoc = item.transparent_bg ? forceTransparent(cached) : cached;
   } else {
     f.src = src;
@@ -2527,7 +2569,29 @@ ZoneRenderer.prototype.cancelAll = function () {
   this.ytStops = {};
 };
 
-ZoneRenderer.prototype.clear = function () {
+/*
+ * Signing (js/trust.js): the boxes whose new list has nothing checked to show yet, by zone id. They stay up as they are
+ * (the element is not moved: a moved iframe loads again) until showItem has something to put there.
+ */
+ZoneRenderer.prototype._keepBoxes = function (layout, byZone, unassigned) {
+  var keep = {}, self = this, t = (typeof window !== 'undefined') ? window.__stTrust : null;
+  if (!t || !t.enforce()) return keep;
+  var used = false;
+  this.zones.slice().sort(function (a, b) { return a.z - b.z; }).forEach(function (zone) {
+    var list = byZone[zone.id];
+    if (!list && !used) { used = true; list = unassigned; }
+    list = (list || []).filter(function (a) { return self.allows(a); });
+    if (!layout.zones.some(function (z) { return z.id === zone.id; })) return;
+    if (!zone.el || !zone.el.firstChild || !list.length || list.some(function (a) { return self._showable(a); })) return;
+    if (zone.bundleReg) { stRevokeBundleFrame(zone.bundleReg); zone.bundleReg = null; }
+    var v = self.videos[zone.id];
+    if (v) { v.onended = null; v.onerror = null; delete self.videos[zone.id]; }   // plays out and stands still
+    keep[zone.id] = zone.el;
+  });
+  return keep;
+};
+
+ZoneRenderer.prototype.clear = function (keep) {
   // Every zone's open play ends: its last item leaves the screen.
   for (var zi = 0; zi < this.zones.length; zi++) this._zoneEndPlay(this.zones[zi]);
   this.cancelAll();
@@ -2539,7 +2603,9 @@ ZoneRenderer.prototype.clear = function () {
   this.videos = {};
   this.zones = [];
   this.sig = '';
-  this.stage.innerHTML = '';
+  var kept = keep ? Object.keys(keep).map(function (k) { return keep[k]; }) : [];
+  if (!kept.length) { this.stage.innerHTML = ''; return; }
+  for (var c = this.stage.childNodes.length - 1; c >= 0; c--) if (kept.indexOf(this.stage.childNodes[c]) < 0) this.stage.removeChild(this.stage.childNodes[c]);
 };
 
 ZoneRenderer.prototype.signature = function (layout, assignments) {
@@ -2556,7 +2622,20 @@ ZoneRenderer.prototype.render = function (layout, assignments) {
   if (!layout || !layout.zones || !layout.zones.length) { this.clear(); return; }
   var sig = this.signature(layout, assignments);
   if (sig === this.sig && this.zones.length) return; // unchanged — keep zones playing
-  this.clear();
+
+  // Group assignments by zone_id (sorted by sort_order); zone_id null -> first zone only.
+  var byZone = {}, unassigned = [];
+  (assignments || []).forEach(function (a) {
+    if (!a || !(a.content_id || a.widget_id || a.remote_url)) return;
+    if (a.zone_id == null || a.zone_id === '') unassigned.push(a);
+    else (byZone[a.zone_id] = byZone[a.zone_id] || []).push(a);
+  });
+  function bySort(a, b) { return (a.sort_order || 0) - (b.sort_order || 0); }
+  for (var zid in byZone) if (byZone.hasOwnProperty(zid)) byZone[zid].sort(bySort);
+  unassigned.sort(bySort);
+
+  var keep = this._keepBoxes(layout, byZone, unassigned);
+  this.clear(keep);
   this.sig = sig;
 
   // The stage must be a positioned containing block so zone % geometry resolves against
@@ -2575,24 +2654,13 @@ ZoneRenderer.prototype.render = function (layout, assignments) {
     };
   });
 
-  // Group assignments by zone_id (sorted by sort_order); zone_id null -> first zone only.
-  var byZone = {}, unassigned = [];
-  (assignments || []).forEach(function (a) {
-    if (!a || !(a.content_id || a.widget_id || a.remote_url)) return;
-    if (a.zone_id == null || a.zone_id === '') unassigned.push(a);
-    else (byZone[a.zone_id] = byZone[a.zone_id] || []).push(a);
-  });
-  function bySort(a, b) { return (a.sort_order || 0) - (b.sort_order || 0); }
-  for (var zid in byZone) if (byZone.hasOwnProperty(zid)) byZone[zid].sort(bySort);
-  unassigned.sort(bySort);
-
   var self = this, unassignedUsed = false;
   this.zones.slice().sort(function (a, b) { return a.z - b.z; }).forEach(function (zone) {
     var list = byZone[zone.id];
     if (!list && !unassignedUsed) { unassignedUsed = true; list = unassigned; }
     list = list || [];
 
-    var div = document.createElement('div');
+    var div = keep[zone.id] || document.createElement('div');
     div.style.position = 'absolute';
     div.style.left = zone.x + '%'; div.style.top = zone.y + '%';
     div.style.width = zone.w + '%'; div.style.height = zone.h + '%';
@@ -2601,9 +2669,9 @@ ZoneRenderer.prototype.render = function (layout, assignments) {
     // ⚠️ NO FILL (#657). Every zone is saved with background_color "#000000" unless someone changes
     // it, and the web player and Android paint none in a layout zone: a full-screen zone holding a
     // transparent PNG is a frame over the zones beneath, not a black sheet. Wall zones keep theirs.
-    if (zone.main) div.setAttribute('data-st-main', '1');
+    if (zone.main) div.setAttribute('data-st-main', '1'); else if (keep[zone.id]) div.removeAttribute('data-st-main');
     div.setAttribute('data-st-zone', '1');   // remote key focus follows the zone (js/app.js keyFocusFrame)
-    self.stage.appendChild(div);
+    if (!keep[zone.id]) self.stage.appendChild(div);
     zone.el = div;
 
     if (list.length) self.showItem(zone, list, 0);
@@ -2649,6 +2717,9 @@ ZoneRenderer.prototype.setPlaybackOrder = function (mode) {
   this.orderState = this.orderState || {};
 };
 
+ZoneRenderer.prototype._showable = function (a) {
+  return !(a.widget_type || (a.widget_id && !a.content_id) || a.mime_type === BUNDLE_MIME) || stCanShow(a, this.getBase(), this.getDeviceId());
+};
 ZoneRenderer.prototype.nextActive = function (list, from, zoneId) {
   try {
     if (typeof PlayOrder !== 'undefined') {
@@ -2684,6 +2755,8 @@ ZoneRenderer.prototype.contentUrl = function (item) {
   var local = window.MediaCache && window.__stMediaCache
     && window.__stMediaCache.localUrl(item.content_id, item.content_rev);
   if (local) return local;
+  // Signing (js/trust.js): with blocking on, never the server's copy of a file this TV can check first.
+  if (window.__stTrust && window.__stMediaCache && window.__stTrust.enforce() && window.__stTrust.want(item.content_id, item.content_rev)) return 'data:,';
   return this.getBase() + '/api/content/' + item.content_id + '/file'
     + (item.content_rev ? '?rev=' + encodeURIComponent(item.content_rev) : '');
 };
@@ -2735,6 +2808,15 @@ ZoneRenderer.prototype._zoneLogShow = function (zone, a, multi) {
 };
 
 ZoneRenderer.prototype.showItem = function (zone, list, index) {
+  // #74/#75: skip items whose schedule excludes them now; blank-idle the zone and
+  // re-check shortly (a daypart may open) if none are active.
+  var self = this, activeIdx = this.nextActive(list, index, zone && zone.id);
+  // Signing (js/trust.js): a page not checked yet is passed over; with nothing else, the zone keeps what it has.
+  if (activeIdx >= 0 && !this._showable(list[activeIdx])) {
+    for (var n = 1, ok = -1; n < list.length && ok < 0; n++) { var c = (activeIdx + n) % list.length; if (this.allows(list[c]) && this._showable(list[c])) ok = c; }
+    if (ok < 0) { this.scheduleAdvance(zone, 3000, function () { self.showItem(zone, list, index); }); return; }
+    activeIdx = ok;
+  }
   if (this.timers[zone.id]) { clearTimeout(this.timers[zone.id]); this.timers[zone.id] = null; }
   this._stopStallWatch(zone.id);
   // #649: the zone's bundle may no longer ask to be skipped; an item that left by anything but its
@@ -2747,10 +2829,6 @@ ZoneRenderer.prototype.showItem = function (zone, list, index) {
   if (!this.ytStops) this.ytStops = {};
   if (this.ytStops[zone.id]) { try { this.ytStops[zone.id](); } catch (e) {} this.ytStops[zone.id] = null; }
 
-  var self = this;
-  // #74/#75: skip items whose schedule excludes them now; blank-idle the zone and
-  // re-check shortly (a daypart may open) if none are active.
-  var activeIdx = this.nextActive(list, index, zone && zone.id);
   var a = activeIdx < 0 ? null : list[activeIdx];
   // Scheduled zones cycle even with one active item so windows re-evaluate.
   var multi = list.length > 1 || list.some(function (x) { return (x.schedules && x.schedules.length) || x.play_from || x.play_until; });
@@ -2815,8 +2893,10 @@ ZoneRenderer.prototype.showItem = function (zone, list, index) {
       // st-end for a slide's exits: only a rotating zone reaches an end (see renderWidget).
       var wEnd = multi ? Date.now() + dur : null;
       var wHeld = stHeldWidget(a, this.getBase(), wEnd);   // #939
-      var wf = zrFrame(wHeld ? null : this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : '') + (wEnd ? '#st-end=' + wEnd : ''));
+      var wfSrc = this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : '') + (wEnd ? '#st-end=' + wEnd : '');
+      var wf = zrFrame(null);
       if (wHeld) stMountHeld(wf, wHeld);
+      if ((!wHeld || wHeld.old) && !stMountChecked(wf, a, wfSrc, this.getBase(), this.getDeviceId(), wEnd, wHeld) && !wHeld) wf.src = wfSrc;
       zone.el.appendChild(wf);
       // "Now serving" chime: the zone item's live mute, then its own flag (zones are never a wall).
       stRegisterChimeFrame(wf, function () { return StQueueChime.silent({ follower: false, liveMuted: stLiveMuteFor(a), itemMuted: !!a.muted }); });
@@ -2825,8 +2905,7 @@ ZoneRenderer.prototype.showItem = function (zone, list, index) {
       // A zone bundle is the same server-flattened document as the fullscreen one, sandboxed for
       // the reason renderBundle records. Without this branch a bundle in a zone matched nothing and
       // the zone rendered an empty div that never advanced.
-      var bf = zrFrame(this.getBase() + '/api/content/' + a.content_id + '/bundle?rev=' + (a.content_rev || 0) + (a.transparent_bg ? '&transparent=1' : ''));
-      bf.setAttribute('sandbox', 'allow-scripts');
+      var bf = stBundleFrame(a, this.getBase(), this.getDeviceId());
       // #649: this zone's bundle may ask to be skipped; it moves THIS zone on.
       zone.bundleReg = stRegisterBundleFrame(bf, function (reg, reason) { self._zoneBundleSkip(reg, zone, list, activeIdx, a, advance, reason); });
       zone.el.appendChild(bf);
@@ -2908,6 +2987,38 @@ function stHeldWidget(item, base, endMs) {
  * origin and its Tizen privileges. The sandbox goes on before srcdoc so the first document is
  * already in it.
  */
+/* Not held, and this server signs its pages: checked first, then mounted. False = load the address as before. */
+function stMountChecked(f, item, src, base, deviceId, endMs, old) {
+  var t = (typeof window !== 'undefined') ? window.__stTrust : null;
+  if (!t || !window.SlideCache || !(t.signs() || t.enforce() || t.locked())) return false;
+  window.SlideCache.mountChecked(f, item, src, base, deviceId, endMs, t, old);
+  return true;
+}
+/*
+ * An HTML bundle on a server that signs: its page checked first, exactly like a widget's (SlideCache.asPage). False = load it as
+ * before: nothing is signed here, or blocking is off and only the plain copy in the store can play right now.
+ */
+function stMountBundle(f, item, src, base, deviceId, inStore) {
+  var t = (typeof window !== 'undefined') ? window.__stTrust : null;
+  if (!t || !window.SlideCache || !window.SlideCache.asPage || !(t.signs() || t.enforce() || t.locked())) return false;
+  var page = window.SlideCache.asPage(item), held = stHeldWidget(page, base, null);
+  if (!held && inStore && !t.enforce() && !t.locked()) return false;
+  if (held) stMountHeld(f, held);
+  if (!held || held.old) stMountChecked(f, page, src, base, deviceId, null, held);
+  return true;
+}
+/* The frame of a zone's bundle, single screen or wall. */
+function stBundleFrame(a, base, deviceId) {
+  var f = zrFrame(null), src = base + '/api/content/' + a.content_id + '/bundle?rev=' + (a.content_rev || 0) + (a.transparent_bg ? '&transparent=1' : '');
+  f.setAttribute('sandbox', 'allow-scripts');
+  if (!stMountBundle(f, a, src, base, deviceId, false)) f.src = src;
+  return f;
+}
+function stLocked() { var t = (typeof window !== 'undefined') ? window.__stTrust : null; return !!(t && t.locked && t.locked()); }
+function stCanShow(item, base, deviceId) {
+  try { return !(typeof window !== 'undefined' && window.SlideCache && window.SlideCache.canShow) || window.SlideCache.canShow(item, base, deviceId); }
+  catch (e) { return true; }     // the frame still checks its page
+}
 function stMountHeld(f, held) {
   f.setAttribute('sandbox', held.sandbox || 'allow-scripts');
   f.srcdoc = held.html;
@@ -3417,6 +3528,7 @@ WallZoneRenderer.prototype.tick = function () {
     var isClip = (mime.indexOf('video/') === 0 && mime !== WZ_LIVE_MIME) || stIsAudio(item);
     var key = t.index + '|' + WallZoneRenderer.itemKey(item) + (isClip ? '|c' + t.cycle : '');
     if (key !== zs.key) {
+      if (((item.widget_id && !item.content_id) || item.mime_type === BUNDLE_MIME) && !stCanShow(item, this.getBase(), this.getDeviceId())) continue;   // Signing (js/trust.js): keep the old one, look again next tick
       this.mount(zs, item, t, items[t.prevIndex]);
       zs.key = key; zs.index = t.index;
       zs.alignPending = true;
@@ -3439,16 +3551,17 @@ WallZoneRenderer.prototype.element = function (zs, a, opts) {
   if (stIsHold(a)) return null;   // never a URL: hold://… has no file
   if (a.widget_id && !a.content_id) {
     var wzHeld = stHeldWidget(a, this.getBase(), null);   // #939 (a wall never ends a slide early)
-    var wzf = zrFrame(wzHeld ? null : this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : ''));
+    var wzfSrc = this.getBase() + '/api/widgets/' + a.widget_id + '/render' + (this.getDeviceId() ? '?device=' + encodeURIComponent(this.getDeviceId()) : '?d=') + '&rev=' + (a.widget_rev || 0) + (a.transparent_bg ? '&transparent=1' : '');
+    var wzf = zrFrame(null);
     if (wzHeld) stMountHeld(wzf, wzHeld);
+    if ((!wzHeld || wzHeld.old) && !stMountChecked(wzf, a, wzfSrc, this.getBase(), this.getDeviceId(), null, wzHeld) && !wzHeld) wzf.src = wzfSrc;
     // "Now serving" chime: the wall's audio rule (one panel voices each zone), then the live mute
     // and the item's flag, exactly as WallZoneRenderer.muted decides for this zone's video.
     stRegisterChimeFrame(wzf, function () { return StQueueChime.silent({ follower: !zs.audio, liveMuted: stLiveMuteFor(a), itemMuted: !!a.muted }); });
     return { el: wzf, video: null };
   }
   if (mime === BUNDLE_MIME) {
-    var bf = zrFrame(this.getBase() + '/api/content/' + a.content_id + '/bundle?rev=' + (a.content_rev || 0) + (a.transparent_bg ? '&transparent=1' : ''));
-    bf.setAttribute('sandbox', 'allow-scripts');
+    var bf = stBundleFrame(a, this.getBase(), this.getDeviceId());
     return { el: bf, video: null };
   }
   var src = this.contentUrl(a);
@@ -3533,7 +3646,7 @@ WallZoneRenderer.prototype.mount = function (zs, a, t, prevItem) {
   zs.div.appendChild(el);
   var done = false;
   var reveal = function () {
-    if (done) return; done = true;
+    if (done || el.__stWait) return; done = true;       // __stWait: a checked page is not in its frame yet
     el.style.opacity = '1';
     for (var k = 0; k < old.length; k++) {
       var o = old[k];
@@ -3543,7 +3656,7 @@ WallZoneRenderer.prototype.mount = function (zs, a, t, prevItem) {
   };
   if (el.tagName === 'VIDEO') el.addEventListener('loadeddata', reveal, { once: true });
   else if (el.tagName === 'IMG') { el.onload = reveal; el.onerror = reveal; }
-  else if (el.tagName === 'IFRAME') el.addEventListener('load', reveal, { once: true });
+  else if (el.tagName === 'IFRAME') el.addEventListener('load', reveal);
   setTimeout(reveal, 1500);
   zs.video = built.video;
   var v = built.video;

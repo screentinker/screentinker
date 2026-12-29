@@ -267,6 +267,8 @@ const ALLOWED = {
   // #993: LDAP is not HTTP, so it cannot use guardedRequest. It vets the host with ssrf-guard's
   // isBlockedFor and pins its sockets to the vetted addresses itself (lib/ldap-auth.js vetHost).
   'lib/ldap-auth.js': 'feature',
+  'lib/content-signing.js': 'local',       // the signer's Unix socket on this box, and this server's own widget page on 127.0.0.1, never the network
+  'routes/browser-check.js': 'browser',    // the fetch() is in the page it serves: the button there posts back to this same server
 };
 
 const ROOT = path.join(__dirname, '..');

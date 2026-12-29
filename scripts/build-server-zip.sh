@@ -92,7 +92,8 @@ mkdir -p "$STAGE/server"
 #
 # Deliberately NOT shipped: android/ (228MB of APK build), video/, Examples/, audit/, tizen/ —
 # none of which the server reads at runtime.
-for p in server frontend scripts docs shared brightsign VERSION package.json; do
+# (one file of tizen/ is read: the signature checks that go into the BrightSign player package)
+for p in server frontend scripts docs shared brightsign tizen/js/trust.js VERSION package.json; do
   git ls-files -z -- "$p" \
     | grep -zZv -E '^server/(test|node_modules)/|^brightsign/media-tools/' \
     | while IFS= read -r -d '' f; do

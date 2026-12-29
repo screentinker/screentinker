@@ -29,6 +29,7 @@ import time
 import aiohttp
 
 from . import video_poster as VP
+from ..net.safe_http import no_downgrade
 
 log = logging.getLogger("cache")
 
@@ -74,6 +75,7 @@ def parse_content_range(h):
 class ContentCache:
     def __init__(self, root):
         self.root = root
+        self.check = lambda cid, rev, part, final: True      # App._file_arrived, the signed fingerprint
         os.makedirs(root, exist_ok=True)
 
     def _safe_id(self, cid):
@@ -302,6 +304,13 @@ class ContentCache:
         if total is None or size != total:
             log.warning("download %s incomplete: %s of %s bytes", cid, size, total)
             return "partial" if size > have else "failed"
+        if not await asyncio.to_thread(self.check, cid, rev, part, final):
+            for p in (part, tag):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+            return "failed"
         # Replace any older copy of this id (the extension may have changed with the file).
         old = self.cached_file(cid)
         if old and old != final:
@@ -328,6 +337,8 @@ class ContentCache:
 
 
 class DownloadCoordinator:
+    blocked = staticmethod(lambda: False)
+
     def __init__(self, cache, server_fn, on_result):
         self.cache = cache
         self.server_fn = server_fn
@@ -340,10 +351,12 @@ class DownloadCoordinator:
 
     async def _sess(self):
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession(headers={"User-Agent": "ScreenTinker-Pi"})
+            self._session = aiohttp.ClientSession(headers={"User-Agent": "ScreenTinker-Pi"}, trace_configs=[no_downgrade()])
         return self._session
 
     def ensure(self, cid, filename, mime, rev):
+        if self.blocked():
+            return                      # Locked, the server is not trusted
         if not cid or cid in self.in_flight:
             return
         if self.cache.is_ready(cid, rev):

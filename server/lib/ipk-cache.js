@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const config = require('../config');
+const { signed } = require('./release-signature');
 
 const FILE = 'ScreenTinker.ipk';
 const APP_ID = 'com.screentinker.player';
@@ -176,6 +177,7 @@ function versionJson(ipk = cache, local = localCache) {
     versions: {},
   };
   if (ipk.exists) out.versions[FILE] = ipk.version;
+  for (const [f, x] of [[FILE, ipk], [LOCAL_FILE, local]]) { const s = x && x.exists && signed(x.path); if (s) (out.signatures = out.signatures || {})[f] = s; }   // of each build that has a release signature
   if (local && local.exists) out.versions[LOCAL_FILE] = local.version;
   return out;
 }

@@ -3,7 +3,8 @@
 **Local by default.** HolidayTinker stores data in `$DATA_DIR/plugin-data/holidaytinker`.
 The server plugin makes no outbound requests. By default, widgets load no external services.
 Enabling live radio connects the display directly to stream.halloweenradio.net. Enabling the
-NORAD website loads www.noradsanta.org and its resources in a sandboxed frame. Those providers
+NORAD website loads www.noradsanta.org and its resources in a sandboxed frame, where that site
+can use its own cookies and storage. Those providers
 can see the display's IP address and browser details. The plugin passes no guest names,
 display codes, workspace IDs or addresses to those services. The optional locally generated
 NORAD QR opens a third-party website only when someone follows it on their own device.

@@ -48,6 +48,8 @@ server/backups
 server/test
 android
 tizen
+# ...but the BrightSign package is made from this one (scripts/build-signed-player.js)
+!tizen/js/trust.js
 video
 *.apk
 *.wgt

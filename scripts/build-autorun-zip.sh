@@ -38,6 +38,8 @@ cp brightsign/autozip.brs        "$STAGE/"
 cp brightsign/autorun.brs        "$STAGE/"
 cp brightsign/offline.html       "$STAGE/"
 cp brightsign/screentinker.json  "$STAGE/"
+# The web player with its signature checks, started once a server signs what it sends (brightsign/README.md). Needs server/node_modules.
+node scripts/build-signed-player.js brightsign "$STAGE/signed.html"
 
 # Stamp the version into the host so the script REPORTS the version it actually is. A package that
 # ships reporting the old version is applied, reports the old version, and is offered again on the

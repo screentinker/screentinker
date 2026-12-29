@@ -132,6 +132,33 @@ class WebSocketService : Service() {
     var onUnpaired: (() -> Unit)? = null
     var onRegistered: ((String) -> Unit)? = null
     var onPlaylistUpdate: ((JSONObject) -> Unit)? = null
+
+    // ---- signing and the emergency lock (trust/) ----
+    val trust by lazy { com.remotedisplay.player.trust.Trust.get(applicationContext) }
+    @Volatile private var moveSigned: JSONObject? = null
+    private val stops = java.util.concurrent.ConcurrentHashMap<String, (Array<Any?>) -> Unit>()
+    private var lockWatch: List<com.remotedisplay.player.trust.LockWatch> = emptyList()
+
+    /** From the lock service only, never by way of the server: a new screen has not seen any note yet, so a hacked server
+     *  could play it an old lock that was lifted long ago. */
+    private fun onTrustNote(note: JSONObject) {
+        val did = trust.onNote(note)
+        Log.w("WebSocketService", "trust note: $did")
+        if (did == "lock") {
+            // A lock also ends what the server had put up or opened: its own "stop" is ignored from here on.
+            for ((ev, d) in listOf("device:pip-clear" to JSONObject(), "device:screenshare-stop" to JSONObject(), "device:talk-stop" to JSONObject(),
+                "device:live-publish" to JSONObject().put("action", "stop"), "device:remote-stop" to JSONObject()))
+                try { stops[ev]?.invoke(arrayOf(d)) } catch (e: Throwable) { Log.w("WebSocketService", "lock: $ev: ${e.message}") }
+            val safe = com.remotedisplay.player.trust.Trust.keepOnlyLocal(applicationContext, note)
+            handler.post {
+                try { endpointPoller?.update(null); endpointPoller?.persist() } catch (e: Throwable) { Log.w("WebSocketService", "lock: endpoints: ${e.message}") }
+                // A page that stays up would still be the one the server gave, with its line to it open: everything is started anew.
+                if ((0 until (safe.optJSONArray("assignments")?.length() ?: 0)).any { !safe.getJSONArray("assignments").getJSONObject(it).isNull("widget_id") })
+                    try { onPlaylistUpdate?.invoke(JSONObject(safe.toString()).put("assignments", org.json.JSONArray()).apply { remove("default_content") }) } catch (e: Throwable) { Log.e("WebSocketService", "lock: clear: ${e.message}") }
+                try { onPlaylistUpdate?.invoke(safe) } catch (e: Throwable) { Log.e("WebSocketService", "lock: playlist: ${e.message}") }
+            }
+        } else if (did == "unlock") handler.post { requestPlaylistRefresh(force = true) }
+    }
     var onContentDelete: ((String) -> Unit)? = null
     // #170: fired when the default network (re)connects — the player clears stuck download backoff
     // so items that failed to download while the link was settling retry on the next sweep.
@@ -174,6 +201,10 @@ class WebSocketService : Service() {
         super.onCreate()
         config = ServerConfig(this)
         deviceInfo = DeviceInfo(this)
+        com.remotedisplay.player.trust.Trust.report = { emitCommandLog("signing: $it") }
+        com.remotedisplay.player.trust.Trust.fetchAgain = { handler.postDelayed({ requestPlaylistRefresh(force = true) }, 16_000L) }
+        trust.noteServer(config.serverUrl)
+        lockWatch = (0 until 2).map { slot -> com.remotedisplay.player.trust.LockWatch(trust, com.remotedisplay.player.trust.TrustKeys.LOCK_URLS, slot) { onTrustNote(it) }.also { it.start() } }
         // Preferred durable path: if provisioning granted WRITE_SECURE_SETTINGS, turn our OWN
         // accessibility service on here. It captures the whole screen AND survives every OTA (no
         // MediaProjection consent to lose), and gives remote D-pad. No-op without the grant.
@@ -336,7 +367,10 @@ class WebSocketService : Service() {
         // #148 single owner: the SERVICE owns the one connection. Idempotent (ConnectionGuard),
         // so a START_STICKY restart / re-delivery / boot start reuses a live socket and never
         // opens a duplicate. No-op until a server url is configured (provisioning).
-        connect()
+        // Started at boot or by the relauncher, the lock question comes first here too. It is bounded (8 s).
+        if (com.remotedisplay.player.trust.Trust.mustVerifyFirst(applicationContext)) Thread {
+            com.remotedisplay.player.trust.Trust.beforePlaying(applicationContext); handler.post { connect() }
+        }.start() else connect()
         return START_STICKY
     }
 
@@ -344,14 +378,17 @@ class WebSocketService : Service() {
     // (or a transient state error during disconnect) used to surface as an unhandled
     // exception on the Socket.IO IO thread and crash the whole app.
     private fun Socket.safeOn(event: String, handler: (Array<Any?>) -> Unit): Socket {
+        stops[event] = handler
         on(event) { args ->
             // v4: ANY inbound server message refreshes liveness (not just acks). The half-open
             // decision additionally requires socket.connected(), so refreshing on a disconnect
             // event is harmless. This is the single central receive-path hook.
             markAlive()
             try {
+                // The one checkpoint. Locked = ignore the server, stay connected.
                 @Suppress("UNCHECKED_CAST")
-                handler(args as Array<Any?>)
+                val through = trust.admit(event, args as Array<Any?>, config.deviceId) ?: return@on
+                handler(through)
             } catch (e: Throwable) {
                 Log.e("WebSocketService", "Listener for '$event' failed: ${e.message}", e)
             }
@@ -641,10 +678,21 @@ class WebSocketService : Service() {
                 }
 
                 safeOn("device:playlist-update") { args ->
-                    val data = args.firstOrNull() as? JSONObject ?: run {
+                    val raw = args.firstOrNull() as? JSONObject ?: run {
                         Log.w("WebSocketService", "playlist-update with non-JSONObject payload: ${args.firstOrNull()}")
                         return@safeOn
                     }
+                    // The playlist is INSIDE the signed text.
+                    val signed = raw.optJSONObject("signed")
+                    val data = if (signed != null) JSONObject(signed.getString("m")).getJSONObject("payload") else raw
+                    trust.onPlaylist(data)
+                    if (signed != null) {
+                        val org = trust.org
+                        if (trust.onSignature(signed, config.deviceId) == "ok") config.trustFacts = trust.facts?.toString() ?: ""
+                        else if (trust.enforce) return@safeOn                  // keep the last good content
+                        if (trust.org != org) lockWatch.forEach { it.kick() }
+                    } else if (!trust.onUnsigned()) return@safeOn
+                    com.remotedisplay.player.trust.Trust.remember(config, data, signed)
                     Log.i("WebSocketService", "Playlist update received, assignments=${data.optJSONArray("assignments")?.length() ?: "null"}")
                     // Remembered for DeletedDeviceWipe: the stored offline payload is only written
                     // when it has assignments, so a trigger-only screen's triggers are not in it.
@@ -670,6 +718,7 @@ class WebSocketService : Service() {
                     }
                     handler.post { try { onPlaylistUpdate?.invoke(data) } catch (e: Throwable) { Log.e("WebSocketService", "onPlaylistUpdate cb: ${e.message}") } }
                 }
+
 
                 safeOn("device:content-delete") { args ->
                     val data = args.firstOrNull() as? JSONObject ?: return@safeOn
@@ -842,6 +891,12 @@ class WebSocketService : Service() {
                     val payload = data.optJSONObject("payload")
                     Log.i("WebSocketService", "Command received: $type")
 
+                    if (type == "set_server_url" && payload != null && trust.movesMustBeSigned) {
+                        // Nothing is sent to the new address before the signature checks out.
+                        val why = trust.checkMove(data.optJSONObject("signed"), payload, config.deviceId)
+                        if (why != "ok") { trust.refused("REFUSED move: $why"); emitCommandLog("REFUSED ${payload.optString("url", "")}: $why; keeping ${config.serverUrl}"); return@safeOn }
+                    }
+                    moveSigned = data.optJSONObject("signed")
                     dispatchCommand(type, payload)
                 }
 
@@ -862,6 +917,7 @@ class WebSocketService : Service() {
             put("client_version", deviceInfo.getAppVersion())
             put("platform", "Android " + android.os.Build.VERSION.RELEASE)
             put("contract_version", "v4")
+            trust.verifiedId.let { if (it.isNotEmpty() && config.deviceId.isNotEmpty() && it != config.deviceId) put("verified_id", it) }   // given a new id: the signer has to agree
             // What this panel can actually do, so the dashboard stops offering controls that
             // cannot work on it. Recomputed on EVERY register rather than cached: accessibility
             // gets switched on months after install, device owner arrives via provisioning, and
@@ -2320,6 +2376,7 @@ class WebSocketService : Service() {
         private set
 
     override fun onDestroy() {
+        lockWatch.forEach { it.stop() }
         handler.removeCallbacks(osHealthRunnable)
         // #1252: a large backlog is written at most once a minute; write what is pending, and let the
         // I/O thread finish it (bounded) before the process may go.
@@ -2617,17 +2674,18 @@ class WebSocketService : Service() {
                         emitCommandLog("set_server_url refused: not http(s): $newUrl")
                     newUrl == old ->
                         emitCommandLog("set_server_url: already $newUrl, no change")
-                    else -> Thread {
+                    else -> { val signed = moveSigned; Thread {
                         if (probeServerReachable(newUrl)) {
                             // Confirm success on the CURRENT socket before we tear it down,
                             // so the operator who issued the change sees it land.
                             emitCommandLog("set_server_url: verified $newUrl, switching (was $old)")
                             config.serverUrl = newUrl
+                            trust.moved(newUrl, signed)
                             handler.post { try { connect(newUrl) } catch (e: Throwable) { Log.e("WebSocketService", "set_server_url reconnect: ${e.message}") } }
                         } else {
                             emitCommandLog("set_server_url: $newUrl unreachable, kept $old")
                         }
-                    }.start()
+                    }.start() }
                 }
             }
             else -> handler.post { try { onCommand?.invoke(type, payload) } catch (e: Throwable) { Log.e("WebSocketService", "onCommand cb: ${e.message}") } }

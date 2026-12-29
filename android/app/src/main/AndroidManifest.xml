@@ -117,6 +117,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Starts the player again in a fresh process when its service is kept from starting. -->
+        <activity
+            android:name=".service.RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- Screen capture permission request (transparent) -->
         <!-- nosensor: match MainActivity so this transient activity never forces a rotate on a
              portrait-natural panel (see MainActivity note). -->

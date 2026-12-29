@@ -92,13 +92,38 @@
    * thing in this file that only a panel can confirm.
    */
   var UPDATE_PATH = 'file://internal/screentinker/ScreenTinker.ipk';
-  function update(ipkUrl) {
+  /* The hash of a file on this panel, read back in pieces (SCAP gives at most 10240 bytes at a time). Of the copy that will be
+   * installed, not of a second download: a server could send something else the second time. */
+  var PIECE = 10240, MOST = 64 * 1048576;
+  function hashOf(S, path) {
+    var h = new global.StTrust.Sha(), at = 0;
+    function next() {
+      return call(S, 'readFile', { path: path, position: at, length: PIECE, encoding: 'binary' }).then(function (r) {
+        var b = new Uint8Array(r && r.data || 0); h.update(b); at += b.length;
+        if (at > MOST) throw new Error('it is too big');
+        return b.length === PIECE ? next() : 0;
+      }, function (e) { if (!at) throw e; });              // some panels answer a read right at the end with an error
+    }
+    return next().then(function () { if (!at) throw new Error('it is empty'); return global.StTrust.hex(h.digest()); });
+  }
+  /* `check(sha256)` says why this file may not be installed, '' when it may. `must()`: then it is not; otherwise that is only logged. */
+  function checked(S, check, must) {
+    if (!check) return null;
+    return hashOf(S, UPDATE_PATH).then(check, function (e) { return 'the copy could not be read back: ' + errText(e); }).then(function (why) {
+      if (!why) { log('update: signed release'); return; }
+      log('update: ' + why + (must() ? ', not installed' : ' (only reported)'));
+      if (must()) return call(S, 'removeFile', { file: UPDATE_PATH, recursive: false }).catch(function () {}).then(function () { throw new Error('refused: ' + why); });
+    });
+  }
+  function update(ipkUrl, check, must) {
     var S = Storage();
     if (!S || !ipkUrl) return Promise.reject(new Error('unsupported'));
     return call(S, 'mkdir', { path: 'file://internal/screentinker' }).catch(function () {})
       .then(function () { return call(S, 'removeFile', { file: UPDATE_PATH, recursive: false }).catch(function () {}); })
       .then(function () { return call(S, 'copyFile', { source: ipkUrl, destination: UPDATE_PATH, ftpOption: {}, httpOption: {} }); })
-      .then(function () { return call(S, 'upgradeApplication', { to: 'local', recovery: false }); });
+      .then(function () { return checked(S, check, must); })
+      // `type`: SCAP takes a .zip application when it is not told (its own default), and ours is an .ipk.
+      .then(function () { return call(S, 'upgradeApplication', { type: 'ipk', to: 'local', recovery: false }); });
   }
 
   // What this shell can actually do right now, in the server's capability vocabulary
@@ -118,7 +143,7 @@
       case 'shutdown': return shutdown();
       case 'screen_off': return screen(false);
       case 'screen_on': return screen(true);
-      case 'update': return update(payload && payload.url);
+      case 'update': return update(payload && payload.url, payload && payload.check, payload && payload.must);
       case 'restart': return restartApp();
       /*
        * The weekly backlight schedule. ANDROID-FIRST: stored, not yet evaluated locally, and it

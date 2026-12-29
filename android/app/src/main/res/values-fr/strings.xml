@@ -6,4 +6,5 @@
     <string name="waiting_for_content">En attente de contenu…</string>
     <string name="device_blocked_status">Cet écran a été bloqué dans le tableau de bord</string>
     <string name="device_unpaired_status">Cet écran a été dissocié — en attente d\'un nouvel appairage</string>
+    <string name="paused_for_safety">En pause par sécurité. Cet écran reprendra tout seul.</string>
 </resources>

@@ -122,6 +122,7 @@ class ProvisioningActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             config.serverUrl = url
+            com.remotedisplay.player.trust.Trust.get(this).noteServer(url)      // a person at the screen: start over with it
             connectToServer(url)
         }
 

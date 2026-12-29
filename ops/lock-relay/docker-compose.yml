@@ -1,0 +1,24 @@
+# The lock relay. NOT on the server it protects screens from. It holds no secret: only public keys and the last signed note.
+services:
+  lock-relay:
+    build: .
+    image: st-lock-relay:local
+    container_name: st-lock-relay
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+    pids_limit: 64
+    ports: ["127.0.0.1:8088:8088"]     # nginx in front (nginx.conf)
+    environment:
+      ALERT_URL: ${ALERT_URL:-}        # optional: gets a POST for every lock and all-clear
+      ALERT_TZ: ${ALERT_TZ:-UTC}       # the time zone used in those messages
+    volumes: ["relay-data:/data"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8088/v1/status').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "3" } }
+volumes:
+  relay-data:

@@ -36,6 +36,8 @@
  *   <repo>/native/dist/          in-repo build output (the env override — PI_DIST_DIR / WIN_DIST_DIR —
  *                                replaces it; tests point it at an empty dir so a developer's local
  *                                build cannot change their result)
+ *   config.playerDistDir         the release image's own copies. Against <repo>/native/dist the newer version wins, and at the
+ *                                same version the signed one: a package built again in the image has no release signature.
  *
  * The version part of each filename regex accepts Debian's `~` prerelease marker (1.2.0~beta1 sorts
  * BELOW 1.2.0 in dpkg, exactly as semver's `-beta1` does) and normalises it to `-` so ota-breaker's
@@ -49,6 +51,7 @@ const path = require('path');
 const crypto = require('crypto');
 const config = require('../config');
 const { cmp } = require('./ota-breaker');
+const { signatureFor } = require('./release-signature');
 
 function normaliseVersion(v) { return String(v).replace(/~/g, '-'); }
 
@@ -66,7 +69,8 @@ function createPackageCache({ name, filenameRe, envDirVar, repoDir = REPO_DIST }
 
   // Read at every refresh, not captured at creation: tests set the env after require().
   function candidateDirs() {
-    return [config.dataDir, process.env[envDirVar] || repoDir];
+    // The release image carries the signed packages in playerDistDir (docker/Dockerfile.players), beside the ones built into it.
+    return [config.dataDir, process.env[envDirVar] || repoDir, ...(process.env[envDirVar] || repoDir !== REPO_DIST ? [] : [config.playerDistDir])];
   }
 
   const EMPTY = Object.freeze({ path: null, exists: false, size: 0, mtime: 0, version: null, sha256: null, filename: null });
@@ -120,8 +124,10 @@ function createPackageCache({ name, filenameRe, envDirVar, repoDir = REPO_DIST }
       try {
         const st = fs.statSync(p);
         if (!st.isFile()) continue;
-        found = { path: p, exists: true, size: st.size, mtime: st.mtimeMs, version: best.version, filename: best.name };
-        break;
+        const it = { path: p, exists: true, size: st.size, mtime: st.mtimeMs, version: best.version, filename: best.name };
+        const c = found ? cmp(it.version, found.version) || 0 : 1;
+        if (c > 0 || (c === 0 && !signatureFor(found.path) && signatureFor(p))) found = it;
+        if (dir === config.dataDir) break;
       } catch (_) { /* raced with a delete — next directory */ }
     }
     if (!found) { cache = EMPTY; return cache; }

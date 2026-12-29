@@ -32,7 +32,9 @@ services:
       # GO2RTC_TURN_SECRET: "..."                         # preferred over USER/PASS: short-lived per-share logins (coturn use-auth-secret)
       # TALK_ENABLED: "true"                 # master switch for voice Talk / PA; then enable per org under Admin -> Organizations
       #                                      # (an org can also set its own STUN/TURN there, overriding GO2RTC_* for its video + talk)
+      # SIGNER_SOCKET: /run/sign/sign.sock   # with the signer service below
     volumes:
+      # - st-sign:/run/sign         # with the signer service below
       - st-data:/data               # db, uploads, and the jwt secret persist here
       # - st-updater:/updater:ro    # uncomment with the updater service below (read-only here)
       # The release image already serves the APK, .wgt and .ipk builds of its own version
@@ -103,9 +105,30 @@ services:
 #       - st-data:/data                                       # reads requests from /data/updater
 #       - st-updater:/updater                                 # writes status the app shows
 
+# ---- Optional: signed content ----------------------------------------------------------------
+# A small separate program signs what your screens play, so that somebody who breaks into the server
+# cannot simply send them something else. Everything works without it, and screens and players that
+# know nothing about it are not affected. Read ops/signer/README.md first (make the backup!).
+# Uncomment the service, both volumes, and SIGNER_SOCKET plus its volume on screentinker above.
+#
+#   signer:
+#     build: ./signer                       # from a checkout of the repo; upgrade it together with the server
+#     container_name: screentinker-signer
+#     restart: unless-stopped
+#     user: "20001:1001"                    # its own user; 1001 is the app's group, which may only use the socket
+#     network_mode: none
+#     read_only: true
+#     cap_drop: [ALL]
+#     security_opt: ["no-new-privileges:true"]
+#     volumes:
+#       - st-signer-key:/key                # the key: never mount this into another container
+#       - st-sign:/run/sign
+
 # Locked out of the admin account? Reset it with:
 #   docker compose exec screentinker node ../scripts/reset-admin.js   (the container works in /app/server)
 
 volumes:
   st-data:
   # st-updater:
+  # st-signer-key:
+  # st-sign:
