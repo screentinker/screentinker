@@ -285,6 +285,7 @@ class WallZoneRenderer(
             val key = WallZones.mountKey(t.index, identity(item),
                 (m0.startsWith("video/") && !isLive(m0) && m0 != "video/youtube") || MediaKind.isAudio(m0), t.cycle)
             if (key != zs.key) {
+                if (!com.remotedisplay.player.util.WebViewSupport.pageReady(item)) continue   // Signing (trust/): keep the old one, look again next tick
                 try { mount(zs, item, t, list.getOrNull(t.prevIndex)) } catch (e: Throwable) {
                     Log.w(TAG, "zone ${zs.z.name}: mount failed: ${e.message}")
                 }

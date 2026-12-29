@@ -403,6 +403,10 @@ class KioskSession(
     }
 
     private inner class Client(private val cfg: KioskConfig) : WebViewClient() {
+        // An interactive slide is a page of this server like any other (trust/SignedPages).
+        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? =
+            request?.let { com.remotedisplay.player.util.WebViewSupport.signedPage?.invoke(it) ?: com.remotedisplay.player.util.WebViewSupport.cutOff?.invoke(it) } ?: super.shouldInterceptRequest(view, request)
+
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             val url = request?.url?.toString()
             // Top-level only: subframes and subresources are not filtered, or most shops break.

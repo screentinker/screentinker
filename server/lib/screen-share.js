@@ -352,7 +352,7 @@ function endSession(s, reason, by) {
     const rest = list.filter((x) => x !== s && !x.ended);
     if (rest.length) byDevice.set(s.deviceId, rest); else byDevice.delete(s.deviceId);
   }
-  if (deviceNs) { try { deviceNs.to(s.deviceId).emit('device:screenshare-stop', { session_id: s.id, reason }); } catch (_) {} }
+  if (deviceNs) { try { require('./content-signing').sendSigned(s.deviceId, 'device:screenshare-stop', { session_id: s.id, reason }, (p) => deviceNs.to(s.deviceId).emit('device:screenshare-stop', p)); } catch (_) {} }
   audit('screen_share.stop', {
     userId: (by && by.userId) || null, workspaceId: s.workspaceId, deviceId: s.deviceId, ip: (by && by.ip) || null,
     details: {
@@ -697,7 +697,7 @@ function formatCode(code) { return code ? `${code.slice(0, 4)}-${code.slice(4)}`
 
 function emitCode(ids, payload) {
   if (!deviceNs) return;
-  for (const id of ids) { try { deviceNs.to(id).emit('device:screenshare-code', payload); } catch (_) {} }
+  for (const id of ids) { try { require('./content-signing').sendSigned(id, 'device:screenshare-code', payload, (p) => deviceNs.to(id).emit('device:screenshare-code', p)); } catch (_) {} }
 }
 
 // Whose code a screen shows: a mirror shows its display's (lib/mirrors.js); codes are keyed by
@@ -1139,12 +1139,12 @@ function onSharer(ws) {
       s.timers.sharerPing = keepAlive(ws, () => endSession(s, 'sharer_left'));
       send(ws, { type: 'ready', session_id: s.id, max_seconds: maxSeconds() });
       if (!deviceNs || !isOnline(s.deviceId)) { endSession(s, 'screen_unreachable'); return; }
-      deviceNs.to(s.deviceId).emit('device:screenshare-start', {
+      require('./content-signing').sendSigned(s.deviceId, 'device:screenshare-start', {
         session_id: s.id, shared_by: s.sharedBy, guest: s.guest, audio: s.audio,
         // A system share (a stream on screens) has no server limit; every player still arms a local
         // backstop from this, capped at 8 h, so it is given the cap rather than the hour a person gets.
         max_seconds: s.system ? SYSTEM_MAX_SECONDS : maxSeconds(), ice_servers: iceServersFor(s.deviceId), ...(s.system ? { plain: true } : {}),
-      });
+      }, (p) => deviceNs.to(s.deviceId).emit('device:screenshare-start', p));
       for (const n of s.notices.splice(0)) send(ws, n);
       // The screen lays its tiles out (and picks whose sound plays) from the room; this presenter's
       // page learns who else is in it.

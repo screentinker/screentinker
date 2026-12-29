@@ -11,7 +11,7 @@
 # --- builder: install production deps (better-sqlite3 is the only native one left; image
 # decoding is pure JS + WASM since sharp was dropped, and sharp is now a devDependency that
 # --omit=dev leaves out entirely) ---
-FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS builder
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS builder
 WORKDIR /app/server
 # build toolchain in case a native prebuild is missing for the target arch
 RUN apt-get update \
@@ -24,17 +24,18 @@ RUN npm ci --omit=dev
 # --- pi-deb: the native Raspberry Pi player this server offers at /download/pi (#634). It is not in
 # git (native/dist/ is ignored), so an image without this stage answered 404 there. Architecture
 # "all" (Python + QML), so one build serves the amd64 and arm64 images alike.
-FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS pi-deb
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS pi-deb
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends rsync \
+    && apt-get install -y --no-install-recommends rsync python3-minimal \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY VERSION /build/VERSION
 COPY shared/Transitions/ /build/shared/Transitions/
 COPY native/ /build/native/
+COPY ops/check-player-keys.py /build/ops/check-player-keys.py
 RUN rm -rf native/dist && native/packaging/linux/build-deb.sh
 
-FROM node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 # ffmpeg (ships ffprobe) powers video thumbnails + duration extraction at upload.
 # Without it videos still upload and play, but arrive with no thumbnail or duration.
 RUN apt-get update \
@@ -85,6 +86,8 @@ COPY scripts/ /app/scripts/
 # while working perfectly from a dev checkout — and a missing player asset fails silently, because
 # the SPA fallback answers 200 with HTML where JavaScript was expected.
 COPY brightsign/ /app/brightsign/
+# The BrightSign package carries the player with its signature checks (scripts/build-signed-player.js).
+COPY tizen/js/trust.js /app/tizen/js/trust.js
 # The SSSP3 ZIP is an operator-built, versioned release artifact mounted under
 # /data.  Do not copy its source into this image: this Dockerfile does not run
 # the SSSP3 build, so a source fallback would advertise a package that cannot

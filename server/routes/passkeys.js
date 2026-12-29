@@ -24,6 +24,7 @@
 
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const {
   generateRegistrationOptions, verifyRegistrationResponse,
   generateAuthenticationOptions, verifyAuthenticationResponse,
@@ -222,7 +223,8 @@ module.exports = function passkeyRoutes({ issueSession, logFailedLogin, ensureVe
        * a cost with no security return. REMOVING one does bump (below).
        */
       auditFromReq(req, 'auth:passkey_added', { passkey_id: id, name, rp_id: row.rp_id });
-      res.json({ ok: true, passkey: passkeys.listForUser(user.id).find((p) => p.id === id) });
+      const made = process.env.SIGNER_SOCKET && passkeys.findByCredentialId(verification.registrationInfo.credential.id);
+      res.json({ ok: true, passkey: passkeys.listForUser(user.id).find((p) => p.id === id), ...(made ? { vouch: { id: made.credential_id, pk: made.public_key, rp: made.rp_id } } : {}) });
     } catch (e) {
       console.error('[passkeys] register/verify failed:', e && e.message);
       res.status(500).json({ error: 'Something went wrong' });
@@ -248,12 +250,12 @@ module.exports = function passkeyRoutes({ issueSession, logFailedLogin, ensureVe
    */
   router.delete('/:id', requireAuth, (req, res) => {
     if (isSynthetic(req)) return res.status(400).json({ error: 'Not available for this session' });
-    const row = db.prepare('SELECT id, name FROM webauthn_credentials WHERE id = ? AND user_id = ?').get(String(req.params.id), req.user.id);
+    const row = db.prepare('SELECT id, name, credential_id FROM webauthn_credentials WHERE id = ? AND user_id = ?').get(String(req.params.id), req.user.id);
     if (!row) return res.status(404).json({ error: 'Passkey not found' });
     db.prepare('DELETE FROM webauthn_credentials WHERE id = ? AND user_id = ?').run(row.id, req.user.id);
     bumpTokenVersion(req.user.id);
     auditFromReq(req, 'auth:passkey_removed', { passkey_id: row.id, name: row.name });
-    res.json({ ok: true, token: generateToken(req.user, req.jwtWorkspaceId || null, { authTime: req.authTime }) });
+    res.json({ ok: true, token: generateToken(req.user, req.jwtWorkspaceId || null, { authTime: req.authTime }), ...(process.env.SIGNER_SOCKET ? { gone: row.credential_id } : {}) });
   });
 
   // ---------------------------------------------------------------------------------------------
@@ -304,9 +306,14 @@ module.exports = function passkeyRoutes({ issueSession, logFailedLogin, ensureVe
       if (!rp.enabled) return unavailable(res, rp);
       // No allowCredentials: the authenticator offers whichever passkeys it holds for this site, so
       // nothing about which accounts exist is sent to an unauthenticated caller.
-      const options = await generateAuthenticationOptions({ rpID: rp.rpID, userVerification: 'required', timeout: TIMEOUT_MS });
+      // With a signer, the same touch also vouches for this browser's own key (signer/browsers.js): the challenge is a hash of a fresh
+      // random value and that key. Still unguessable, still used once.
+      const pub = process.env.SIGNER_SOCKET && typeof req.body?.browser === 'string' && /^[A-Za-z0-9+/=]{80,400}$/.test(req.body.browser) ? req.body.browser : null;
+      const nonce = pub && crypto.randomBytes(32).toString('base64url');
+      const options = await generateAuthenticationOptions({ rpID: rp.rpID, userVerification: 'required', timeout: TIMEOUT_MS,
+        ...(pub ? { challenge: crypto.createHash('sha256').update('st-browser-passkey/1\n' + nonce + '\n' + pub).digest() } : {}) });
       const challengeId = passkeys.storeChallenge({ challenge: options.challenge, purpose: 'login', rp });
-      res.json({ challenge_id: challengeId, options });
+      res.json({ challenge_id: challengeId, options, ...(pub ? { nonce } : {}) });
     } catch (e) {
       console.error('[passkeys] login/options failed:', e && e.message);
       res.status(500).json({ error: 'Something went wrong' });
@@ -363,6 +370,11 @@ module.exports = function passkeyRoutes({ issueSession, logFailedLogin, ensureVe
        * because the browser will not produce it for any other origin. Asking for a TOTP code on top
        * would add friction and no protection.
        */
+      const b = req.body.browser;
+      if (process.env.SIGNER_SOCKET && b && typeof b.pub === 'string' && typeof b.nonce === 'string') {
+        // Never in the way of signing in: without an answer this browser is approved by email, like any other.
+        try { await require('../lib/content-signing').browserHello(user, { pub: b.pub.slice(0, 400), sig: String(b.sig || '').slice(0, 200), agent: String(b.agent || '').slice(0, 80) }, { nonce: b.nonce.slice(0, 100), response }); } catch (e) { console.warn('[signing] passkey browser: ' + e.message); }
+      }
       audit('auth:passkey_login', { userId: user.id, ip, details: { passkey_id: cred.id, name: cred.name } });
       issueSession(req, res, user, { via_passkey: true });
     } catch (e) {

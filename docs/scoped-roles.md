@@ -235,6 +235,8 @@ workspace_members`) per file, with why a scoped person gets nothing from it, and
 - `lib/approvals.js`, `services/freshness-digest.js`, `lib/content-requests.js`, `lib/canva.js`,
   `lib/cloud-folders.js`: membership roles read without the scope. Each now leaves out or stops for a
   scoped person.
+- `lib/content-signing.js` (the signer's browser check): `editor()` applies role and scope to every row, so a scoped or
+  view-only person is not shown, and cannot vouch for, what they may not change.
 - Cross-workspace references on the aware playlists router (`routes/playlists.js`,
   `lib/playlist-nesting.js`, `lib/campaign.js`, `lib/playlist-layout.js`): `foreignWorkspaceReachable`.
 

@@ -321,6 +321,9 @@ const CAPABILITIES = [
    * 3.2.6 kept cycling its cached playlist behind the card. In NO baseline: only a build that
    * actually holds the suspension may claim it. */
   'player.suspend_hold',
+  /* The player takes a playlist inside its signed message (lib/content-signing.js) and
+   * reports what it would refuse. In no baseline: nobody else is sent one. */
+  'playlist.verify',
 ];
 
 const CAP_SET = new Set(CAPABILITIES);

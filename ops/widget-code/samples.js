@@ -1,0 +1,20 @@
+'use strict';
+// Settings that change the TEXT of a widget's script get their own sample; two different values of the rest are enough.
+const out = [], add = (...a) => out.push(a), every = (o) => Object.entries(o).reduce((l, [k, vs]) => l.flatMap((x) => vs.map((v) => (v === undefined ? x : { ...x, [k]: v }))), [{}]);
+for (const c of every({ timezone: [undefined, 'America/Chicago', 'Europe/Paris'], format: ['12h', '24h'], show_seconds: [true, false], show_date: [true, false], date_format: ['short', 'medium', 'long'], locale: [undefined, 'fr-FR', 'pt-BR'] })) add('clock', c);
+for (const c of every({ location: ['Chicago', 'Paris'], units: ['metric', 'imperial'], locale: [undefined, 'fr', 'de'] })) add('weather', c);
+add('radar', { latitude: 41, longitude: -87, zoom: 6 }); add('radar', { latitude: 1.5, longitude: 20, zoom: 5, opacity: 0.4, animate: false, basemap: 'light', theme: 'light' }); add('radar', { latitude: 1.5, longitude: 20, basemap: 'none' });
+for (const c of [{ feed_url: 'http://feeds.test/a', max_items: 3 }, { feed_url: 'http://feeds.test/b', layout: 'ticker', max_items: 9 }]) add('rss', c);
+for (const overflow of ['fit', 'scroll', 'clip']) add('text', { html: '<b>hello</b>', overflow });
+add('webpage', { url: 'https://a.example/' }); add('webpage', { url: 'https://a.example/', refresh_interval: 60 }); add('webpage', { url: 'https://b.example/', refresh_interval: 90 });
+add('directory-board', { title: 'A' }); add('directory-board', { title: 'B', columns: 3, categories: [{ name: 'x', entries: [{ name: 'y', room: '2' }] }] });
+add('directory-search', { title: 'A' }); add('directory-search', { title: 'B', source_widget_id: 'x' });
+add('menu-board', { title: 'A' }); add('menu-board', { title: 'B', sections: [{ title: 's', items: [{ name: 'n', price: '2' }] }] });
+add('diag-smoothness', {}); add('cloud-doc', { url: 'https://docs.google.com/presentation/d/aaaaaaaaaaaaaaaaaaaaaaaaa/embed' });
+add('calendar', { title: 'A' }); add('calendar', { title: 'B', view: 'week' }); add('social', { title: 'A' }); add('social', { title: 'B', layout: 'grid' });
+add('queue', { label: 'A' }); add('queue', { label: 'B', chime: true, chime_volume: 40 }); add('curbside', { label: 'A' }); add('curbside', { label: 'B', max_rows: 3 });
+add('room-display', { name: 'A' }); add('room-display', { name: 'B', language: 'fr', locale: 'fr-FR', booking: true }); add('cap_alert', {});
+for (const provider of ['grafana']) for (const refresh_sec of [30, 60]) add('bi-dashboard', { provider, mode: 'public', public_url: 'https://grafana.example/public-dashboards/aa', url: 'https://grafana.example/public-dashboards/aa', refresh_sec });
+add('countdown', { target: '2027-01-01T00:00:00Z', label: 'A' }); add('countdown', { target: '2028-01-01T00:00:00Z', label: 'B', show_seconds: false });
+for (const [width, height] of [[1920, 1080], [1080, 1920]]) for (const fill of [false, true]) add('slide', { template: { width, height, aspect: width > height ? '16:9' : '9:16', fill, fit: fill ? 'fill' : 'contain', elements: [{ id: 'a', type: 'text', x: 1, y: 1, w: 50, h: 20, field: 'h' }] }, fields: { h: 'x' } });
+module.exports = out;

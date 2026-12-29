@@ -66,13 +66,10 @@ is lost. `config.xml` itself is never edited; the copy in the staging dir is, so
 its fleet-control surface. Never tick extra privileges in a Tizen Studio project for the store
 upload — that is how the rejected 2.0.8 package got fifteen of them.
 
-The store also requires a **Samsung** author + distributor certificate (Tizen Studio → Certificate
-Manager → Samsung, signed in with the seller account). A package signed with the SDK's default
-*Tizen Public Distributor Signer* (test CA) will not be accepted. Re-sign on the machine that holds
-that profile:
-```bash
-tizen package -t wgt -s <SamsungProfile> -- ScreenTinker-store.wgt
-```
+Sign it with the `ScreenTinker` profile (the default) and upload the file as it comes out: the store build puts
+the renewed author certificate in (`store-cert/`, valid until 2041) and checks both signatures. Do **not** re-sign
+it with a Samsung certificate, the store refuses an update signed by another author. Details and the reasons:
+[STORE-SUBMISSION.md](STORE-SUBMISSION.md). Your own app in the store, signed with your own key, is left as it is.
 Bump `version` in `config.xml` before each upload — Seller Office rejects a version it has seen.
 
 ## Deploy: three paths
@@ -111,8 +108,8 @@ tizen install -n ScreenTinker.wgt -t <tv-device>
 **Production / retail (no developer mode):** re-sign with a Samsung **Partner**
 or **Public** distributor certificate from the Tizen **Certificate Manager**
 (free Samsung account; distributor cert tied to each TV's **DUID**), then
-`./build-wgt.sh <thatProfile>`. The self-signed author cert is not committed (it
-lives in `~/tizen-studio-data`, password `screentinker`).
+`./build-wgt.sh <thatProfile>`. The author key is not committed (it
+lives in `~/tizen-studio-data`).
 
 ### C) SSSP URL-Launcher native install (one URL, like Fusion `fus.app/tizen`)
 The slick "add the screen to Wi-Fi → **URL Launcher / Custom App** → type a URL → you're in"

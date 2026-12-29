@@ -137,3 +137,8 @@ server/node_modules.pre-upgrade.from
 
 # Player files bundled into the release image by scripts/finalize-release.sh (docker/Dockerfile.players)
 /player-dist/
+
+# The web player packed for an app with its signature checks: made by each build (scripts/build-signed-player.js)
+ios/ScreenTinker/Resources/signed.html
+vega/assets/signed.html
+brightsign/signed.html

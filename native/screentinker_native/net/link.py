@@ -27,9 +27,11 @@ import re
 import socket as pysocket
 import time
 
+import aiohttp
 import socketio
 
 from ..logic import pair_link
+from .safe_http import no_downgrade
 from ..platform import deviceinfo, ops
 from ..version import VERSION
 
@@ -63,6 +65,7 @@ class DeviceLink:
         self._wake = None                  # asyncio.Event: reopen now
         self._throttle_until = 0.0
         self._fail_count = 0
+        self._http = None
         # liveness
         self._last_server_msg = time.monotonic()
         self._armed = False
@@ -166,13 +169,18 @@ class DeviceLink:
             pass
 
     async def _open(self, url):
-        sio = socketio.AsyncClient(reconnection=False, logger=False, engineio_logger=False,
+        self._http = aiohttp.ClientSession(trace_configs=[no_downgrade()])
+        sio = socketio.AsyncClient(reconnection=False, logger=False, engineio_logger=False, http_session=self._http,
                                    ssl_verify=self.config.get("ssl_verify", True))
         self.sio = sio
         self._bind(sio)
         self.h.on_status("connecting", url)
         try:
-            await sio.connect(url, namespaces=[NS], transports=["websocket", "polling"],
+            # python-engineio's list is not a fallback: one that starts with "websocket" is websocket or nothing,
+            # so a panel behind a firewall that blocks websockets never connected. Every second try starts with
+            # ordinary requests to the SAME address, and still upgrades where a websocket gets through.
+            ways = ["polling", "websocket"] if self._fail_count % 2 else ["websocket", "polling"]
+            await sio.connect(url, namespaces=[NS], transports=ways,
                               socketio_path="socket.io", wait_timeout=20)
         except Exception as e:
             self._fail_count += 1
@@ -189,6 +197,14 @@ class DeviceLink:
                 await sio.disconnect()
             except Exception:
                 pass
+            # The library leaves its waiting request behind; end it before its session goes.
+            loop_task = getattr(sio.eio, "read_loop_task", None)
+            if loop_task is not None and loop_task is not asyncio.current_task():
+                loop_task.cancel()
+                await asyncio.gather(loop_task, return_exceptions=True)
+        http, self._http = self._http, None
+        if http is not None:
+            await http.close()
 
     async def _force_reopen(self, why):
         log.info("reopening socket: %s", why)
@@ -200,7 +216,13 @@ class DeviceLink:
         async def wrapped(*args):
             self._last_server_msg = time.monotonic()   # ANY inbound message is proof of life
             try:
-                r = fn(args[0] if args else None)
+                d = args[0] if args else None
+                gate = getattr(self.h, "trust", None)      # trust/guard.py, the lock
+                if gate is not None:
+                    through, d = gate.admit(event, d)
+                    if not through:
+                        return
+                r = fn(d)
                 if asyncio.iscoroutine(r):
                     await r
             except Exception:
@@ -343,6 +365,9 @@ class DeviceLink:
             # between boots on the same SD card.
             "capabilities": self.h.capabilities(),
         })
+        gate = getattr(self.h, "trust", None)
+        if gate is not None and gate.verified_id and gate.verified_id != self.config.device_id:
+            d["verified_id"] = gate.verified_id             # given a new id: the signer has to agree (trust/guard.py)
         return d
 
     async def register(self, from_repair_retry=False):

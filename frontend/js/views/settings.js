@@ -1,3 +1,4 @@
+import { forgetPasskey } from '../lib/browser-key.js';
 import { api } from '../api.js';
 import { SPONSOR_URL } from '../components/plan-nudges.js';
 import { mountCanvaSettings } from '../components/canva-settings.js';
@@ -1443,7 +1444,7 @@ export async function render(container) {
       row.querySelector('[data-pk-remove]').addEventListener('click', async () => {
         if (!(await confirmDialog({ message: t('passkey.remove_confirm', { name: current }), danger: true }))) return;
         try {
-          await api.passkeyDelete(id);
+          await forgetPasskey((await api.passkeyDelete(id) || {}).gone);
           showToast(t('passkey.removed_toast'), 'success');
           loadPasskeys();
         } catch (err) { showToast(err.message, 'error'); }

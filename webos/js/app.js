@@ -25,6 +25,7 @@
   var KEY_UPDATE_TRIED = 'st_update_tried';
   var BACK_KEY = 461;                    // webOS remote "Back"
   var UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
+  var REPAIR_MS = 10 * 60 * 1000;
   // Baked default so a fresh panel plays with nothing typed. A value entered on the remote, or
   // shipped in config.json, still wins over it (see boot). Hard-coded to the hosted service.
   var DEFAULT_SERVER = 'https://screentinker.com';
@@ -102,6 +103,41 @@
   function storedServer() { try { return localStorage.getItem(KEY_SERVER) || ''; } catch (e) { return ''; } }
   function storeServer(u) { try { localStorage.setItem(KEY_SERVER, u); } catch (e) {} }
 
+  // ---------------------------------------------------------------- which player
+  /*
+   * 'page': the server's page in a frame, as on every LG screen before. 'builtin': player.html, the player inside this app, which
+   * checks what it shows. Every screen starts on 'page' and stays there while its server signs nothing. Once the server signs, its
+   * page hands this screen's identity over (host:identity) and the built-in player runs from the next start.
+   * {"engine":"page"} in config.json keeps a fleet on the page whatever the server does.
+   *
+   * 'repair': the built-in player did not stay up five times in a row. A screen that blocks unsigned content must not fall back to
+   * a page the server controls, so it shows a card, takes an update if there is one, and tries again. Locked screens go to 'page':
+   * that shows only the lock's own card, and still hears the all-clear.
+   */
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* */ } return null; }
+  function engine() {
+    if (!window.__stBuiltin) return 'page';                             // a package without the player in it
+    if ((packagedConfig && packagedConfig.engine) === 'page') return 'page';
+    var t = {}; try { t = JSON.parse(ls('st_trust') || '{}') || {}; } catch (e) { /* */ }
+    if (!ls('st_device_id') || !ls('st_device_token')) return 'page';
+    if ((Number(ls('st_engine_tries')) || 0) < 5) return 'builtin';
+    return t.enforce && !t.locked && !t.org_locked ? 'repair' : 'page';
+  }
+  var repairing = false;
+  function repair() {
+    repairing = true;
+    showStatus('This screen could not start. It tries again by itself.');
+    setTimeout(checkUpdate, 15000); setInterval(checkUpdate, UPDATE_CHECK_MS);
+    setTimeout(function () { if (repairing) startBuiltin(); }, REPAIR_MS);
+  }
+  function startBuiltin() { if (!ls(KEY_SERVER)) ls(KEY_SERVER, serverUrl); log('built-in player'); location.replace('player.html'); }
+  function onIdentity(d, origin) {
+    if (!window.__stBuiltin || !d || ls('st_device_id') || (origin !== new URL(serverUrl).origin && origin !== new URL(serverUrl).origin.replace(/^http:/, 'https:'))) return;
+    if (!/^[0-9a-f-]{36}$/i.test(String(d.device_id)) || !/^[0-9a-zA-Z_-]{16,200}$/.test(String(d.device_token))) return;
+    ls('st_device_id', String(d.device_id)); ls('st_device_token', String(d.device_token)); ls('st_engine_tries', '0');
+    log('pairing taken over; the built-in player starts next time');
+  }
+
   // ---------------------------------------------------------------- the player frame
   function playerUrl() {
     var path = supportsModernPlayer() ? '/player' : '/player/legacy';
@@ -119,10 +155,41 @@
     try { return Function('const value = `ok`; return (() => value)()')() === 'ok'; } catch (e) { return false; }
   }
 
+  /*
+   * Signing (js/trust.js, the same file as tizen/js/trust.js). The player page comes from the server, so checks
+   * inside it would be the server's to remove. This shell is ours: when the owner's signed lock arrives it takes the
+   * page away and shows a card until the signed all-clear. Hosted screens only; a self-hosted one contacts nobody.
+   */
+  var trust = null, lockWatch = null;
+  if (window.StTrust) {
+    trust = new StTrust.Guard({ load: function () { try { return localStorage.getItem('st_trust'); } catch (e) { return ''; } }, store: function (v) { try { localStorage.setItem('st_trust', v); } catch (e) {} }, report: log });
+    lockWatch = new StTrust.Watch(trust, window.__stLockUrl || StTrust.KEYS.lockUrls, function (n) {
+      var did = trust.onNote(n);
+      log('trust note: ' + did);
+      if (did === 'lock' && frame) mountPlayer();
+      else if (did === 'unlock' && !frame && serverUrl) mountPlayer();
+    });
+  }
+  /* Set the server, ask for a lock (5 s at most, so no internet never means a blank screen), then play. */
+  function startPlayer() {
+    if (!trust) return mountPlayer();
+    trust.noteServer(serverUrl);
+    // A lock service that never answered this screen is not waited for: it is asked while the screen already plays.
+    if (!trust.lockable() || !trust.heard()) { lockWatch.start(); return mountPlayer(); }
+    $('setup').classList.add('hidden'); showStatus('Verifying…');
+    lockWatch.first(5000, function (line) { log('verified before playing: ' + line); if (serverUrl) mountPlayer(); lockWatch.start(); });
+  }
+
   function mountPlayer() {
     var stage = $('stage');
     if (frame) { try { stage.removeChild(frame); } catch (e) {} frame = null; }
     playerReady = false;
+    if (trust && trust.locked()) {
+      if (helloTimer) { clearTimeout(helloTimer); helloTimer = null; }
+      $('setup').classList.add('hidden');
+      showStatus('Paused for safety. This screen comes back by itself.');
+      return;
+    }
     frame = document.createElement('iframe');
     frame.setAttribute('allow', 'autoplay; fullscreen; encrypted-media');
     frame.src = playerUrl();
@@ -180,8 +247,8 @@
   function onCommand(action, payload) {
     if (!window.STWebOS) return post({ type: 'host:result', action: action, ok: false, error: 'unsupported' });
     var p = payload || {};
-    if (action === 'update' && !p.url) p.url = serverUrl + '/webos/' + IPK_FILE;
-    STWebOS.run(action, p).then(function () {
+    // An update always is the file this server publishes, checked here: the page does not get to name another one.
+    (action === 'update' ? updateNow() : STWebOS.run(action, p)).then(function () {
       post({ type: 'host:result', action: action, ok: true });
     }, function (e) {
       post({ type: 'host:result', action: action, ok: false, error: (e && e.message) || String(e) });
@@ -193,7 +260,8 @@
     if (!frame || ev.source !== frame.contentWindow) return;   // only our own player
     var d = ev.data;
     if (!d || d.source !== 'screentinker-player') return;
-    if (d.type === 'host:hello') { markPlayerReady(); announce(); }
+    if (d.type === 'host:hello') { markPlayerReady(); announce(); if (window.__stBuiltin && !ls('st_device_id')) post({ type: 'host:identity-please' }); }
+    else if (d.type === 'host:identity') onIdentity(d, ev.origin);
     else if (d.type === 'host:command' && typeof d.action === 'string') onCommand(d.action, d.payload);
     else if (d.type === 'host:back') onBack();
   });
@@ -227,9 +295,24 @@
     if (n >= UPDATE_MAX_ATTEMPTS || now - at < UPDATE_RETRY_MS) return null;
     return { v: published, n: n + 1, at: now };
   }
+  /* What to install and how to check it: the server's signature for our file, held against the bytes the panel saved. */
+  function updateOf(j) {
+    var kind = IPK_FILE === 'ScreenTinker.ipk' ? 'lg' : 'lg-local', sig = j && j.signatures && j.signatures[IPK_FILE];
+    return {
+      url: serverUrl + '/webos/' + IPK_FILE,
+      check: function (sha) { return trust ? trust.updateProblem(kind, sig, sha, APP_VERSION_FALLBACK) : 'the checker is not running'; },
+      must: function () { return !!(trust && trust.mustSign(kind)); }
+    };
+  }
+  /* An update a person asked for: whatever this server publishes, checked the same way. */
+  function updateNow() {
+    return fetch(serverUrl + '/webos/version.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; })
+      .then(function (j) { return STWebOS.run('update', updateOf(j)); });
+  }
   function checkUpdate() {
     // 'system.self_update' is what device-control.js announces. This used to ask for system.update,
     // which nothing announces, so a panel never updated itself on its own.
+    if (trust && trust.locked()) return;               // nothing from the server, updates least of all
     if (!serverUrl || !window.STWebOS || STWebOS.capabilities().indexOf('system.self_update') < 0) return;
     fetch(serverUrl + '/webos/version.json', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
@@ -248,7 +331,7 @@
         // Recorded before the install: upgradeApplication can relaunch us mid-way.
         try { localStorage.setItem(KEY_UPDATE_TRIED, JSON.stringify(attempt)); } catch (e) {}
         log('update available: ' + published + ' (running ' + APP_VERSION_FALLBACK + ', attempt ' + attempt.n + ')');
-        STWebOS.run('update', { url: serverUrl + '/webos/' + IPK_FILE })
+        STWebOS.run('update', updateOf(j))
           .then(function () { log('update installed'); }, function (e) { log('update failed: ' + (e && e.message)); });
       })
       .catch(function () {});
@@ -283,9 +366,14 @@
   function saveSetup() {
     var u = normaliseUrl($('server').value);
     if (!u) { $('setupError').textContent = 'Enter the server address.'; $('setupError').classList.remove('hidden'); return; }
+    var changed = !!serverUrl && u !== serverUrl;
     serverUrl = u;
     storeServer(u);
-    mountPlayer();
+    // A person at the screen chose this server: start over with it. This is also the way out when the built-in player cannot start.
+    if (trust) trust.noteServer(u, true);
+    if (repairing || changed) ['st_device_id', 'st_device_token', 'st_engine_tries'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* */ } });
+    repairing = false;
+    startPlayer();
     setTimeout(checkUpdate, 15000);
   }
 
@@ -293,7 +381,7 @@
   // instead of waiting out the watchdog. Only when the player is not already up, so a working
   // player is never disturbed by a network blip.
   window.addEventListener('online', function () {
-    if (playerReady || !serverUrl) return;
+    if (playerReady || !serverUrl || repairing) return;
     log('network online; remounting player now');
     helloWait = PLAYER_HELLO_MS;
     mountPlayer();
@@ -327,7 +415,10 @@
     if (!supportsLegacyPlayer()) { showUnsupported(); return; }
     loadPackagedConfig().then(function (cfg) {
       serverUrl = normaliseUrl(storedServer() || (cfg && cfg.serverUrl) || DEFAULT_SERVER);
-      if (serverUrl) { mountPlayer(); setTimeout(checkUpdate, 15000); setInterval(checkUpdate, UPDATE_CHECK_MS); }
+      var run = serverUrl ? engine() : '';
+      if (run === 'builtin') return startBuiltin();
+      if (run === 'repair') return repair();
+      if (serverUrl) { startPlayer(); setTimeout(checkUpdate, 15000); setInterval(checkUpdate, UPDATE_CHECK_MS); }
       else showSetup(false);
     });
   }

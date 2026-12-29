@@ -58,6 +58,7 @@
       if (!window.__stMediaCache) return null;
       window.__stSlideCache = window.SlideCache.create(function () { return window.__stMediaCache || null; },
         function () { return !!(socket && socket.connected && authenticated); });
+      if (window.__stSlideCache) window.__stSlideCache.trust = window.__stTrust || null;
       if (window.__stSlideCache) window.SlideCache.listen(window, function () { return window.__stSlideCache || null; });
     } catch (e) { window.__stSlideCache = null; }
     return window.__stSlideCache || null;
@@ -248,6 +249,74 @@
   var deviceToken = get(LS.token);
   var serverUrl = get(LS.url);
   var heartbeatTimer = null;
+  /* Signing (js/trust.js): signed playlists and files, and the lock. Null = a build without it, as before. */
+  var trust = null, lockWatch = null;
+  if (window.StTrust) {
+    trust = new StTrust.Guard({ load: function () { return get('st_trust'); }, store: function (v) { set('st_trust', v); }, report: function (m) { try { console.warn('signing: ' + m); reportCmd('warn', 'signing', m); } catch (e) {} } });
+    trust.noteServer(serverUrl);
+    lockWatch = new StTrust.Watch(trust, window.__stLockUrl || StTrust.KEYS.lockUrls, onTrustNote);
+    window.__stTrust = trust;
+  }
+  function mediaCache() { if (!window.__stMediaCache && window.MediaCache) window.__stMediaCache = window.MediaCache.create(); return window.__stMediaCache || null; }
+  /* While locked: only pictures, video and sound that are already on this TV. */
+  function history() { try { return JSON.parse(get('st_trust_history') || '[]'); } catch (e) { return []; } }
+  function safePayload(then) {
+    var p = then || null; if (!p) try { p = JSON.parse(get(LS.payload) || 'null'); } catch (e) {}
+    return StTrust.Guard.offlineSafe(p, function (a) { var mc = mediaCache(); return !!(mc && mc.localUrl(a.content_id, a.content_rev)); },
+      function (a) { try { slideCache(); return !!(window.SlideCache && window.SlideCache.holdsForLock(a)); } catch (e) { return false; } });
+  }
+  function onTrustNote(n) {
+    var did = trust.onNote(n);
+    try { console.warn('trust note: ' + did); } catch (e) {}
+    if (did === 'lock') {
+      takeDown();
+      var safe = safePayload(StTrust.Guard.beforeTrouble(history(), n));
+      set(LS.payload, JSON.stringify(safe)); clearOfflinePlan();
+      if (player) {
+        // A page that stays up would still be the one the server gave: everything is started anew.
+        if (safe.assignments.some(function (a) { return a.widget_id; })) { var none = JSON.parse(JSON.stringify(safe)); none.assignments = []; delete none.default_content; onPlaylist(none); set(LS.payload, JSON.stringify(safe)); }
+        onPlaylist(safe);
+      }
+    } else if (did === 'unlock' && socket && socket.connected) register();   // the server answers with the playlist
+  }
+  /* A lock also ends what the server had put up or opened: its own "stop" is ignored from here on. */
+  var stops = {};
+  function takeDown() {
+    [['device:pip-clear', {}], ['device:screenshare-stop', {}], ['device:talk-stop', {}], ['device:live-publish', { action: 'stop' }], ['device:remote-stop', {}]].forEach(function (x) {
+      try { if (stops[x[0]]) stops[x[0]](x[1]); } catch (e) { try { console.warn('lock: ' + x[0] + ': ' + e.message); } catch (e2) {} }
+    });
+  }
+  /* What a lock can go back to; the files stay on the TV (media-cache.js prune). */
+  function remember(raw, p) {
+    try {
+      var at = raw && raw.signed ? JSON.parse(raw.signed.m).seq : 0, was = history(), now = StTrust.Guard.keepHistory(was, at || Date.now(), StTrust.Guard.offlineSafe(p, function () { return true; }, function () { return true; }));
+      if (JSON.stringify(now) !== JSON.stringify(was)) set('st_trust_history', JSON.stringify(now));
+    } catch (e) { /* no room: a lock then keeps what is up */ }
+  }
+  window.__stHistoryItems = function () {
+    var out = []; history().forEach(function (e) { out = out.concat(e.p.assignments || [], e.p.default_content ? [e.p.default_content] : []); }); return window.SlideCache ? window.SlideCache.withMedia(out) : out;
+  };
+  /* Everything the server sends passes here first. */
+  function guarded(sock) {
+    var on = sock.on;
+    sock.on = function (ev, fn) {
+      if (ev === 'connect' || ev === 'connect_error' || ev === 'disconnect') return on.call(sock, ev, fn);
+      stops[ev] = fn;
+      return on.call(sock, ev, function (d) {
+        var ok = trust.admit(ev, d, deviceId, deviceToken);
+        if (ok === undefined) return;
+        if (ev === 'device:playlist-update') {
+          var org = trust.org() + trust.lockUrls([]).join();
+          ok = trust.playlist(ok, deviceId);
+          if (trust.org() + trust.lockUrls([]).join() !== org) lockWatch.start();       // just learned its customer, or its owner's lock address: ask again now
+          if (!ok) return;                                  // keep the last good content
+          remember(d, ok);
+        }
+        fn(ok);
+      });
+    };
+    return sock;
+  }
   var beatCount = 0;
   var authenticated = false; // #118: true only between device:registered and disconnect/auth-error
   // QA tv2-1: true while the server says this screen is not claimed yet. The pairing card stays up
@@ -294,12 +363,14 @@
 
   function deviceInfo() {
     return {
-      android_version: 'Tizen ' + (tizenVersion() || ''),
+      android_version: platformName(),
       app_version: APP_VERSION,
       screen_width: window.screen ? screen.width : window.innerWidth,
       screen_height: window.screen ? screen.height : window.innerHeight
     };
   }
+  /* The LG app runs these same files (webos/js/lg-platform.js) and says so. */
+  function platformName() { return window.__stPlatformName || 'Tizen ' + (tizenVersion() || ''); }
   function tizenVersion() {
     try { return tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version'); } catch (e) { return ''; }
   }
@@ -335,6 +406,8 @@
       randomizationFactor: 0.2,     // v4 canonical: ±20% jitter (was ±50%); exponential-double shape kept
       timeout: 20000                // cheap parity (GAP4c): match /player + APK; 10s prematurely errored slow TV WebKit / WS-blocked networks
     });
+
+    if (trust) guarded(socket);
 
     // FIX B (hardened): central receive-path liveness. A fresh socket is assumed alive; then EVERY
     // inbound server message refreshes lastServerMsgAt — app events via onAny, and the engine ping
@@ -652,7 +725,7 @@
     // server consumes one thing). Backward-compatible: an old server ignores unknown fields.
     msg.client_type = 'wgt';
     msg.client_version = APP_VERSION;             // config.xml version (stamped by build-wgt.sh)
-    msg.platform = 'Tizen ' + (tizenVersion() || '');
+    msg.platform = platformName();
     msg.contract_version = 'v4';
     // What this player can ACTUALLY do, probed at runtime (js/capabilities.js). The dashboard hides
     // every control we do not declare, so a Tizen panel stops showing buttons for things the
@@ -670,6 +743,7 @@
     } catch (e) {}
     if (deviceId && deviceToken) { msg.device_id = deviceId; msg.device_token = deviceToken; }
     else { msg.pairing_code = pairingCode(); }
+    if (trust && trust.verifiedId() && deviceId && trust.verifiedId() !== deviceId) msg.verified_id = trust.verifiedId();   // given a new id: the signer has to agree
     socket.emit('device:register', msg);
   }
 
@@ -862,7 +936,7 @@
       return '<div><span style="color:#8ab4f8;display:inline-block;min-width:210px">' + k + '</span>' +
         (val == null || val === '' ? '—' : esc(val)) + '</div>';
     }
-    o.innerHTML = '<h2 style="margin:0 0 14px;color:#fff">ScreenTinker — Tizen Player</h2>' +
+    o.innerHTML = '<h2 style="margin:0 0 14px;color:#fff">ScreenTinker — ' + (window.__stPlayerLabel || 'Tizen') + ' Player</h2>' +
       row('Device ID', deviceId) +
       row('Server', serverUrl) +
       row('App version', APP_VERSION) +
@@ -901,7 +975,7 @@
       socket.emit('device:log', { device_id: deviceId, tag: tag, level: level, message: message });
     },
     platform: function () {
-      var bits = ['Tizen'];
+      var bits = [window.__stPlayerLabel || 'Tizen'];
       try { bits.push('screen ' + screen.width + 'x' + screen.height); } catch (e) {}
       try {
         var caps = window.STDeviceControl && STDeviceControl.capabilities ? STDeviceControl.capabilities() : null;
@@ -1003,13 +1077,13 @@
       if (!captured) {
         ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, 960, 540);
         ctx.fillStyle = '#3b82f6'; ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('ScreenTinker (Tizen)', 480, 225);
+        ctx.fillText('ScreenTinker (' + (window.__stPlayerLabel || 'Tizen') + ')', 480, 225);
         ctx.fillStyle = '#94a3b8'; ctx.font = '16px sans-serif';
         // QA tv3-2: name what is on screen (an alert card is not a video), as the web player does.
         var cur = null;
         try { cur = player.getCurrentItem(); } catch (e) {}
         ctx.fillText(cur ? 'Playing: ' + previewItemName(cur) : 'No content', 480, 265);
-        ctx.fillText('Live preview unavailable for this item on Tizen', 480, 293);
+        ctx.fillText('Live preview unavailable for this item on ' + (window.__stPlayerLabel || 'Tizen'), 480, 293);
         // The screen's language, not the engine default (Korean on some engines; QA tv3-1).
         var lang = (navigator.language || (navigator.languages && navigator.languages[0]) || 'en');
         var stamp; try { stamp = new Date().toLocaleTimeString(lang); } catch (e) { stamp = new Date().toLocaleTimeString('en'); }
@@ -1651,6 +1725,7 @@
     // #825: another server's schedule is not this one's; nor are its offline plays (QA pass 7 devices-p7-5).
     if (serverUrl && v !== serverUrl) { clearOfflinePlan(); clearOfflinePlays(); }
     serverUrl = v; set(LS.url, serverUrl);
+    if (trust) { trust.noteServer(serverUrl); lockWatch.start(); }
     elSetupStatus.className = 'status';
     elSetupStatus.textContent = 'Connecting…';
     connect();
@@ -1677,6 +1752,7 @@
   elReset.addEventListener('click', function () {
     del(LS.url); del(LS.id); del(LS.token); del(LS.code); del(LS.payload); del(LS.suspended);
     suspension = null;
+    if (typeof trust !== 'undefined' && trust) { trust.noteServer('', true); lockWatch.start(); }   // a person at the screen: the next server starts over
     clearOfflinePlan(); // #825
     clearOfflinePlays(); // QA pass 7 devices-p7-5: never replayed under the next pairing
     deviceId = null; deviceToken = null; serverUrl = null;
@@ -1721,17 +1797,18 @@
   exitButtons.forEach(function (b) {
     b.addEventListener('click', function () { exitDialogAction(b.getAttribute('data-action')); });
   });
+  function isBack(e) { return e.keyCode === 10009 || e.keyCode === 461; }   // Samsung, LG
   document.addEventListener('keydown', function (e) {
     if (exitDialogOpen()) {
       // The popup owns every key while it is up; nothing leaks to the stage or the URL field.
-      if (e.keyCode === 10009) { closeExitDialog(); }
+      if (isBack(e)) { closeExitDialog(); }
       else if (e.keyCode === 37 || e.keyCode === 38) { focusExitButton(exitFocus - 1); }
       else if (e.keyCode === 39 || e.keyCode === 40) { focusExitButton(exitFocus + 1); }
       else if (e.keyCode === 13) { exitDialogAction(exitButtons[exitFocus].getAttribute('data-action')); }
       e.preventDefault(); e.stopPropagation();
       return;
     }
-    if (e.keyCode === 10009) { // Samsung RETURN / BACK
+    if (isBack(e)) { // Samsung RETURN / BACK
       if (!elSetup.classList.contains('hidden')) exitApp('back_key');
       else openExitDialog();
     }
@@ -1923,6 +2000,7 @@
     if (ev && ev.persisted) return;
     try { if (player && player._restoreAvMute) player._restoreAvMute(); } catch (e) {}
   });
+  function boot() {
   if (serverUrl && deviceId && deviceToken) {
     // A2: render cached content IMMEDIATELY so a cold-start/offline TV isn't blank while the socket
     // connects (or if it can't). The socket's fresh device:playlist-update replaces it on connect.
@@ -1947,6 +2025,18 @@
   } else {
     show(elSetup); elUrl.focus();                    // first run — ask for the server
   }
+  }
+  /* "Verifying" before anything plays: is there a lock? Bounded, so no internet never means a blank screen;
+   * and only where a lock service has answered before: otherwise it is asked while the screen already plays. */
+  if (trust && trust.lockable() && trust.heard() && deviceId && deviceToken) {
+    show(elStage); toast('Verifying…', true);
+    lockWatch.first(5000, function (line) {
+      try { console.log('verified before playing: ' + line); } catch (e) {}
+      clearToast();
+      if (trust.locked()) { set(LS.payload, JSON.stringify(safePayload())); clearOfflinePlan(); }
+      boot(); lockWatch.start();
+    });
+  } else { boot(); if (trust) lockWatch.start(); }
 
   // Expose for debugging
   window.__st = { connect: connect, reset: function () { elReset.click(); } };

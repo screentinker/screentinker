@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var contentCache: ContentCache
     private lateinit var bundleCache: com.remotedisplay.player.data.BundleCache
     private lateinit var slidePages: com.remotedisplay.player.data.SlidePageCache
+    private lateinit var signedPages: com.remotedisplay.player.trust.SignedPages
     // One page fetch at a time: they are small, and a burst must not compete with media downloads.
     private val slidePageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
@@ -176,6 +177,7 @@ class MainActivity : AppCompatActivity() {
             val binder = service as WebSocketService.LocalBinder
             wsService = binder.getService()
             bound = true
+            com.remotedisplay.player.service.RestartActivity.fine(applicationContext)
             setupServiceCallbacks()
             wsService?.connect()
             // If the service is ALREADY connected+registered when we bind (MainActivity relaunched
@@ -295,6 +297,11 @@ class MainActivity : AppCompatActivity() {
         slidePages = com.remotedisplay.player.data.SlidePageCache(java.io.File(filesDir, "slide_pages"))
         val slideMediaResponder = com.remotedisplay.player.util.SlideMediaResponder(contentCache, { config.serverUrl }, slidePages)
         com.remotedisplay.player.util.WebViewSupport.localMedia = slideMediaResponder::respond
+        signedPages = com.remotedisplay.player.trust.SignedPages(com.remotedisplay.player.trust.SignedPages.dirOf(this), { config.serverUrl }, { config.deviceId },
+            com.remotedisplay.player.trust.Trust.get(this)) { job -> slidePageExecutor.execute(job) }
+        com.remotedisplay.player.util.WebViewSupport.signedPage = signedPages::respond
+        com.remotedisplay.player.util.WebViewSupport.pageReady = signedPages::ready
+        com.remotedisplay.player.util.WebViewSupport.cutOff = signedPages::cutOff
         // Coordinated background downloads (single-flight + bounded pool + backoff) — reconnect-safe.
         downloadCoordinator = com.remotedisplay.player.data.DownloadCoordinator(
             cache = contentCache,
@@ -525,7 +532,7 @@ class MainActivity : AppCompatActivity() {
         // a widget, a remote stream, or a fully-downloaded local file. A not-yet/failed download is
         // skipped (kept in the background) instead of blanking the screen on a loading state.
         playlistController.setContentReadyCheck { item ->
-            item.isWidget || item.isRemote || contentCache.isContentCached(item.contentId, item.contentRev)
+            if (item.isWidget) pageReady(item) else item.isRemote || (contentCache.isContentCached(item.contentId, item.contentRev) && pageReady(item))
         }
         /*
          * ⚠️ AND THE LAST-RESORT ANSWER, consulted only when nothing above passes.
@@ -539,7 +546,7 @@ class MainActivity : AppCompatActivity() {
          * strict pass comes back empty, so fresh content still always wins.
          */
         playlistController.setContentUsableCheck { item ->
-            item.isWidget || item.isRemote || contentCache.isContentCached(item.contentId)
+            if (item.isWidget) pageReady(item) else item.isRemote || (contentCache.isContentCached(item.contentId) && pageReady(item))
         }
 
         // Slide audio: a deck's voiceover and music bed. They live OUTSIDE the widget WebView that
@@ -673,6 +680,46 @@ class MainActivity : AppCompatActivity() {
         // past the end of its schedule. Fall back to the plain cache when no plan covers this instant
         // (a gap resolves to an empty/default payload here, which the legacy block skips; the driver
         // armed below paints its standby once the service binds offline).
+        // Verify first (trust/Trust.beforePlaying, at most 8 s). Nothing plays and the server is not
+        // contacted from here until it is done. The delayed call is the backstop: the screen always starts.
+        showStatus("Verifying\u2026", force = !suspendGate.isSuspended)
+        handler.postDelayed({ beginPlayback() }, 12_000L)
+        Thread {
+            try { Log.i("MainActivity", "verified before playing: " + com.remotedisplay.player.trust.Trust.beforePlaying(applicationContext)) }
+            catch (e: Throwable) { Log.w("MainActivity", "verify before playing: ${e.message}") }
+            handler.post { beginPlayback() }
+        }.start()
+
+        // Start auto-update checker
+        updateChecker = UpdateChecker(this)
+        // #139: surface OTA status (applying / backing off / manual-update-required) to the
+        // dashboard. wsService is read lazily — it binds after this runs.
+        updateChecker.otaLogReporter = { level, msg -> wsService?.sendLog("ota", level, msg) }
+        // #139 Phase 2 (Option B): announce OTA status transitions (clear / enter-backoff) so the
+        // dashboard badge clears/lights up promptly without waiting for a reconnect.
+        updateChecker.otaStatusReporter = { wsService?.sendOtaStatus() }
+        // #1167: an update that cannot install (signed by another key) shows on the device page.
+        updateChecker.otaFailureReporter = { code, version -> wsService?.sendOtaFailure(code, version) }
+        updateChecker.startPeriodicCheck()
+
+        // Periodic connection-failure check so the "Stuck connecting?" banner appears
+        // without waiting for the next playlist update
+        val failureCheck = object : Runnable {
+            override fun run() {
+                checkConnectionFailureBanner()
+                handler.postDelayed(this, 30_000L)
+            }
+        }
+        handler.postDelayed(failureCheck, 15_000L)
+
+    }
+
+    private var playbackBegun = false
+
+    /** Main thread, once: restore the cached playlist, then connect. Moved out of onCreate unchanged. */
+    private fun beginPlayback() {
+        if (playbackBegun || isFinishing || isDestroyed) return
+        playbackBegun = true
         offlinePlanJson = com.remotedisplay.player.player.OfflinePlan.read(config.cachedOfflinePlan)
         val planSelection = com.remotedisplay.player.player.OfflinePlan.select(offlinePlanJson, System.currentTimeMillis())
         val planPayload = if (planSelection.valid) planSelection.state?.optJSONObject("payload") else null
@@ -820,7 +867,17 @@ class MainActivity : AppCompatActivity() {
             showStatus("Connecting to server...")
         }
 
-        // Start and bind to WebSocket service
+        startService(0)
+    }
+
+    /**
+     * Start and bind to WebSocketService, and make sure it is really there: some tablets drop the start without an
+     * error (service/RestartActivity). Asking again helps after a passing refusal; a fresh process helps the rest.
+     */
+    private fun startService(attempt: Int) {
+        if (bound || isFinishing || isDestroyed) return
+        if (attempt > 0) Log.w("MainActivity", "service not there yet, asking again ($attempt)")
+        if (attempt >= com.remotedisplay.player.service.RestartActivity.PATIENCE && com.remotedisplay.player.service.RestartActivity.restartIfDue(this)) return
         try {
             val serviceIntent = Intent(this, WebSocketService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -831,31 +888,9 @@ class MainActivity : AppCompatActivity() {
             bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE)
         } catch (e: Exception) {
             Log.e("MainActivity", "Failed to start service: ${e.message}")
-            showStatus("Service error: ${e.message}")
+            if (attempt == 0) showStatus("Service error: ${e.message}")
         }
-
-        // Start auto-update checker
-        updateChecker = UpdateChecker(this)
-        // #139: surface OTA status (applying / backing off / manual-update-required) to the
-        // dashboard. wsService is read lazily — it binds after this runs.
-        updateChecker.otaLogReporter = { level, msg -> wsService?.sendLog("ota", level, msg) }
-        // #139 Phase 2 (Option B): announce OTA status transitions (clear / enter-backoff) so the
-        // dashboard badge clears/lights up promptly without waiting for a reconnect.
-        updateChecker.otaStatusReporter = { wsService?.sendOtaStatus() }
-        // #1167: an update that cannot install (signed by another key) shows on the device page.
-        updateChecker.otaFailureReporter = { code, version -> wsService?.sendOtaFailure(code, version) }
-        updateChecker.startPeriodicCheck()
-
-        // Periodic connection-failure check so the "Stuck connecting?" banner appears
-        // without waiting for the next playlist update
-        val failureCheck = object : Runnable {
-            override fun run() {
-                checkConnectionFailureBanner()
-                handler.postDelayed(this, 30_000L)
-            }
-        }
-        handler.postDelayed(failureCheck, 15_000L)
-
+        handler.postDelayed({ startService(attempt + 1) }, if (attempt < 5) 3_000L else 15_000L)
     }
 
     // Rotate the whole stage in software so portrait / flipped signage works even on
@@ -1600,6 +1635,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val keep = com.remotedisplay.player.data.CacheJanitor.referencedIds(data).toMutableSet()
                         playlistController.currentContentId?.takeIf { it.isNotEmpty() }?.let { keep.add(it) }
+                        keep.addAll(com.remotedisplay.player.trust.Trust.historyFiles(config))
                         // #818: keep every committed offline-plan state's media, not just this
                         // payload's. Applying one scheduled state would otherwise sweep away the media
                         // the NEXT interval (or a later cycle back to this one) needs, defeating the
@@ -1662,6 +1698,15 @@ class MainActivity : AppCompatActivity() {
                     if (assignments.length() > 0) slidePages.prune(keys)
                     val server = config.serverUrl
                     val device = config.deviceId
+                    // With a server that signs, every widget page is fetched and checked ahead, not only slides.
+                    val trust = com.remotedisplay.player.trust.Trust.get(this)
+                    if (trust.signs || trust.enforce) for (i in 0 until toFetch.length()) {
+                        val a = toFetch.optJSONObject(i) ?: continue
+                        val wid = if (a.isNull("widget_id")) "" else a.optString("widget_id", "")
+                        if (!com.remotedisplay.player.data.SlidePageCache.safeId(wid)) continue
+                        val k = com.remotedisplay.player.data.SlidePageCache.Key(wid, a.optLong("widget_rev", 0L), a.optInt("transparent_bg", 0) == 1)
+                        slidePageExecutor.execute { signedPages.page(k) }
+                    }
                     for (k in keys) slidePageExecutor.execute {
                         if (!slidePages.fetch(server, device, k)) Log.w("MainActivity", "slide page ${k.widgetId} rev ${k.rev}: not cached yet")
                     }
@@ -1718,7 +1763,7 @@ class MainActivity : AppCompatActivity() {
                      * is nothing: playBundle retries on demand and falls back to the URL.
                      */
                     if (item.optString("mime_type", "") == ItemTiming.BUNDLE_MIME
-                        && !bundleCache.isCached(contentId, contentRev)) {
+                        && signedPages.bundle(contentId, contentRev) == null && !bundleCache.isCached(contentId, contentRev)) {
                         bundleCache.fetch(config.serverUrl, contentId, contentRev)
                     }
                 }
@@ -2160,7 +2205,8 @@ class MainActivity : AppCompatActivity() {
         // whole page, so it costs what a warmed video costs. One with media of its own is not built
         // ahead at all (BundleAhead.holdsMedia): it would run, and be heard, while it waits hidden.
         if (next.mimeType == ItemTiming.BUNDLE_MIME) {
-            if (!bundleAheadAllowed(eff) || !bundleCache.isCached(next.contentId, next.contentRev)) { mediaPlayer.dropSpare(); return }
+            // Signing: a checked page is not built ahead (reading it may ask the server).
+            if (!bundleAheadAllowed(eff) || bundlesAreChecked() || !bundleCache.isCached(next.contentId, next.contentRev)) { mediaPlayer.dropSpare(); return }
             val key = bundleKey(next)
             // A render is several MB: read it off the main thread, so the item on screen keeps playing.
             Thread {
@@ -2211,11 +2257,30 @@ class MainActivity : AppCompatActivity() {
             "&rev=${item.widgetRev}" +
             com.remotedisplay.player.util.WidgetUrls.transparentParam(item.transparentBg)
 
+    /** How this item plays as an interactive page of its own, or null when it does not (a wall and a synced group never do). */
+    private fun kioskFor(item: PlaylistItem): com.remotedisplay.player.kiosk.KioskConfig? =
+        if (!item.isWidget || kiosk == null || playlistController.isFollower ||
+            (::wallController.isInitialized && wallController.isActive) ||
+            (::groupSchedule.isInitialized && groupSchedule.isActive)) null
+        else com.remotedisplay.player.kiosk.KioskConfig.parse(item.widgetType, item.widgetConfig)
+
+    /** Signing (trust/SignedPages.ready): may this widget or bundle take the screen? An interactive site is not one of our pages. */
+    private fun pageReady(item: PlaylistItem): Boolean {
+        val ask = com.remotedisplay.player.util.WebViewSupport.pageReady ?: return true
+        if (!item.isWidget) return item.mimeType != ItemTiming.BUNDLE_MIME || ask(item.contentId, item.contentRev, false, true)
+        return ask(item.widgetId ?: "", item.widgetRev, item.transparentBg, false) || kioskFor(item) != null
+    }
+
+    private val pageWait = Runnable { playlistController.currentItem?.let { playItem(it) } }
+
     private fun playItem(item: PlaylistItem) {
+        handler.removeCallbacks(pageWait)
         // Suspended: nothing plays and the card stays. A retry, a fault skip or a group/wall tick can
         // still ask the controller for an item, so stop it again (after it returns) rather than
         // render the item behind (or instead of) the card.
         if (!suspendGate.mayPlay()) { handler.post { if (!suspendGate.mayPlay()) playlistController.stop() }; return }
+        // A wall or a synced group moves on by its clock, checked page or not: what is up stays up, and this one is tried again.
+        if (!pageReady(item)) { handler.postDelayed(pageWait, 3000); return }
         hideStatus()
         com.remotedisplay.player.util.DebugLog.i("Player", "playItem: ${item.filename} mime=${item.mimeType} widget=${item.widgetId ?: "-"} zone=fullscreen")
 
@@ -2226,15 +2291,12 @@ class MainActivity : AppCompatActivity() {
         // site TOP-LEVEL so its forms, cookies and navigation work and the allowlist can see them.
         // Fullscreen only: in a wall or a synced group one screen cannot hold the shared timeline, so
         // there the item renders passively through the normal widget path below.
-        val kioskCfg = if (item.isWidget) com.remotedisplay.player.kiosk.KioskConfig.parse(item.widgetType, item.widgetConfig) else null
-        val kioskAllowed = kioskCfg != null && !playlistController.isFollower &&
-            !(::wallController.isInitialized && wallController.isActive) &&
-            !(::groupSchedule.isInitialized && groupSchedule.isActive)
-        if (kioskAllowed && kiosk != null) {
+        val kioskCfg = kioskFor(item)
+        if (kioskCfg != null) {
             mediaPlayer.stop()
             // #1006: the attract loop is covering this very item: it stays closed until the wake.
             if (attract?.isActiveFor(item.itemKey) == true) return
-            kiosk?.show(item.itemKey, kioskCfg!!, item.widgetId)
+            kiosk?.show(item.itemKey, kioskCfg, item.widgetId)
             attract?.arm(item.itemKey, item.widgetType, item.widgetConfig)
             wsService?.sendPlaybackState(item.widgetId ?: "", 0f)
             return
@@ -2359,18 +2421,36 @@ class MainActivity : AppCompatActivity() {
      * strictly better than a black screen on a player whose cache was evicted while online.
      */
     private fun playBundle(item: PlaylistItem) {
-        // Built ahead: nothing to read.
-        if (mediaPlayer.showBundleAhead(bundleKey(item))) {
+        // Built ahead: nothing to read. Not once this server signs: what was built was not checked.
+        if (!bundlesAreChecked() && mediaPlayer.showBundleAhead(bundleKey(item))) {
             wsService?.sendPlaybackState(item.contentId, 0f)
             return
         }
         loadBundle(item)
     }
 
+    /** Signing (trust/): this server signs, or only signed content may play: a bundle's page is checked like a widget's. */
+    private fun bundlesAreChecked(): Boolean = com.remotedisplay.player.trust.Trust.get(this).let { it.signs || it.enforce || it.locked }
+
+    private fun loadCheckedBundle(item: PlaylistItem) {
+        Thread {
+            val got = signedPages.bundle(item.contentId, item.contentRev)
+            // Nothing checked and blocking off: whatever we have, as before. Blocking on: what is up stays up.
+            val html = if (got != null) got.html else bundleCache.cachedHtml(item.contentId, item.contentRev) ?: bundleCache.fetch(config.serverUrl, item.contentId, item.contentRev)
+            handler.post {
+                if (isDestroyed || isFinishing || playlistController.currentItem?.contentId != item.contentId) return@post
+                if (html != null) mediaPlayer.showBundle(bundleLook(item, html), bundleKey(item))
+                else Log.w("MainActivity", "bundle ${bundleKey(item)}: nothing checked to show yet")
+                wsService?.sendPlaybackState(item.contentId, 0f)
+            }
+        }.start()
+    }
+
     /** The bundle loaded the normal way: from the cache, else fetched. */
     private fun loadBundle(item: PlaylistItem) {
         val key = bundleKey(item)
         val look = { html: String -> bundleLook(item, html) }
+        if (bundlesAreChecked()) return loadCheckedBundle(item)
         val cached = bundleCache.cachedHtml(item.contentId, item.contentRev)
         if (cached != null) {
             Log.i("MainActivity", "Playing HTML bundle from cache: $key")
@@ -2638,7 +2718,8 @@ class MainActivity : AppCompatActivity() {
     private fun showStatus(message: String, force: Boolean = false) {
         if (!force && ::suspendGate.isInitialized && suspendGate.isSuspended) return
         statusOverlay.visibility = View.VISIBLE
-        statusText.text = message
+        // Signing (trust/): locked with nothing of its own to show. "Waiting for content" would send people looking for a fault.
+        statusText.text = if (!force && com.remotedisplay.player.trust.Trust.get(this).locked) getString(R.string.paused_for_safety) else message
     }
 
     private fun hideStatus() {
@@ -3099,7 +3180,9 @@ class MainActivity : AppCompatActivity() {
             .setView(container)
             .setPositiveButton(getString(R.string.settings_save)) { _, _ ->
                 val url = input.text.toString().trim().trimEnd('/')
-                if (url.isNotEmpty() && url != currentUrl) {
+                if (url.isNotEmpty() && url == currentUrl.trimEnd('/')) {
+                    com.remotedisplay.player.trust.Trust.get(this).startOver()      // same address saved again: it lost its signing key
+                } else if (url.isNotEmpty()) {
                     config.clearDeviceCredentials()
                     /*
                      * #963: SAVE THE NEW URL BEFORE HANDING OFF. ProvisioningActivity starts the
@@ -3110,6 +3193,7 @@ class MainActivity : AppCompatActivity() {
                      * already saves first (WebSocketService), which is why that path always worked.
                      */
                     config.serverUrl = url
+                    com.remotedisplay.player.trust.Trust.get(this).noteServer(url)      // a person at the screen: start over with it
                     navigateToProvisioning(url)
                 }
             }

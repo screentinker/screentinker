@@ -5,6 +5,7 @@
  */
 import { api } from '../api.js';
 import { t } from '../i18n.js';
+import { vouchPasskey } from '../lib/browser-key.js';
 import { createPasskey, isUserCancel } from '../lib/passkeys.js';
 
 /**
@@ -23,6 +24,7 @@ export async function addPasskey({ password, code, name }) {
     throw new Error(t('passkey.err_create'));
   }
   const r = await api.passkeyRegisterVerify(opts.challenge_id, response, name);
+  await vouchPasskey(r.vouch, response);
   return r.passkey;
 }
 

@@ -57,4 +57,5 @@
     <string name="screen_share_guest">guest</string>
     <string name="screen_share_code_title">Share your screen here</string>
     <string name="screen_share_code_hint">Go to {url} and enter</string>
+    <string name="paused_for_safety">Paused for safety. This screen comes back by itself.</string>
 </resources>

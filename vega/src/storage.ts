@@ -16,7 +16,7 @@
 const FILE = '/data/screentinker.json';
 const PACKAGED = '/pkg/assets/config.json';
 
-type Stored = { serverUrl?: string; deviceId?: string; deviceToken?: string };
+type Stored = { serverUrl?: string; deviceId?: string; deviceToken?: string; signedServer?: string };
 
 export type VegaPairing = { deviceId: string; deviceToken: string };
 
@@ -62,6 +62,23 @@ export async function writeServerUrl(serverUrl: string): Promise<void> {
   const saved = (await readJson(FILE)) || {};
   saved.serverUrl = serverUrl;
   await writeStored(saved);
+}
+
+/** The server that has shown it signs what it sends: from then on the player in this package is started, which checks it. */
+export async function readSignedServer(): Promise<string> {
+  const saved = await readJson(FILE);
+  return saved && typeof saved.signedServer === 'string' ? saved.signedServer : '';
+}
+
+export async function writeSignedServer(serverUrl: string): Promise<void> {
+  const saved = (await readJson(FILE)) || {};
+  saved.signedServer = serverUrl;
+  await writeStored(saved);
+}
+
+/** Is the packed player in this build (npm run signed-page)? */
+export async function hasSignedPage(): Promise<boolean> {
+  try { return (await fileSystem().readFileAsString('/pkg/assets/signed.html', 'UTF-8')).length > 1000; } catch (e) { return false; }
 }
 
 export async function readPairing(): Promise<VegaPairing | null> {

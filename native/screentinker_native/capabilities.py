@@ -41,6 +41,8 @@ CAPABILITIES_ALWAYS = [
     # A suspended payload is honoured in full (player/engine.py on_payload): playback stops, the card
     # holds across reconnects and reboots, its assignments are ignored and nothing is cached or pruned.
     "player.suspend_hold",
+    # Checks the signature that follows a playlist, report only (trust/guard.py).
+    "playlist.verify",
 ]
 
 

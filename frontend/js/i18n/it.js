@@ -11951,4 +11951,13 @@ export default {
   'activity.ev.enrollment_key_revoked': "ha revocato una chiave di registrazione",
   'activity.ev.device_enrolled': "ha aggiunto uno schermo con una chiave di registrazione",
   'activity.ev.enrollment_refused': "chiave di registrazione rifiutata",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "Abbiamo inviato un'email a {email}. Approva lì questo browser prima che i nuovi contenuti che aggiungi possano raggiungere i tuoi schermi. Codice: {code}",
+  'browser_key.again': "Invia di nuovo l'email",
+  'browser_key.refused': "Questo browser è stato rifiutato, quindi i nuovi contenuti aggiunti qui non raggiungeranno i tuoi schermi. Se è stato un errore, chiedi al tuo amministratore.",
+  'browser_key.joining': "Qualcuno nella tua organizzazione deve prima permetterti di pubblicare. Gli abbiamo inviato un'email.",
+  'browser_key.nokey': "Questo browser non può essere approvato qui perché la pagina non è aperta in https. I nuovi contenuti non raggiungeranno i tuoi schermi.",
+  'browser_key.extra': "Nuovo in ciò che hai appena salvato, ma non aggiunto da te ({n}): {names}. Raggiungerà i tuoi schermi solo se lo consenti.",
+  'browser_key.allow': "Consenti",
+  'browser_key.failed': "Non è stato possibile registrare questo browser ({error}). I nuovi contenuti aggiunti qui non raggiungeranno i tuoi schermi. Avvisa il tuo amministratore.",
 };
