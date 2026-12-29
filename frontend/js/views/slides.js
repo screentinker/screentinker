@@ -12,7 +12,8 @@ import { confirmAccessibility } from '../components/accessibility.js';
 import { snapMove, snapResize } from '../components/snap.js';
 import { isPrivateHost, urlHost } from '../components/private-host.js';
 import {
-  resizeRect, boundsOf, alignRects, distributeRects, reorder, repairSlots,
+  resizeRect, fitBoxToAspect, boxMatchesAspect,
+  boundsOf, alignRects, distributeRects, reorder, repairSlots,
   copyElements, pasteElements, duplicateSlide, createHistory,
   expandToGroups, canGroup, canUngroup, groupElements, ungroupElements, pruneGroups,
 } from '../components/slide-arrange.js';
@@ -1835,6 +1836,7 @@ function renderStage(container) {
             e.fit === 'contain' ? 'contain' : 'cover'};display:block">`
         : `<div style="width:100%;height:100%;display:grid;place-items:center;background:rgba(255,255,255,.07);
              border:1px dashed rgba(255,255,255,.22);color:rgba(255,255,255,.45);font-size:2.2cqw">${esc(t('slides.editor.ph_photo'))}</div>`;
+      if (url && pendingAutoFit.has(e)) watchPendingAutoFit(container, e, d.querySelector('img'));
     } else if (e.kind === 'video') {
       // Muted and looping, as the renderer emits it (lib/slide-render.js), so the editor shows what
       // a panel shows. Past the per-slide video cap a panel shows the placeholder instead.
@@ -1845,6 +1847,7 @@ function renderStage(container) {
             e.fit === 'contain' ? 'contain' : 'cover'};display:block;pointer-events:none"></video>`
         : `<div style="width:100%;height:100%;display:grid;place-items:center;background:rgba(255,255,255,.07);
              border:1px dashed rgba(255,255,255,.22);color:rgba(255,255,255,.45);font-size:2.2cqw">${esc(t('slides.editor.ph_video'))}</div>`;
+      if (url && pendingAutoFit.has(e)) watchPendingAutoFit(container, e, d.querySelector('video'));
     } else if (e.kind === 'lettering') {
       const url = contentUrl(e.content_id);
       d.style.overflow = 'hidden';
@@ -1928,6 +1931,83 @@ function renderStage(container) {
 const GRAB_PX = 3;            // pointer travel below this is a click, not a drag
 const SNAP_PX = 6;            // how close an edge has to come before it snaps
 const HANDLE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+/*
+ * Elements waiting for an <img> or <video> to load because the library row has no stored
+ * width/height (for example an SVG or a data-source image).
+ */
+const pendingAutoFit = new WeakMap();
+
+function mediaDims(id) {
+  const c = id && (state.contentIndex || []).find((x) => x.id === id);
+  return c && c.width > 0 && c.height > 0 ? { width: c.width, height: c.height } : null;
+}
+
+function snapBoxToDims(e, width, height) {
+  const cur = boxOf(e);
+  if (!cur || cur.h == null) return false;
+  const [aw, ah] = aspectParts();
+  const fitted = fitBoxToAspect(cur, width, height, aw, ah);
+  const b = editBox(e);
+  b.x = clampPos(fitted.x);
+  b.y = clampPos(fitted.y);
+  b.w = round2(Math.max(1, Math.min(200, fitted.w)));
+  b.h = round2(Math.max(0.5, Math.min(200, fitted.h)));
+  return true;
+}
+
+function shouldAutoFit(e, prevId) {
+  const cur = boxOf(e);
+  if (!cur || cur.h == null) return false;
+  if (!prevId && cur.w === 50 && cur.h === 30) return true;
+  const prev = mediaDims(prevId);
+  const [aw, ah] = aspectParts();
+  return !!(prev && boxMatchesAspect(cur, prev.width, prev.height, aw, ah));
+}
+
+function queueAutoFit(e) {
+  const cur = boxOf(e);
+  if (!cur || cur.h == null) return;
+  pendingAutoFit.set(e, { id: e.content_id || null, ds: e.content_ds || null, shape: activeShape(), size: `${cur.w}x${cur.h}` });
+}
+
+function watchPendingAutoFit(container, e, mediaEl) {
+  const pending = pendingAutoFit.get(e);
+  if (!pending || !mediaEl) return;
+  const isVid = mediaEl.tagName === 'VIDEO';
+  const apply = () => {
+    const cur = pendingAutoFit.get(e);
+    const bx = boxOf(e);
+    if (!cur || !bx || cur.id !== (e.content_id || null) || cur.ds !== (e.content_ds || null)
+      || cur.shape !== activeShape() || cur.size !== `${bx.w}x${bx.h}`) return;
+    const nw = isVid ? mediaEl.videoWidth : mediaEl.naturalWidth;
+    const nh = isVid ? mediaEl.videoHeight : mediaEl.naturalHeight;
+    if (!(nw > 0 && nh > 0)) return;
+    pendingAutoFit.delete(e);
+    if (!elementsOf(slide()).includes(e)) return;
+    snapBoxToDims(e, nw, nh);
+    undoHistory.rebase(snapshot());
+    renderStage(container); renderStrip(container); renderStatus(container); syncBoxInputs(container);
+  };
+  const ready = isVid ? (mediaEl.videoWidth > 0 && mediaEl.videoHeight > 0) : (mediaEl.complete && mediaEl.naturalWidth > 0);
+  if (ready) queueMicrotask(apply);
+  else mediaEl.addEventListener(isVid ? 'loadedmetadata' : 'load', apply, { once: true });
+}
+
+function matchSelectedAspect(container, e) {
+  let dims = !e.content_ds ? mediaDims(e.content_id) : null;
+  if (!dims) {
+    const node = stageNode(container, state.ei);
+    const media = node && node.querySelector('img, video');
+    const nw = media && (media.tagName === 'VIDEO' ? media.videoWidth : media.naturalWidth);
+    const nh = media && (media.tagName === 'VIDEO' ? media.videoHeight : media.naturalHeight);
+    if (nw > 0 && nh > 0) dims = { width: nw, height: nh };
+  }
+  if (dims && snapBoxToDims(e, dims.width, dims.height)) {
+    pendingAutoFit.delete(e);
+    touch(container);
+  }
+}
+
 /* Pictures keep their shape by default, as in PowerPoint; Shift frees them (and locks the rest). */
 const KEEP_ASPECT_KINDS = ['image', 'video', 'lettering'];
 /* Kinds whose words are typed straight onto the canvas with a double-click. */
@@ -3241,8 +3321,19 @@ function renderProps(container) {
     });
     if (host.querySelector('#pImg')) {
       // A select is not a control you are mid-drag on, and swapping the photo changes nothing else
-      // in this panel — but there is no reason to rebuild it either.
-      host.querySelector('#pImg').onchange = (ev) => { e.content_id = ev.target.value || null; touchValue(container); };
+      // in this panel, so keep the control intact. Snap a freshly added (or already matched) box to
+      // the picked asset's natural aspect ratio so new photos do not land cropped in a fixed box.
+      host.querySelector('#pImg').onchange = (ev) => {
+        const prevId = e.content_id || null;
+        e.content_id = ev.target.value || null;
+        pendingAutoFit.delete(e);
+        if (e.content_id && !e.content_ds && shouldAutoFit(e, prevId)) {
+          const dims = mediaDims(e.content_id);
+          if (dims) snapBoxToDims(e, dims.width, dims.height);
+          else queueAutoFit(e);
+        }
+        touchValue(container);
+      };
     }
     // #940: photo from a data source field. Switching rebuilds the panel (the field row appears).
     if (host.querySelector('#pImgSrc')) {
@@ -3251,13 +3342,20 @@ function renderProps(container) {
           const tag = e.content_ds || firstDsTag();
           if (!tag) { showToast(`${t('slides.ds_image.no_source')} ${dsTextHint()}`, 'error'); ev.target.value = 'library'; return; }
           e.content_ds = tag;
-        } else delete e.content_ds;
+          if (shouldAutoFit(e, e.content_id || null)) queueAutoFit(e);
+        } else {
+          delete e.content_ds;
+          pendingAutoFit.delete(e);
+        }
         state.dirty = true; paintAll(container);
       };
     }
     if (host.querySelector('#pImgDs')) {
       host.querySelector('#pImgDs').onchange = (ev) => {
-        if (ev.target.value) e.content_ds = ev.target.value;
+        if (ev.target.value) {
+          e.content_ds = ev.target.value;
+          if (shouldAutoFit(e, null)) queueAutoFit(e);
+        }
         state.dirty = true; paintAll(container);
       };
     }
@@ -3292,6 +3390,9 @@ function renderProps(container) {
         + pair('Y', 'pY', -20, 110, 1, boxOf(e).y, '%')
         + pair(esc(t('slides.props.width')), 'pW', 1, 120, 1, boxOf(e).w, '%')
         + (boxOf(e).h != null ? pair(esc(t('slides.props.height')), 'pH', 0.2, 110, 0.2, boxOf(e).h, '%') : '')
+        + (KEEP_ASPECT_KINDS.includes(e.kind) && boxOf(e).h != null && (e.content_id || e.content_ds)
+          ? `<div class="sl-row"><button type="button" class="btn btn-secondary btn-sm" id="pMatchAspect" style="grid-column:1/-1">${esc(t('slides.edit.match_aspect'))}</button></div>`
+          : '')
         // #1093: in an extra layout, put this element back where the main layout has it.
         + (shapeOverride(e, false) ? `<div class="sl-row"><button type="button" class="btn btn-secondary btn-sm" id="pShapeReset">${esc(t('slides.shapes.reset_element'))}</button></div>` : ''))
 
@@ -3372,6 +3473,8 @@ function renderProps(container) {
     bindPair('pY', (v) => { editBox(e).y = v; }, 0);
     bindPair('pW', (v) => { editBox(e).w = v; }, 0);
     bindPair('pH', (v) => { editBox(e).h = v; }, 1);
+    const matchBtn = host.querySelector('#pMatchAspect');
+    if (matchBtn) matchBtn.onclick = () => matchSelectedAspect(container, e);
     const shapeReset = host.querySelector('#pShapeReset');
     if (shapeReset) shapeReset.onclick = () => { resetShapeBox(e); touch(container); };
     bindPair('pSize', (v) => { st.size_cqw = v; }, 1);
@@ -4491,6 +4594,7 @@ function indexRow(c) {
   return {
     id: c.id, filename: c.filename, filepath: c.filepath, remote_url: c.remote_url, mime_type: c.mime_type,
     folder_id: c.folder_id || null, thumbnail_path: c.thumbnail_path || null,
+    width: Number(c.width) || null, height: Number(c.height) || null,
   };
 }
 
