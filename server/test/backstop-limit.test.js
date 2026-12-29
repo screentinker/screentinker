@@ -12,7 +12,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const express = require('express');
-const expressRateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 
 const { freePort } = require('./helpers/free-port');
 const { backstopOptions, parseLimit, isUncounted, DEFAULT_IDENTITY_MAX, DEFAULT_ANON_MAX } = require('../lib/backstop-limit');
@@ -20,7 +20,7 @@ const { backstopOptions, parseLimit, isUncounted, DEFAULT_IDENTITY_MAX, DEFAULT_
 async function bareApp({ identityMax, anonMax }) {
   const keys = [];
   const app = express();
-  app.use(expressRateLimit(backstopOptions({
+  app.use(rateLimit(backstopOptions({
     identityMax, anonMax,
     getClientIp: (req) => req.headers['x-test-ip'] || req.ip,
     onReject: (req, res, retryAfter, info) => {
