@@ -76,10 +76,16 @@ Function LoadConfig() As Object
         ' not announce kiosk_toplevel and the player uses its framed mode. Opt in with
         ' "kiosk_toplevel": true in screentinker.json, or registry screentinker/kiosk_toplevel = "1".
         kiosk_toplevel: false
+        ' The server that has shown it signs what it sends. While it is the one we play from, the player starts from
+        ' signed.html on this card and not from the server's page. Another address on the card starts over.
+        signed_server: ""
+        hold_updates: false
     }
 
     ' 1) registry
     reg = CreateObject("roRegistrySection", "screentinker")
+    if reg.Exists("signed_server") then cfg.signed_server = reg.Read("signed_server")
+    if reg.Exists("hold_updates") then cfg.hold_updates = (reg.Read("hold_updates") = "1")
     if reg.Exists("server_url") then cfg.server_url = reg.Read("server_url")
     if reg.Exists("device_id") then cfg.device_id = reg.Read("device_id")
     if reg.Exists("sync_backend") then cfg.sync_backend = reg.Read("sync_backend")
@@ -158,6 +164,13 @@ End Sub
 Function PlayerUrl(cfg As Object, screen As Integer) As String
     di = CreateObject("roDeviceInfo")
     url = cfg.server_url + "/player?platform=brightsign"
+    if FileExists(StorageRoot() + "/signed.html") then
+        NoteSigned(cfg)
+        if SameServer(cfg.signed_server, cfg.server_url) then
+            url = "file:/" + StorageRoot() + "/signed.html?platform=brightsign&server=" + cfg.server_url
+        end if
+        url = url + "&signed_page=1"
+    end if
     url = url + "&serial=" + di.GetDeviceUniqueId()
     url = url + "&model=" + di.GetModel()
     url = url + "&sync_backend=" + cfg.sync_backend
@@ -169,6 +182,27 @@ Function PlayerUrl(cfg As Object, screen As Integer) As String
     url = url + "&autoplay_audio=1"
     return url
 End Function
+
+' The same address, written with or without a slash at the end or in capitals (the card is typed by hand).
+Function SameServer(a As String, b As String) As Boolean
+    a$ = LCase(a)
+    b$ = LCase(b)
+    if Right(a$, 1) = "/" then a$ = Left(a$, Len(a$) - 1)
+    if Right(b$, 1) = "/" then b$ = Left(b$, Len(b$) - 1)
+    return a$ <> "" and a$ = b$
+End Function
+
+' The page wrote "1" (st-bridge.js useSignedPage): that means the server it was loaded from, which is ours.
+' Read again each time a page is started, because the page's message about it can get lost.
+Sub NoteSigned(cfg As Object)
+    reg = CreateObject("roRegistrySection", "screentinker")
+    if reg = invalid then return
+    if reg.Exists("signed_server") then cfg.signed_server = reg.Read("signed_server")
+    if cfg.signed_server = "1" then
+        cfg.signed_server = cfg.server_url
+        SaveRegistry("signed_server", cfg.server_url)
+    end if
+End Sub
 
 '=== widget construction ====================================================================
 
@@ -711,6 +745,16 @@ End Sub
 ' the version comparison here would put the prerelease trap somewhere it cannot be tested.
 Sub CheckPackageUpdate(cfg As Object, root As String)
     if cfg.server_url = "" then return
+    ' Locked for safety: a package is a whole new player, so none is taken from the server. It can still be put on the card
+    ' by hand. The registry is asked again, because the page's message about it can get lost.
+    hold = CreateObject("roRegistrySection", "screentinker")
+    if hold <> invalid then
+        if hold.Exists("hold_updates") then cfg.hold_updates = (hold.Read("hold_updates") = "1")
+    end if
+    if cfg.hold_updates and SameServer(cfg.signed_server, cfg.server_url) then
+        print "[st-update] locked for safety: no package is taken from the server"
+        return
+    end if
 
     ' A package already staged and waiting for its apply-reboot is not a reason to fetch another.
     ' Observed on hardware: the periodic check fired in the gap between staging and rebooting and
@@ -754,6 +798,23 @@ Sub CheckPackageUpdate(cfg As Object, root As String)
     if manifest.url = invalid or manifest.sha256 = invalid or manifest.size = invalid then
         print "[st-update] manifest says download but is missing url/sha256/size — ignoring it"
         return
+    end if
+
+    ' The page on this card (signed.html) holds the server's offer against the ScreenTinker release key and writes down the
+    ' one package it approves. Where only signed updates may be installed, nothing else is even downloaded. No attempt is
+    ' counted: the page may simply not have looked yet.
+    if hold <> invalid and SameServer(cfg.signed_server, cfg.server_url) then
+        approved$ = ""
+        if hold.Exists("pkg_approved") then approved$ = hold.Read("pkg_approved")
+        must$ = "0"
+        if hold.Exists("pkg_must_sign") then must$ = hold.Read("pkg_must_sign")
+        if approved$ = "" or LCase(approved$) <> LCase(manifest.sha256) then
+            if must$ = "1" then
+                print "[st-update] not a signed release: not installed"
+                return
+            end if
+            print "[st-update] not known to be a signed release (only reported)"
+        end if
     end if
 
     print "[st-update] downloading package "; manifest.version
@@ -1343,6 +1404,18 @@ Sub Main()
                     ' until the player's socket is up, so late here is still in time.
                     FlushLog(widget, boot)
                     SendHostTelemetry(widget, cfg)
+
+                else if m.type = "signed" then
+                    ' This server signs: from now on the player on the card, which checks it.
+                    print "[st] this server signs its content: starting the player on the card"
+                    KioskClose(ks, widget, false)
+                    SaveRegistry("signed_server", cfg.server_url)
+                    widget = RebuildWidget(widget, PlayerUrl(cfg, 1), rect, port, cfg)
+                    if widget2 <> invalid then widget2 = RebuildWidget(widget2, PlayerUrl(cfg, screen2), rect2, port, cfg)
+
+                else if m.type = "hold-updates" then
+                    cfg.hold_updates = false
+                    if m.on <> invalid and m.on = true then cfg.hold_updates = true
 
                 else if m.type = "set-orientation" then
                     if m.orientation <> invalid then SetOrientation(widget, m.orientation)

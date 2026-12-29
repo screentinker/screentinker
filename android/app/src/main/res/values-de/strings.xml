@@ -6,4 +6,5 @@
     <string name="waiting_for_content">Warte auf Inhalte…</string>
     <string name="device_blocked_status">Dieser Bildschirm wurde im Dashboard gesperrt</string>
     <string name="device_unpaired_status">Dieser Bildschirm wurde entkoppelt — warte auf erneute Kopplung</string>
+    <string name="paused_for_safety">Aus Sicherheitsgründen angehalten. Dieser Bildschirm läuft von selbst wieder an.</string>
 </resources>

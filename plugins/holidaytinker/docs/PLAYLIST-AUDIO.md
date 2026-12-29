@@ -22,7 +22,7 @@ Open HolidayTinker → Christmas → North Pole Operations. Check **Show NORAD T
 
 The experience switch applies on the next feed update. A widget with its own NORAD option checked still opts in independently. Clear both settings to disable it everywhere. Dashboard snapshots stay local. The simulated journey is independent of the external website.
 
-The updated web player loads the fixed official site in its own frame so it can access its own storage. The HolidayTinker frame remains sandboxed. Visitors may see a consent dialog, seasonal landing page or unavailable content. Test from the venue before unattended use. Leave the option off for an entirely local observatory.
+The updated web player loads the fixed official site in its own frame so it can access its own storage. The HolidayTinker frame remains sandboxed. On players that open the widget page directly, such as Android, the page loads the site in its own frame with the same storage access. A player that runs the page inside a sandboxed frame, such as a Samsung TV playing its saved copy, can still show an empty panel. Visitors may see a consent dialog, seasonal landing page or unavailable content. Test from the venue before unattended use. Leave the option off for an entirely local observatory.
 
 ## Quick verification
 

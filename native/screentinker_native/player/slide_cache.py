@@ -25,11 +25,14 @@ No Qt here: the matching, the store and the rules are unit tested (tests/test_sl
 import asyncio
 import hashlib
 import html
+import json
 import logging
 import os
 import re
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from ..trust.guard import stands_alone
 
 log = logging.getLogger("slides")
 
@@ -108,6 +111,9 @@ FRAME_HTML = ('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="refe
               '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}'
               'iframe{display:block;border:0;width:100%;height:100%;background:transparent}</style></head>'
               '<body><iframe sandbox="{sandbox}" src="{src}"></iframe></body></html>')
+# The same, passing on what is behind the # (a room display's booking key, the moment the item ends).
+FRAME_HTML_WIDE = FRAME_HTML.replace('src="{src}"></iframe>', 'data-src="{src}"></iframe><script>var f=document.querySelector("iframe");'
+                                     'f.src=f.getAttribute("data-src")+location.hash</script>')
 
 
 def is_code_page(path):
@@ -179,6 +185,10 @@ class PageKey:
     widget_id: str
     rev: int
     transparent: bool = False
+    # Signing (trust/): not a slide, held only because it must be checked before it is shown.
+    wide: bool = field(default=False, compare=False)
+    # Signing: an HTML bundle's page, which is code like a widget's. `widget_id` is then the content's id, as the server signs it.
+    bundle: bool = field(default=False, compare=False)
 
     @property
     def file_name(self):
@@ -189,15 +199,43 @@ class PageKey:
         return "rev=%d%s" % (int(self.rev), "&transparent=1" if self.transparent else "")
 
 
-def local_url(key):
+def local_url(key, device_id=None):
     """The URL a slot loads for a held slide. Same path and query as the server's, on st-slide."""
-    return "%s/api/widgets/%s/render?%s" % (LOCAL_ORIGIN, key.widget_id, key.query)
+    who = "&device=" + urllib.parse.quote(device_id, safe="") if key.wide and device_id else ""
+    return "%s/api/widgets/%s/render?%s%s" % (LOCAL_ORIGIN, key.widget_id, key.query, who)
+
+
+SIGNED_MARK = "st-signed"           # first word of a stored header: this page was checked
+
+
+def self_contained(page, csp, server):
+    """A checked page that is not a slide, made to work from st-slide: its own addresses go to the server, and its policy
+    goes inside (a custom scheme's headers count for nothing in this engine)."""
+    server = server.rstrip("/")
+    rules = [d.strip() for d in csp.split(";") if d.strip() and d.strip().split()[0].lower() not in ("sandbox", "frame-ancestors", "report-uri")]
+    meta = ""
+    if rules:
+        meta = '<meta http-equiv="Content-Security-Policy" content="%s">' % html.escape("; ".join(rules).replace("'self'", server), quote=True)
+    head = '<base href="%s/">%s' % (html.escape(server, quote=True), meta)
+    m = re.search(r"<head\b[^>]*>", page, re.I)
+    return page[:m.end()] + head + page[m.end():] if m else head + page
+
+
+LOCKED_CSP = ("default-src %s data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; form-action 'none'" % LOCAL_ORIGIN)
+
+
+def cut_off(page):
+    """Locked: the page plays from this device alone. Nothing it asks for leaves it, the server's own pictures least of all."""
+    head = '<meta http-equiv="Content-Security-Policy" content="%s">' % LOCKED_CSP
+    m = re.search(r"<head\b[^>]*>", page, re.I)
+    return page[:m.end()] + head + page[m.end():] if m else head + page
 
 
 def server_render_url(server, device_id, key):
     """The URL the player loads for a slide from the server (engine.item_dict builds the same)."""
     q = ("?device=" + urllib.parse.quote(device_id)) if device_id else "?d="
-    return "%s/api/widgets/%s/render%s&%s" % (server.rstrip("/"), key.widget_id, q, key.query)
+    path = "/api/content/%s/bundle" if key.bundle else "/api/widgets/%s/render"
+    return "%s%s%s&%s" % (server.rstrip("/"), path % key.widget_id, q, key.query)
 
 
 def font_paths(html):
@@ -233,13 +271,50 @@ class SlidePageCache:
         self.root = root
         self.font_dir = os.path.join(root, "fonts")
         os.makedirs(self.font_dir, exist_ok=True)
+        self.trust = None              # trust/guard.TrustGuard, once this server signs its pages
 
     # -- reading (any thread)
     def page_file(self, key):
         if not safe_id(key.widget_id):
             return None
         p = os.path.join(self.root, key.file_name)
-        return p if os.path.isfile(p) and os.path.getsize(p) > 0 else None
+        if not (os.path.isfile(p) and os.path.getsize(p) > 0):
+            return None
+        return p if not self._must() or self._checked(key.file_name) else None
+
+    def _must(self):
+        return self.trust is not None and (self.trust.enforce or self.trust.locked)
+
+    def for_lock(self, a, key):
+        """For a lock: is this playlist entry's page here, checked, at exactly this revision, and does it work without the server?"""
+        if not self.page_file(key) or not self._checked(key.file_name) or not self.is_ready(key):
+            return False
+        return stands_alone(a, self._read(self.page_file(key)) or "/api/")
+
+    def _checked(self, file_name):
+        return (self._read(os.path.join(self.root, file_name + CSP_SUFFIX)) or "").startswith(SIGNED_MARK)
+
+    def best(self, key):
+        """`key` when its page is ready, else the newest EARLIER page of the same widget that was checked: what goes on
+        playing while a new one is on its way, or was refused. None = nothing."""
+        if self.is_ready(key):
+            return key
+        if not self._must() or self.trust.locked or not safe_id(key.widget_id):
+            return None                     # locked: that revision or nothing
+        tail, found = "_%d.html" % (1 if key.transparent else 0), []
+        for n in os.listdir(self.root):
+            if n.startswith(key.widget_id + "_") and n.endswith(tail):
+                rev = n[len(key.widget_id) + 1:-len(tail)]
+                old = PageKey(key.widget_id, int(rev), key.transparent, key.wide, key.bundle) if rev.isdigit() else None
+                if old is not None and self.is_ready(old):
+                    found.append(old)
+        return max(found, key=lambda k: k.rev, default=None)
+
+    def page_text(self, key):
+        """The text of `key`'s page, or of the earlier checked one `best` allows. None = nothing to show."""
+        key = self.best(key)
+        p = self.page_file(key) if key is not None else None
+        return self._read(p) if p else None
 
     def _read(self, path):
         try:
@@ -279,7 +354,7 @@ class SlidePageCache:
     async def fetch(self, session, server, device_id, key):
         """Store `key`'s page, then its fonts. True when the page is on disk afterwards."""
         import aiohttp
-        if not safe_id(key.widget_id):
+        if not safe_id(key.widget_id) or (self.trust is not None and self.trust.locked):
             return False
         held = self.page_file(key)
         if held:
@@ -288,20 +363,32 @@ class SlidePageCache:
                 if not self.font_file(fp):
                     await self.fetch_font(session, server, fp)
             return True
+        ask = self.trust is not None and self.trust.signs
         try:
-            async with session.get(server_render_url(server, device_id, key),
+            async with session.get(server_render_url(server, device_id, key) + ("&proof=1" if ask else ""),
                                    timeout=aiohttp.ClientTimeout(total=60)) as r:
-                if r.status != 200 or not r.headers.get("Content-Type", "").lower().startswith("text/html"):
+                if r.status != 200 or not r.headers.get("Content-Type", "").lower().startswith(("text/html", "application/json") if ask else "text/html"):
                     log.info("slide page %s: HTTP %s", key.widget_id, r.status)
                     return False
                 csp = clean_csp(", ".join(r.headers.getall("Content-Security-Policy", [])))
                 body = await r.read()
+                proof = ask and r.headers.get("Content-Type", "").lower().startswith("application/json")
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
             log.info("slide page %s fetch failed: %s", key.widget_id, e)
             return False
         if not body:
             return False
         html = body.decode("utf-8", "replace")
+        if ask:
+            got = await asyncio.to_thread(self.trust.page, html if proof else json.dumps({"page": {"html": html, "csp": csp}}),
+                                          key.widget_id, key.rev, key.transparent, device_id)
+            if got is None:
+                return False                    # refused: the last checked page plays on
+            html, csp = got[0], clean_csp(got[1])
+            if key.wide:
+                html = self_contained(html, csp, server)
+            if got[2]:
+                csp = SIGNED_MARK + (" ;" + csp if csp else "")
         # The header first: a page on disk is never without the header it was served with.
         _write_atomically(os.path.join(self.root, key.file_name + CSP_SUFFIX), csp.encode("utf-8"))
         _write_atomically(os.path.join(self.root, key.file_name), html.encode("utf-8"))
@@ -352,6 +439,7 @@ class SlidePageCache:
         """Keep the pages of `keep` and the fonts they name; delete every other page and font. Run
         only from a payload with assignments: an empty push says nothing about the next outage."""
         keep_names = {k.file_name for k in keep}
+        keep_names |= {b.file_name for b in (self.best(k) for k in keep if self.page_file(k) is None) if b}
         keep_fonts = set()
         removed = 0
         for n in os.listdir(self.root):
@@ -410,6 +498,9 @@ def resolve(url, server, device_id, pages, media_index, media_file, poster_index
     path = u.path or "/"
     if ".." in path:
         return ("fail", "bad path")
+    locked = getattr(pages, "trust", None) is not None and pages.trust.locked
+    if locked:
+        server = ""                         # nothing is passed on to it: what is not here fails
     upstream = (server or "").rstrip("/") + path + (("?" + u.query) if u.query else "")
     m = _RENDER_PATH_RE.match(path)
     if m:
@@ -424,9 +515,13 @@ def resolve(url, server, device_id, pages, media_index, media_file, poster_index
             tokens = sandbox_tokens(pages.csp_for(key))
             if tokens is not None and FRAME_PARAM not in (u.query or "").split("&"):
                 src = "%s%s?%s&%s" % (LOCAL_ORIGIN, path, u.query, FRAME_PARAM)
-                body = FRAME_HTML.replace("{sandbox}", " ".join(tokens)).replace("{src}", html.escape(src, quote=True))
+                body = (FRAME_HTML_WIDE if "device" in q else FRAME_HTML).replace("{sandbox}", " ".join(tokens)).replace("{src}", html.escape(src, quote=True))
                 return ("data", body.encode("utf-8"), "text/html; charset=utf-8")
+            if locked:
+                return ("data", cut_off(pages._read(f) or "").encode("utf-8"), "text/html; charset=utf-8")
             return ("file", f, "text/html; charset=utf-8")
+        if locked or (getattr(pages, "trust", None) is not None and pages.trust.enforce):
+            return ("fail", "not checked")
         # Not held (pruned between mount and load): the server's page, with this player's device.
         return ("redirect", server_render_url(server, device_id, key)) if server else ("fail", "page not held")
     if path.startswith("/fonts/"):

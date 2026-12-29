@@ -49,8 +49,10 @@ sub runSocket()
                 if m.backoffMs > 30000 then m.backoffMs = 30000
             end if
         else
-            ensurePoll()
+            ' The POST first: the simulator runs them one after the other, and a held GET ahead of our pong waits for a
+            ' ping that never comes. On a Roku both are under way at once.
             ensurePost()
+            ensurePoll()
             msg = wait(500, m.port)
             if msg <> invalid then handleMessage(msg)
             if m.sid <> "" and ST_NowMs() - m.lastHeard > m.deadlineMs then

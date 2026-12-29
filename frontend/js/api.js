@@ -426,6 +426,12 @@ export function meshCapability(which) {
   return u.mesh[which];
 }
 
+/** Only a server with a signer sends `org` or `gone` along: js/lib/browser-key.js then tells the signer about the key. */
+function tellKey(r) {
+  if (r && (r.org || r.gone)) { try { window.dispatchEvent(new CustomEvent('st:api-key', { detail: r })); } catch { /* no window (tests) */ } }
+  return r;
+}
+
 // 3.0: a password or 2FA change revokes every session server-side (token_version) and returns a
 // fresh token for this one. Store it, or the tab that made the change would be signed out next.
 function keepSession(r) {
@@ -1054,8 +1060,8 @@ export const api = {
 
   // API Tokens (personal access tokens, workspace-scoped)
   getTokens: () => request('/tokens'),
-  createToken: (data) => request('/tokens', { method: 'POST', body: JSON.stringify(data) }),
-  revokeToken: (id) => request('/tokens/' + id, { method: 'DELETE' }),
+  createToken: (data) => request('/tokens', { method: 'POST', body: JSON.stringify(data) }).then(tellKey),
+  revokeToken: (id) => request('/tokens/' + id, { method: 'DELETE' }).then(tellKey),
   setTokenTargets: (id, target_playlist_ids) => request('/tokens/' + id + '/targets', { method: 'PUT', body: JSON.stringify({ target_playlist_ids }) }), // #73: re-designate agency token playlists
   setTokenUploadFolder: (id, upload_folder_id) => request('/tokens/' + id + '/upload-folder', { method: 'PUT', body: JSON.stringify({ upload_folder_id }) }), // #158: rebind agency token upload folder (null = root)
 
@@ -1142,7 +1148,7 @@ export const api = {
   setOrganizationMemberRole: (orgId, userId, role) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/role`, { method: 'PUT', body: JSON.stringify({ role }) }),
   // fresh7-1: every API token of the organization's workspaces, for its owner and admins (read and revoke only).
   getOrgTokens: (orgId) => request(`/organizations/${encodeURIComponent(orgId)}/tokens`),
-  revokeOrgToken: (orgId, tokenId) => request(`/organizations/${encodeURIComponent(orgId)}/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }),
+  revokeOrgToken: (orgId, tokenId) => request(`/organizations/${encodeURIComponent(orgId)}/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }).then(tellKey),
   removeOrganizationMember: (orgId, userId) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
   changeMemberEmail: (orgId, userId, email) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/email`, { method: 'PUT', body: JSON.stringify({ email }) }),
   getWorkspaceInvites: (id) => request(`/workspaces/${id}/invites`),

@@ -47,6 +47,8 @@ store_manifest() {
 
 # Make the Tizen CLI discoverable if installed in the default location.
 [ -d "$HOME/tizen-studio/tools/ide/bin" ] && export PATH="$HOME/tizen-studio/tools/ide/bin:$PATH"
+# Never stops somebody who builds from source for themselves: only a package with our lab keys is refused.
+if [ -f ../ops/check-player-keys.py ] && command -v python3 >/dev/null; then python3 ../ops/check-player-keys.py; else echo "note: player keys not checked (needs python3 and ops/check-player-keys.py)" >&2; fi
 rm -f "$OUT"
 
 # #74/#75: refresh the bundled schedule evaluator from the single source so the
@@ -91,6 +93,9 @@ if command -v tizen >/dev/null 2>&1; then
   # private dir and move, so a --store build can never clobber the SSSP package beside it.
   mkdir -p "$STAGE/out"
   tizen package -t wgt -s "$PROFILE" -- "$STAGE" -o "$STAGE/out" >/dev/null
+  # The key file still carries the certificate that ended 2027-01-01: put the renewed one in. Checks both
+  # signatures, and stops the build before $OUT exists when anything is off.
+  [ "$STORE" = 1 ] && python3 store-cert/apply.py "$STAGE/out/"*.wgt
   mv "$STAGE/out/"*.wgt "$OUT"
   rm -rf "$STAGE"
   echo "Signed $OUT ready ($(du -h "$OUT" | cut -f1))."

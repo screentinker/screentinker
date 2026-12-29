@@ -25,6 +25,8 @@ if (-not (Test-Path (Join-Path $venv "Scripts\python.exe"))) {
     if (-not (Test-Path (Join-Path $venv "Scripts\python.exe"))) { & "C:\Program Files\Python312\python.exe" -m venv $venv }
 }
 $py = Join-Path $venv "Scripts\python.exe"
+& $py (Join-Path $repo "ops\check-player-keys.py")
+if ($LASTEXITCODE) { throw "player keys check failed" }
 & $py -m pip install --disable-pip-version-check -q -r (Join-Path $here "requirements.txt")
 if ($LASTEXITCODE) { throw "pip install failed" }
 # numpy + OpenCV in the BUILD venv only: screentinker.spec analyses them to find the standard library

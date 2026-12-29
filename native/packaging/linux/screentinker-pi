@@ -354,6 +354,16 @@ def cmd_status(args):
     sh("systemctl", "--no-pager", "status", SERVICE)
 
 
+def cmd_forget_signer(args):
+    """The way back in when a server lost its signing key: only somebody at the device (root) can do it. The
+    player reads the root-owned number at start; a server with a shell as the player user cannot raise it."""
+    need_root()
+    cfg = load_cfg()
+    cfg["forget_signer"] = int(cfg.get("forget_signer") or 0) + 1
+    save_cfg(cfg)
+    print("This screen will trust the next signer it meets. Restart the player (or reboot) now.")
+
+
 def cmd_unpair(args):
     for d in ("/var/lib/screentinker-pi",):
         p = os.path.join(d, "state.json")
@@ -362,7 +372,7 @@ def cmd_unpair(args):
                 st = json.load(f)
             # enrollment_key_used too (#1194): an operator who unpairs on purpose wants a panel that
             # still has a valid enrollment key to add itself again.
-            for k in ("device_id", "device_token", "paired", "pairing_code", "cached_payload", "enrollment_key_used"):
+            for k in ("device_id", "device_token", "paired", "pairing_code", "cached_payload", "enrollment_key_used", "trust", "trust_facts"):
                 st.pop(k, None)
             with open(p, "w") as f:
                 json.dump(st, f)
@@ -649,6 +659,7 @@ def main():
     sub.add_parser("autostart")
     sub.add_parser("status")
     sub.add_parser("unpair")
+    sub.add_parser("forget-signer", help="this screen trusts the next signer it meets (its server was rebuilt); needs root")
     a = sub.add_parser("audience-addon", help="the optional audience-counting add-on")
     a.add_argument("action", choices=("install", "remove", "status"))
     a.add_argument("--server", help="default: the configured server")
@@ -669,6 +680,8 @@ def main():
         return cmd_autostart(args)
     if args.cmd == "status":
         return cmd_status(args)
+    if args.cmd == "forget-signer":
+        return cmd_forget_signer(args)
     if args.cmd == "unpair":
         return cmd_unpair(args)
     if args.cmd == "audience-addon":

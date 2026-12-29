@@ -11824,4 +11824,13 @@ export default {
   'activity.ev.enrollment_key_revoked': "tilbakekalte en registreringsnøkkel",
   'activity.ev.device_enrolled': "la til en skjerm med en registreringsnøkkel",
   'activity.ev.enrollment_refused': "registreringsnøkkel avvist",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "Vi har sendt en e-post til {email}. Godkjenn denne nettleseren der før nytt innhold du legger til, kan nå skjermene dine. Kode: {code}",
+  'browser_key.again': "Send e-posten på nytt",
+  'browser_key.refused': "Denne nettleseren ble avvist, så nytt innhold du legger til her, når ikke skjermene dine. Spør administratoren din hvis dette var en feil.",
+  'browser_key.joining': "Noen i organisasjonen din må først gi deg lov til å publisere. Vi har sendt dem en e-post.",
+  'browser_key.nokey': "Denne nettleseren kan ikke godkjennes her fordi siden ikke er åpnet med https. Nytt innhold du legger til, når ikke skjermene dine.",
+  'browser_key.extra': "Nytt i det du nettopp lagret, men ikke lagt til av deg ({n}): {names}. Det når bare skjermene dine hvis du tillater det.",
+  'browser_key.allow': "Tillat",
+  'browser_key.failed': "Denne nettleseren kunne ikke registreres ({error}). Nytt innhold du legger til her, når ikke skjermene dine. Kontakt administratoren din.",
 };

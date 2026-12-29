@@ -369,7 +369,7 @@ module.exports = function setupDashboardSocket(io) {
       // Allowed on a head office screen (D13), and recorded so head office can see who did it.
       corpGuard.auditMandatedAction(socketActor(socket), { id: device_id }, 'remote_touch');
       // #159: a swipe/drag carries an end point + duration (for scrolling); tap is just x/y.
-      deviceNs.to(device_id).emit('device:remote-touch', { x, y, x2, y2, duration, action });
+      require('../lib/content-signing').sendSigned(device_id, 'device:remote-touch', { x, y, x2, y2, duration, action }, (p) => deviceNs.to(device_id).emit('device:remote-touch', p));
       if (typeof ack === 'function') ack({ delivered: true });
     });
 
@@ -381,7 +381,7 @@ module.exports = function setupDashboardSocket(io) {
       if (remoteRefused(device_id, ack)) return;
       corpGuard.auditMandatedAction(socketActor(socket), { id: device_id }, 'remote_key');
       console.log(`Remote key: ${keycode} -> ${device_id}`);
-      deviceNs.to(device_id).emit('device:remote-key', { keycode });
+      require('../lib/content-signing').sendSigned(device_id, 'device:remote-key', { keycode }, (p) => deviceNs.to(device_id).emit('device:remote-key', p));
       if (typeof ack === 'function') ack({ delivered: true });
     });
 
@@ -416,7 +416,7 @@ module.exports = function setupDashboardSocket(io) {
       }
       socket.remoteSessions.add(device_id);
       auditSocketAction(socket, 'device_remote_start', device_id, null);
-      deviceNs.to(device_id).emit('device:remote-start', {});
+      require('../lib/content-signing').sendSigned(device_id, 'device:remote-start', {}, (p) => deviceNs.to(device_id).emit('device:remote-start', p));
       console.log(`Remote session started for device ${device_id}`);
       if (typeof ack === 'function') ack({ delivered: true });
     });
@@ -428,7 +428,7 @@ module.exports = function setupDashboardSocket(io) {
       const { device_id } = data;
       if (!canActOnDevice(socket, device_id, 'stop')) return;
       socket.remoteSessions.delete(device_id);
-      deviceNs.to(device_id).emit('device:remote-stop', {});
+      require('../lib/content-signing').sendSigned(device_id, 'device:remote-stop', {}, (p) => deviceNs.to(device_id).emit('device:remote-stop', p));
       console.log(`Remote session stopped for device ${device_id}`);
     });
 
@@ -462,7 +462,7 @@ module.exports = function setupDashboardSocket(io) {
       if (!on || !go2rtc.enabled()) { if (typeof ack === 'function') ack({ delivered: false, reason: 'talk_unavailable' }); return; }
       const conn = heartbeat.getConnection(device_id);
       auditSocketAction(socket, 'device_talk_start', device_id, duplex ? 'two-way' : 'one-way');
-      deviceNs.to(device_id).emit('device:talk-start', { mode: 'device', duplex, iceServers: orgWebrtc.iceServersForDevice(device_id) });
+      require('../lib/content-signing').sendSigned(device_id, 'device:talk-start', { mode: 'device', duplex, iceServers: orgWebrtc.iceServersForDevice(device_id) }, (p) => deviceNs.to(device_id).emit('device:talk-start', p));
       if (typeof ack === 'function') ack({ delivered: !!conn, reason: conn ? undefined : 'offline' });
     });
 
@@ -471,7 +471,7 @@ module.exports = function setupDashboardSocket(io) {
     socket.on('dashboard:talk-stop', (data) => {
       const { device_id } = data || {};
       if (!canActOnDevice(socket, device_id, 'stop')) return;
-      deviceNs.to(device_id).emit('device:talk-stop', {});
+      require('../lib/content-signing').sendSigned(device_id, 'device:talk-stop', {}, (p) => deviceNs.to(device_id).emit('device:talk-stop', p));
       try {
         const d = db.prepare('SELECT workspace_id FROM devices WHERE id = ?').get(device_id);
         if (d && d.workspace_id) {
@@ -511,7 +511,7 @@ module.exports = function setupDashboardSocket(io) {
         const devRow = db.prepare('SELECT * FROM devices WHERE id = ?').get(d.id);
         if (!playerCapabilities.supports(devRow, 'remote.talk')) { skipped++; continue; }
         if (!orgWebrtc.talkEnabledForDevice(d.id)) { skipped++; continue; }
-        deviceNs.to(d.id).emit('device:talk-start', { mode: 'listen', scope: { kind, id }, iceServers: orgWebrtc.iceServersForDevice(d.id) });
+        require('../lib/content-signing').sendSigned(d.id, 'device:talk-start', { mode: 'listen', scope: { kind, id }, iceServers: orgWebrtc.iceServersForDevice(d.id) }, (p) => deviceNs.to(d.id).emit('device:talk-start', p));
         sent++;
       }
       if (sent > 0) {
@@ -536,7 +536,7 @@ module.exports = function setupDashboardSocket(io) {
       } catch (_) { scopeWs = null; }
       if (!canWriteWorkspace(socket, scopeWs)) return;
       for (const d of scopeDevices(kind, id)) {
-        if (canActOnDevice(socket, d.id, 'stop')) deviceNs.to(d.id).emit('device:talk-stop', {});
+        if (canActOnDevice(socket, d.id, 'stop')) require('../lib/content-signing').sendSigned(d.id, 'device:talk-stop', {}, (p) => deviceNs.to(d.id).emit('device:talk-stop', p));
       }
       try { const nm = go2rtc.broadcastTalkStreamName(kind, id); if (nm) go2rtc.deleteStream(nm); } catch (_) {}
     });
@@ -551,7 +551,7 @@ module.exports = function setupDashboardSocket(io) {
       const { device_id, action } = data || {};
       if (!canActOnDevice(socket, device_id, 'read')) return;
       if (action === 'stop') {
-        deviceNs.to(device_id).emit('device:live-publish', { action: 'stop' });
+        require('../lib/content-signing').sendSigned(device_id, 'device:live-publish', { action: 'stop' }, (p) => deviceNs.to(device_id).emit('device:live-publish', p));
         // Clean up the placeholder stream so idle st_<hash> entries do not accumulate in go2rtc's
         // config. Best-effort and fire-and-forget: a failure just leaves an inert stream behind,
         // which the next publish reuses anyway.
@@ -576,7 +576,7 @@ module.exports = function setupDashboardSocket(io) {
         return;
       }
       const conn = heartbeat.getConnection(device_id);
-      deviceNs.to(device_id).emit('device:live-publish', { action: 'start', iceServers: orgWebrtc.iceServersForDevice(device_id) });
+      require('../lib/content-signing').sendSigned(device_id, 'device:live-publish', { action: 'start', iceServers: orgWebrtc.iceServersForDevice(device_id) }, (p) => deviceNs.to(device_id).emit('device:live-publish', p));
       if (typeof ack === 'function') ack({ delivered: !!conn, reason: conn ? undefined : 'offline' });
     });
 
@@ -690,7 +690,7 @@ module.exports = function setupDashboardSocket(io) {
       // Stop any remote screenshot streams this socket left running (tab closed / navigated away),
       // so the device isn't left capturing forever.
       for (const device_id of socket.remoteSessions) {
-        deviceNs.to(device_id).emit('device:remote-stop', {});
+        require('../lib/content-signing').sendSigned(device_id, 'device:remote-stop', {}, (p) => deviceNs.to(device_id).emit('device:remote-stop', p));
         console.log(`Auto-stopped orphaned remote session for ${device_id} (dashboard socket ${socket.id} gone)`);
       }
       socket.remoteSessions.clear();

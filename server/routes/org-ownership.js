@@ -629,7 +629,7 @@ router.get('/:orgId/tokens', requireAuth, loadOrg, (req, res) => {
 
 router.delete('/:orgId/tokens/:tokenId', requireAuth, loadOrg, (req, res) => {
   if (!mayManageMembers(req, req.org.id)) return res.status(403).json({ error: 'Only the organization\'s owner or an organization admin can revoke its API tokens.' });
-  const tok = db.prepare(`SELECT t.id, t.name, t.revoked_at, t.user_id, w.name AS workspace FROM api_tokens t JOIN workspaces w ON w.id = t.workspace_id
+  const tok = db.prepare(`SELECT t.id, t.name, t.revoked_at, t.user_id, t.token_hash, w.name AS workspace FROM api_tokens t JOIN workspaces w ON w.id = t.workspace_id
                            WHERE t.id = ? AND w.organization_id = ?`).get(req.params.tokenId, req.org.id);
   if (!tok) return res.status(404).json({ error: 'Token not found' });
   db.transaction(() => {
@@ -639,7 +639,7 @@ router.delete('/:orgId/tokens/:tokenId', requireAuth, loadOrg, (req, res) => {
   if (!tok.revoked_at) {
     logActivity(req.user.id, 'org:token_revoked', `${req.org.name}: API token "${tok.name}" (${tok.workspace}) made by user ${tok.user_id}`, null, getClientIp(req));
   }
-  res.json({ success: true, id: tok.id, already_revoked: !!tok.revoked_at });
+  res.json({ success: true, id: tok.id, already_revoked: !!tok.revoked_at, ...(process.env.SIGNER_SOCKET ? { gone: tok.token_hash } : {}) });
 });
 
 module.exports = router;

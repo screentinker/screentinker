@@ -111,6 +111,25 @@ final class HostProtocolTests: XCTestCase {
         XCTAssertNil((half["info"] as? [String: Any])?["deviceId"])
     }
 
+    func testTheSignedPageIsOfferedOnlyByABuildThatHasIt() {
+        XCTAssertEqual(HostProtocol.parse(#"{"source":"screentinker-player","type":"host:command","action":"signed-page"}"#), .signedPage)
+        let has = HostProtocol.ready(.init(version: "1", model: "iPad", os: "iPadOS", signedPage: true))
+        XCTAssertEqual((has["info"] as? [String: Any])?["signedPage"] as? Bool, true)
+        XCTAssertNil((HostProtocol.ready(.init(version: "1", model: "iPad", os: "iPadOS"))["info"] as? [String: Any])?["signedPage"])
+    }
+
+    func testTheSignedPageBelongsToTheServerThatSigned() throws {
+        let a = try XCTUnwrap(URL(string: "https://a.example")), b = try XCTUnwrap(URL(string: "https://b.example"))
+        XCTAssertTrue(SignedPage.applies(to: a, signedOrigin: a))
+        XCTAssertFalse(SignedPage.applies(to: b, signedOrigin: a))
+        XCTAssertFalse(SignedPage.applies(to: a, signedOrigin: nil))
+        // Only the load the shell started itself gets through: a reload would bring back the server's page.
+        XCTAssertEqual(SignedPage.decide(PlayerURL.player(for: a), current: a, ownLoad: true), .allow)
+        XCTAssertEqual(SignedPage.decide(PlayerURL.player(for: a), current: a, ownLoad: false), .restart)
+        XCTAssertEqual(SignedPage.decide(PlayerURL.player(for: b), current: a, ownLoad: false), .cancel)
+        XCTAssertEqual(SignedPage.decide(try XCTUnwrap(URL(string: "https://a.example/app")), current: a, ownLoad: false), .cancel)
+    }
+
     func testDeliveryScriptCannotBeBrokenOutOf() throws {
         let hostile: [String: Any] = ["source": "screentinker-host", "type": "host:result", "action": "x'); alert(1); ('", "ok": false]
         let js = try XCTUnwrap(HostProtocol.deliveryScript(hostile))

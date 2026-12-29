@@ -16,6 +16,7 @@ import argparse
 import asyncio
 import base64
 import collections
+import json
 import logging
 import logging.handlers
 import os
@@ -31,6 +32,8 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickWindow  # noqa: F401 — makes rootObjects() come back as QQuickWindow (grabWindow)
 
 from . import capabilities
+from .trust import watch as trust_watch
+from .trust.guard import TrustGuard, before_trouble, keep_history
 from .logic import web_engine as WE
 from .config import Config
 from .logic import screen_share
@@ -40,11 +43,12 @@ from .logic.kiosk import SessionQueue
 from .logic.offline_play_queue import OfflinePlayQueue, make_play
 from .net import device_http, onvif_relay
 from .net.link import DeviceLink
+from .net.safe_http import no_downgrade
 from .net.triggers import TriggerManager
 from .player.cache import ContentCache, DownloadCoordinator, trigger_content_ids
 from .player.cover import LocalCover
 from .player.engine import PlaybackEngine
-from .player.slide_cache import SlidePageCache
+from .player.slide_cache import SlidePageCache, media_entries, safe_id
 from .platform import audio, brightness, deviceinfo, display, ops, privileged, shell
 from .system.audience import AudienceController
 from .system.os_health import OsHealth
@@ -114,14 +118,19 @@ class App:
     def __init__(self, args):
         self.args = args
         self.config = Config(args.state_dir)
+        self.trust = TrustGuard(self.config, lambda level, msg: self.log_remote(level, "signing", msg))   # signing (trust/)
         if args.server:
             self.config.server_url = args.server
+        self.trust.note_server(self.config.server_url)
+        self.trust.forget_if_asked(int(self.config.system_value("forget_signer") or 0))
+        self.trust.allow_shell = self.config.system_value("allow_remote_shell") is True
         self.qt = QGuiApplication.instance()
         self._operator_exit = False     # the on-screen "Exit player" was chosen (see run())
         self._reexec = None             # argv to exec after Qt exits: restart into an upgraded package
         self._post = _UiPost()
         self.stage = Stage(self)
         self.cache = ContentCache(os.path.join(self.config.state_dir, "content"))
+        self.cache.check = self._file_arrived
         # A poster download or scaling cut off by the last shutdown leaves a source or a half-written
         # copy; nothing is in flight yet, so they go now (player/video_poster.py).
         try:
@@ -130,6 +139,7 @@ class App:
             pass
         # #969: slide pages and their fonts (player/slide_cache.py); the media is in self.cache.
         self.slide_pages = SlidePageCache(os.path.join(self.config.state_dir, "slide_pages"))
+        self.slide_pages.trust, self._page_tries = self.trust, {}
         self._slide_fetching = set()
         self._slide_session = None
         self.transitions_dir = self._find_transitions()
@@ -206,6 +216,9 @@ class App:
         self._web_engine_wanted = WE.wanted({}, self.config.system_value(WE.CONFIG_KEY), os.environ.get(WE.ENV_VAR))
         self._codec_probe = None
         self.blanked = False
+        # Has this process told the hardware anything yet? A new process cannot know: the previous
+        # one may have crashed with the monitor asleep (#1321), so the first set_blank always applies.
+        self._power_applied = False
         self.talk_active = False
         self.live_active = False
         self.share_id = None            # 3.0 screen share: the session on screen, or None
@@ -246,14 +259,35 @@ class App:
         self.loop = asyncio.get_event_loop()
         self.downloads = DownloadCoordinator(self.cache, lambda: self.config.server_url,
                                              lambda cid, ok: self.on_ui(lambda: self.engine.on_download_result(cid, ok)))
+        self.downloads.blocked = lambda: self.trust.locked
         self.triggers = TriggerManager(self)
         self.updater = Updater(self.config, self.emit, self.log_remote,
                                on_upgraded=lambda v: self.on_ui(lambda: self._restart_into_upgrade(v)))
+        self.updater.blocked = lambda: self.trust.locked
         self.os_health = OsHealth(ops, deviceinfo.os_pretty(), self.emit, lambda: self.config.device_id, self.log_remote)
         self.pty = shell.PtyManager(self.link.aemit)
         self.poller = device_http.EndpointPoller(self.emit, lambda: not self.blanked, lambda: self.config.device_id)
+        self.loop.run_until_complete(self._net_run())
+
+    async def _net_run(self):
+        """Verify first. The server is not contacted, and nothing plays, until this is done."""
+        try:
+            line, bad, late = await trust_watch.before_playing(self.trust, self.on_trust_note, self.config.get("trust_facts"), self.cache.cached_file, ask=self.trust.heard)
+            log.info("verified before playing: lock service %s, %d wrong file(s), %d not checked in time", line, len(bad), late)
+            self._wrong_files(bad)
+        except Exception:
+            log.exception("verify before playing")
+        self.on_ui(self._begin_playback)
+        self.loop.create_task(trust_watch.run(self.trust, self.on_trust_note))
         self.loop.create_task(self._net_startup())
-        self.loop.run_until_complete(self.link.run())
+        await self.link.run()
+
+    def _begin_playback(self):
+        """UI thread, once."""
+        if not self._playing_allowed:
+            self._playing_allowed = True
+            self._status_changed("starting", None)
+            self.engine.restore_cached()
 
     async def _net_startup(self):
         self._brightness_supported = await brightness.supported()
@@ -478,11 +512,31 @@ class App:
         """Every app-level server event, on the net thread."""
         d = d if isinstance(d, dict) else {}
         if event == "device:playlist-update":
+            signed = d.get("signed")
+            if signed is not None:                    # The playlist is INSIDE the signed text
+                try:
+                    d = json.loads(signed["m"])["payload"]
+                    if not isinstance(d, dict):
+                        raise ValueError("no playlist in it")
+                except (TypeError, KeyError, ValueError) as e:
+                    log.warning("unreadable signed playlist: %s", e)
+                    return
+                why, facts = self.trust.on_signature(signed, self.config.device_id)     # a few ms, so right here: order matters
+                if why == "ok":
+                    self.config.set("trust_facts", facts)       # what downloads and the next start are checked against
+                    asyncio.ensure_future(self._check_files(facts))
+                elif self.trust.enforce:
+                    return                                      # keep the last good content
+            elif not self.trust.on_unsigned():
+                return
+            self._remember_playlist(d, signed)
             asyncio.ensure_future(self._adopt_net_payload(d))
             self.on_ui(lambda: self._adopt_ui_payload(d))
         elif event == "device:command":
             typ = str(d.get("type") or "")
             payload = d.get("payload") if isinstance(d.get("payload"), dict) else {}
+            if typ == "set_server_url":
+                payload = dict(payload, _signed=d.get("signed"))
             self.on_ui(lambda: self.dispatch_command(typ, payload, source="dashboard"))
         elif event == "device:content-delete":
             cid = str(d.get("content_id") or "")
@@ -540,6 +594,100 @@ class App:
         elif event == "device:audience-ack":
             self._on_audience_ack(d)
 
+    # ------------------------------------------------------------------ signing (trust/)
+    def on_trust_note(self, note):
+        """Net thread. From the lock service only, never by way of the server: a new screen has not seen any note yet, so a
+        hacked server could play it an old lock that was lifted long ago."""
+        did = self.trust.on_note(note)
+        if did == "lock":
+            self._take_down()
+            then = before_trouble(self.config.get("trust_history"), note)
+            safe = self.trust.offline_safe(self.config.get("cached_payload") if then is None else then, lambda cid: self.cache.cached_file(cid) is not None,
+                                           lambda a: self.slide_pages.for_lock(a, self._page_key(a)))
+            self.config.set("cached_payload", safe)          # a restart while locked plays the same
+            if self._playing_allowed:
+                asyncio.ensure_future(self._adopt_net_payload(safe))
+                if any(a.get("widget_id") for a in safe["assignments"]):
+                    # A page that stays up would still be the one the server gave: everything is started anew.
+                    none = {k: v for k, v in safe.items() if k != "default_content"}
+                    none["assignments"] = []
+                    self.on_ui(lambda: self._adopt_ui_payload(none))
+                self.on_ui(lambda: self._adopt_ui_payload(safe))
+        elif did == "retired":
+            self.log_remote("warn", "signing", "the main release key is cancelled")
+        elif did == "unlock" and self._playing_allowed:
+            self.link.reconnect_soon()                       # register again: a fresh playlist
+        log.warning("trust note: %s", did)
+
+    def _take_down(self):
+        """Net thread. A lock also ends what the server had put up or opened, and its own "stop" is ignored from here."""
+        for ev, d in (("device:pip-clear", {}), ("device:screenshare-stop", {}), ("device:talk-stop", {}),
+                      ("device:live-publish", {"action": "stop"}), ("device:remote-stop", {})):
+            try:
+                self.on_event(ev, d)
+            except Exception:
+                log.exception("lock: %s", ev)
+        asyncio.ensure_future(self.pty.close_all("locked"))
+
+    def _remember_playlist(self, d, signed):
+        """Net thread: what a lock can go back to (trust/guard.before_trouble)."""
+        try:
+            at = json.loads(signed["m"])["seq"] if signed else None
+            was = self.config.get("trust_history")
+            now = keep_history(was, at if type(at) is int else int(time.time() * 1000), self.trust.offline_safe(d, lambda cid: True, lambda a: True))
+            if now != was:
+                self.config.set("trust_history", now)
+        except (TypeError, KeyError, ValueError) as e:
+            log.warning("playlist history: %s", e)
+
+    @staticmethod
+    def _page_key(a):
+        from .player.engine import PlaybackEngine
+        from .player.items import Item
+        return PlaybackEngine.slide_key(Item.parse(a))
+
+    def _history_pages(self):
+        return {self._page_key(a) for e in self.config.get("trust_history") or [] for a in (e.get("p") or {}).get("assignments") or []
+                if isinstance(a, dict) and a.get("widget_id") and safe_id(a.get("widget_id"))}
+
+    def _history_files(self):
+        """Their files stay on disk, or there would be nothing to go back to."""
+        out = set()
+        for e in self.config.get("trust_history") or []:
+            p = e.get("p") or {}
+            out.update(str(a.get("content_id")) for a in (p.get("assignments") or []) + [p.get("default_content") or {}] if a.get("content_id"))
+            out.update(m.content_id for m in media_entries(p.get("assignments")).values())
+        return out
+
+    def _wrong_files(self, bad):
+        """Net thread. Blocking on: gone, and fetched again. The item is skipped until the right file is here."""
+        for cid in bad:
+            self.log_remote("warn", "signing", "%s this file, it is not the signed one: %s"
+                            % ("REFUSED" if self.trust.enforce else "would refuse", cid))
+            self.trust.refused("%s this file" % ("REFUSED" if self.trust.enforce else "would refuse"))
+            if self.trust.enforce:
+                self.cache.delete(cid)
+        if bad and self.trust.enforce and self._playing_allowed:
+            self.ensure_downloads(self._wanted, prune=False)
+
+    def _file_arrived(self, cid, rev, part, final):
+        """Worker thread, before a finished download takes its place in the cache: is it the signed one?"""
+        f = (self.config.get("trust_facts") or {}).get(cid)
+        if not f or (f.get("rev") and rev and int(rev) != f["rev"]) or trust_watch.sha_of(part, known_as=final) == f.get("sha256"):
+            return True
+        self.log_remote("warn", "signing", "%s this download, it is not the signed file: %s"
+                        % ("REFUSED" if self.trust.enforce else "would refuse", cid))
+        self.trust.refused("%s this download" % ("REFUSED" if self.trust.enforce else "would refuse"))
+        if self.trust.enforce:                              # again soon, not only at the next routine refresh
+            self.loop.call_soon_threadsafe(self.loop.call_later, 16, lambda: self.ensure_downloads(self._wanted, prune=False))
+        return not self.trust.enforce
+
+    async def _check_files(self, facts):
+        try:
+            self._wrong_files(await asyncio.to_thread(trust_watch.wrong_files, facts, self.cache.cached_file))
+        except RuntimeError as e:                           # the player is closing
+            log.info("file check stopped: %s", e)
+
     async def _adopt_net_payload(self, d):
         """The parts of a payload that live on the network thread."""
         await self.triggers.on_payload(d)
@@ -556,14 +704,18 @@ class App:
         self.audience.on_payload(d)
 
     # ------------------------------------------------------------------ downloads (any thread)
+    _wanted = ()
+
     def ensure_downloads(self, want, prune):
+        if prune:
+            self._wanted = list(want)          # the whole playlist's files: what _wrong_files asks for again
         def go():
             keep = set()
             for cid, filename, mime, rev in want:
                 keep.add(cid)
                 self.downloads.ensure(cid, filename, mime, rev)
             if prune and keep:
-                keep |= {c for c in self.downloads.in_flight}
+                keep |= {c for c in self.downloads.in_flight} | self._history_files()
                 self.cache.prune(keep)
         if self.loop:
             self.loop.call_soon_threadsafe(go)
@@ -607,17 +759,22 @@ class App:
         """#969: hold every listed slide's page and fonts (player/slide_cache.py). One sweep per key
         at a time; a failed one is simply tried again with the next payload or refresh. When a page
         lands, a slide on screen keeps its server copy; the next mount loads it from disk."""
-        keys = set(keys)
+        keys = set() if self.trust.locked else set(keys)
 
         async def one(key):
             import aiohttp
             try:
                 if self._slide_session is None or self._slide_session.closed:
-                    self._slide_session = aiohttp.ClientSession(headers={"User-Agent": "ScreenTinker-Pi"})
+                    self._slide_session = aiohttp.ClientSession(headers={"User-Agent": "ScreenTinker-Pi"}, trace_configs=[no_downgrade()])
                 if await self.slide_pages.fetch(self._slide_session, self.config.server_url,
                                                 self.config.device_id or "", key):
                     log.info("slide %s rev %d held%s", key.widget_id, key.rev,
                              "" if self.slide_pages.is_ready(key) else " (a font is still missing)")
+                    if self.trust.enforce:
+                        self.on_ui(self.engine.on_page_checked)
+                elif self.trust.enforce and self._page_tries.get(key, 0) < 40:     # again soon, not only at the next refresh
+                    self._page_tries[key] = self._page_tries.get(key, 0) + 1
+                    self.loop.call_later(min(300, 15 * self._page_tries[key]), lambda: self.ensure_slide_pages({key}, prune=False))
             except Exception:
                 log.exception("slide page %s", key.widget_id)
             finally:
@@ -630,7 +787,7 @@ class App:
                 self._slide_fetching.add(key)
                 self.loop.create_task(one(key))
             if prune and keys:
-                self.slide_pages.prune(keys | self._slide_fetching)
+                self.slide_pages.prune(keys | self._slide_fetching | self._history_pages())
         if self.loop:
             self.loop.call_soon_threadsafe(go)
 
@@ -639,7 +796,7 @@ class App:
             import aiohttp
             url = "%s/api/content/%s/bundle?rev=%d" % (self.config.server_url, cid, int(rev or 0))
             try:
-                async with aiohttp.ClientSession() as s:
+                async with aiohttp.ClientSession(trace_configs=[no_downgrade()]) as s:
                     async with s.get(url, timeout=aiohttp.ClientTimeout(total=60)) as r:
                         if r.status == 200:
                             html = await r.text()
@@ -954,6 +1111,8 @@ class App:
                 win.format().renderableType() == QSurfaceFormat.RenderableType.OpenGLES)
 
     def show_status(self, title, detail=""):
+        if self.trust.locked:              # Signing (trust/): "Waiting for content" would send people looking for a fault
+            title, detail = "Paused for safety", "This screen comes back by itself."
         self.stage.set("statusTitle", title)
         self.stage.set("statusDetail", detail)
         self.stage.set("statusVisible", True)
@@ -1218,6 +1377,8 @@ class App:
         self.log_remote("info", "command", "screen capture needs no consent on this player (capture_mode=view)")
 
     def _cmd_set_server_url(self, p):
+        p = dict(p)
+        signed = p.pop("_signed", None)
         url = str(p.get("url") or "").strip().rstrip("/")
         if not url or not re.match(r"^https?://", url) or url == self.config.server_url:
             self.log_remote("warn", "set_server_url", "rejected: %r" % url)
@@ -1226,6 +1387,14 @@ class App:
         async def go():
             import aiohttp
             ok = False
+            # Nothing is sent to the new address, not even the "are you a server?" question,
+            # before the signature checks out.
+            if self.trust.moves_must_be_signed:
+                why = await asyncio.to_thread(self.trust.check_move, signed, p, self.config.device_id)
+                if why != "ok":
+                    self.trust.refused("REFUSED move: " + why)
+                    self.log_remote("warn", "set_server_url", "REFUSED %s: %s; keeping %s" % (url, why, self.config.server_url))
+                    return
             for attempt in range(2):
                 try:
                     async with aiohttp.ClientSession() as s:
@@ -1240,6 +1409,7 @@ class App:
                 await asyncio.sleep(1.2)
             if ok:
                 self.config.server_url = url
+                self.trust.moved(url, signed)
                 self.log_remote("info", "set_server_url", "verified %s — switching" % url)
                 self.link.reconnect_soon()
                 self.on_ui(lambda: self.stage.toast.emit("Server changed to %s" % url))
@@ -1250,8 +1420,9 @@ class App:
 
     # ------------------------------------------------------------------ screen power
     def set_blank(self, off, reason="manual"):
-        if off == self.blanked:
+        if off == self.blanked and self._power_applied:
             return
+        self._power_applied = True
         self.blanked = off
         self.stage.set("blank", off)
         self.audience.set_visible(not off)      # nobody can look at a dark screen
@@ -1765,13 +1936,16 @@ class App:
             win.showFullScreen()
             win.raise_()
             win.requestActivate()
-        self.show_status("Starting…", "")
         self._status_changed("starting", None)
+        self.show_status("Verifying…", "")
         self.power.start()
         self.stage.set("dim", 0.0 if self.window_brightness < 0 else max(0.0, min(0.9, 1.0 - self.window_brightness)))
         # Cold start from the cached playlist BEFORE the network: a site with its WAN down comes up
         # showing what it had.
-        self.engine.restore_cached()
+        # But not before trust/watch.before_playing has looked (at most 8 s). The timer is the
+        # backstop: whatever goes wrong in the check, the screen starts.
+        self._playing_allowed = False
+        QTimer.singleShot(12000, self._begin_playback)
         self.status_display.start()
         threading.Thread(target=self._net_main, name="net", daemon=True).start()
         rc = self.qt.exec()
@@ -1957,6 +2131,9 @@ def _main(argv=None):
         raise SystemExit(
             "ScreenTinker needs Qt WebEngine for Python (%s). Install it with "
             "'pip install PySide6-WebEngine' (Debian: python3-pyside6.qtwebenginequick)." % e)
+    from .logic import fd_limit, malloc_pools
+    malloc_pools.limit()                # before anything starts a thread
+    fd_limit.raise_limit()              # before Chromium, which settles for 8192
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--autoplay-policy=no-user-gesture-required")
     from .ui import slide_scheme
     slide_scheme.register()             # #969: before initialize(), Qt reads the scheme list once
