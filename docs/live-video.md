@@ -178,7 +178,7 @@ the save fails it answers **HTTP 400** with the save error (for example
 `open /config/go2rtc.yaml: read-only file system`) even though the change worked. ScreenTinker
 recognises those save errors and confirms the result with `GET /api/streams` before treating the
 call as a success; any other 400 (a bad source, say) is still a failure. It logs one line the first
-time this happens. Checked against go2rtc 1.9.15 and 1.10.0.
+time this happens. Checked against go2rtc 1.9.15, 1.10.0 and 1.11.0.
 
 ## Codecs (H264 vs VP8)
 

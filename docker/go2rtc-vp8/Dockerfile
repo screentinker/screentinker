@@ -9,7 +9,7 @@
 # a software OMX encoder that libwebrtc excludes) cannot publish to stock go2rtc. This image adds
 # VP8/VP9 to the receive codec set so those publishers work too. See ./vp8-vp9-codecs.patch.
 #
-# Build:  docker build -t screentinker/go2rtc-vp8:1.10.0 docker/go2rtc-vp8
+# Build:  docker build -t screentinker/go2rtc-vp8:1.11.0 docker/go2rtc-vp8
 # Use it in place of `alexxit/go2rtc:latest` in your compose/live-video setup.
 #
 # NOTE: a VP8/VP9 producer can only be consumed by go2rtc's WebRTC consumers (which is exactly what
@@ -19,7 +19,7 @@
 # ⚠️ Both base images are pinned by digest (OpenSSF Scorecard: Pinned-Dependencies) and spelled
 # out rather than built from ARGs, so Dependabot can move tag and digest together. GO2RTC_VERSION
 # below (the source tag cloned and patched) must match the runtime image tag in the final FROM.
-ARG GO2RTC_VERSION=v1.10.0
+ARG GO2RTC_VERSION=v1.11.0
 
 FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 ARG GO2RTC_VERSION
