@@ -3,6 +3,9 @@
   1. DDC/CI VCP 0xD6 power mode on every monitor that answers — the monitor itself sleeps.
   2. SC_MONITORPOWER broadcast — the OS asks the display pipeline to power down (DPMS). It is undone by
      ANY input, and some GPUs ignore it on HDMI TVs, which is why it is not the only layer.
+     On a Modern Standby (S0 Low Power Idle, "AoAc") PC, display-off through the OS IS the trigger
+     for connected standby, which suspends the network: the player drops offline and no screen_on
+     can reach it (#1322). There, when DDC already put a monitor to sleep, the broadcast is skipped.
   3. ALWAYS the player's black overlay (done by the app), so a panel that ignored both still shows black.
 
 keep_awake() is SetThreadExecutionState: without it Windows' own display timeout would blank a
@@ -45,6 +48,29 @@ def _nudge_mouse():
     _user32.mouse_event(MOUSEEVENTF_MOVE, 0, 0, 0, 0)
 
 
+# SYSTEM_POWER_CAPABILITIES (winnt.h, XP and later) opens with one-byte BOOLEAN/BYTE fields, so AoAc is
+# byte 20: ... ProcessorMinThrottle (15), ProcessorMaxThrottle (16), FastSystemS4 (17), Hiberboot (18),
+# WakeAlarmPresent (19), AoAc (20), DiskSpinDown (21). The pre-XP spare2[] bytes sat where these are now.
+_AOAC_OFFSET = 20
+_modern_standby_cache = None
+
+
+def modern_standby():
+    """Is this an S0 Low Power Idle (Modern Standby) platform? Asked once: it only changes with a
+    reboot (PlatformAoAcOverride). Any failure means "no", which keeps the old behaviour."""
+    global _modern_standby_cache
+    if _modern_standby_cache is None:
+        try:
+            caps = (ctypes.c_ubyte * 256)()           # the struct is ~76 bytes; zeroed if the call fails
+            get_caps = ctypes.windll.powrprof.GetPwrCapabilities
+            get_caps.restype = ctypes.c_ubyte           # BOOLEAN, not the int ctypes assumes
+            ok = get_caps(ctypes.byref(caps))
+            _modern_standby_cache = bool(ok) and bool(caps[_AOAC_OFFSET])
+        except Exception:
+            _modern_standby_cache = False
+    return _modern_standby_cache
+
+
 def _set_power_sync(on):
     notes = []
     n = ddc.set_all(ddc.VCP_POWER_MODE, lambda cur: 1 if on else 4)
@@ -52,9 +78,14 @@ def _set_power_sync(on):
     if on:
         _monitor_power(-1)
         _nudge_mouse()
+        notes.append("scmonitorpower")
+    elif n and modern_standby():
+        # DDC already put the monitor to sleep; the broadcast would put the whole PC into
+        # connected standby and take it off the network (#1322). The overlay still paints black.
+        notes.append("scmonitorpower:skipped-modern-standby")
     else:
         _monitor_power(2)
-    notes.append("scmonitorpower")
+        notes.append("scmonitorpower")
     notes.append("overlay")
     return ",".join(notes)
 

@@ -79,9 +79,17 @@ What is deliberately absent, and why:
 | `set_power_schedule` | a definition, not a room action — it belongs to whoever owns the site's operating hours |
 | `reboot`, `shutdown` | the genuinely arguable one. Everything on the list above is undone by sending its opposite; these are not. A reboot loop from a stuck automation is a fleet on the floor, and a rebooting panel cannot be told to stop. Adding it later is one line; taking it back is a site visit |
 
-`cover_start` / `cover_end` (native player) share the door and the secret but are not on this list:
-they are not device commands and change nothing on screen. Another app on the same PC reports that its
-window covers the player, for proof of play. See [play-logs-overlays.md](play-logs-overlays.md).
+`cover_start` / `cover_end` (native player) share the door, the secret and the rate limit but are not
+on this list: they are not device commands. Another app on the same PC reports that its window covers
+the player, for proof of play. See [play-logs-overlays.md](play-logs-overlays.md). Two things the
+secret therefore also grants, stated so nobody discovers them:
+
+- **A cover holds the playlist.** While a cover is up the loop does not advance. A sender that never
+  sends `cover_end` holds it for `max_sec` (default 30 s, at most 600 s), and a sender that keeps
+  repeating `cover_start` holds it for as long as it keeps doing so. That is by design (the cover is
+  real until it says otherwise), so a stuck sender looks like a stopped playlist.
+- **`GET /api/status` shows the open cover's `name` and `ref`.** On a price checker `ref` is the last
+  scanned barcode. It is behind the same secret as the commands.
 
 The panel enforces this list. The server's `LOCAL_API_COMMANDS` is documentation — the server is not
 in the request path — and `server/test/local-api-allowlist.test.js` holds the two to each other,

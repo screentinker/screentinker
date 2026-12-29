@@ -1,6 +1,6 @@
 const express = require('express');
-const playReport = require('../lib/play-report');
-const { overlayFilterSql } = require('../lib/play-overlay');   // trigger / cover rows in a listing   // raw + rollup, one series across the seam
+const playReport = require('../lib/play-report');   // raw + rollup, one series across the seam
+const { overlayFilterSql } = require('../lib/play-overlay');   // trigger / cover rows in a listing
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
