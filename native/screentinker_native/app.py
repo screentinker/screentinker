@@ -216,6 +216,9 @@ class App:
         self._web_engine_wanted = WE.wanted({}, self.config.system_value(WE.CONFIG_KEY), os.environ.get(WE.ENV_VAR))
         self._codec_probe = None
         self.blanked = False
+        # Has this process told the hardware anything yet? A new process cannot know: the previous
+        # one may have crashed with the monitor asleep (#1321), so the first set_blank always applies.
+        self._power_applied = False
         self.talk_active = False
         self.live_active = False
         self.share_id = None            # 3.0 screen share: the session on screen, or None
@@ -1417,8 +1420,9 @@ class App:
 
     # ------------------------------------------------------------------ screen power
     def set_blank(self, off, reason="manual"):
-        if off == self.blanked:
+        if off == self.blanked and self._power_applied:
             return
+        self._power_applied = True
         self.blanked = off
         self.stage.set("blank", off)
         self.audience.set_visible(not off)      # nobody can look at a dark screen
