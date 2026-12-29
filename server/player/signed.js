@@ -56,9 +56,10 @@
 
   // ---- what is kept: files as Blobs, pages as text. In memory when the engine has no storage for it.
   var files = {}, pages = {}, db = null, RAM = 96 * 1048576;
-  function openDb(done) {
+  /** The screen does not wait longer than this for its storage. A slow one that still answers is taken after all: late(). */
+  function openDb(done, late) {
     var over = false, t = setTimeout(function () { end(null); }, 4000);
-    function end(d) { if (over) return; over = true; clearTimeout(t); db = d; done(); }
+    function end(d) { if (over) { if (d && !db) { db = d; late(); } return; } over = true; clearTimeout(t); db = d; done(); }
     try {
       var r = indexedDB.open('st-signed' + SUFFIX, 1);
       r.onupgradeneeded = function () { r.result.createObjectStore('files'); r.result.createObjectStore('pages'); };
@@ -179,7 +180,7 @@
   }
 
   // ---- the playlist: what it needs, and what of it may be shown
-  var current = null, delivered = '', soon = null;
+  var current = null, delivered = '', soon = null, started = false, owed = false;
   function isItem(v) { return !!v && typeof v === 'object' && !Array.isArray(v) && (!!v.content_id || !!v.widget_id); }
   function pageOf(a) {
     if (a.widget_id && !a.content_id) return { kind: 'w', id: a.widget_id, rev: Number(a.widget_rev) || 0, transparent: !!a.transparent_bg, hash: '',
@@ -350,7 +351,7 @@
     };
     s.on = function (ev, fn) {
       if (ev === 'connect' || ev === 'connect_error' || ev === 'disconnect') return on.call(s, ev, function () { if (ev !== 'connect_error') online = ev === 'connect'; return fn.apply(this, arguments); });
-      stops[ev] = fn;
+      stops[ev] = fn; if (ev === 'device:playlist-update' && owed) setTimeout(function () { if (owed && trust.locked()) lockedNow(null); owed = false; }, 0);
       return on.call(s, ev, function (d) {
         var ok = trust.admit(ev, d, deviceId, token), was, why;
         if (ok === undefined) return;
@@ -403,10 +404,11 @@
     document.body.appendChild(c);
   }
   function lockedNow(n) {
-    var p = safe(n ? T.Guard.beforeTrouble(historyList(), n) || current : json(get('st_trust_safe'), null) || (historyList()[0] || {}).p), fn = stops['device:playlist-update'], some = p.assignments.length > 0 || !!p.default_content, none;
-    set('st_trust_safe', JSON.stringify(p)); set('rd_playlist_cache', JSON.stringify(p.assignments)); set('rd_triggers_cache', null); set('rd_layout_cache', JSON.stringify(p.layout || null));
+    var kept = n ? null : get('st_trust_safe'), p = safe(n ? T.Guard.beforeTrouble(historyList(), n) || current : json(get('st_trust_safe'), null) || (historyList()[0] || {}).p), fn = stops['device:playlist-update'], some = p.assignments.length > 0 || !!p.default_content, none;
+    if (!kept) set('st_trust_safe', JSON.stringify(p));                     // after a restart: what is not here now may only be late
+    set('rd_playlist_cache', JSON.stringify(p.assignments)); set('rd_triggers_cache', null); set('rd_layout_cache', JSON.stringify(p.layout || null));
     current = null; delivered = ''; queue = []; waiting = []; paused(!some);
-    if (!fn) return;
+    owed = !fn && started; if (!fn) return;                                 // the page read its list before this one: it gets it once it listens
     [['device:pip-clear', {}], ['device:screenshare-stop', {}], ['device:talk-stop', {}], ['device:live-publish', { action: 'stop' }], ['device:remote-stop', {}]].forEach(function (x) { try { if (stops[x[0]]) stops[x[0]](x[1]); } catch (e) { warn('lock: ' + x[0] + ': ' + e.message); } });
     none = json(JSON.stringify(p), {}); none.assignments = []; delete none.default_content; fn(none);        // whatever was up is started anew
     if (some) fn(p);
@@ -419,6 +421,7 @@
 
   // ---- start: open the store, ask for a lock, then let the page's own scripts run in their order
   function run() {
+    started = true;
     var held = document.querySelectorAll('script[type="st/held"]'), add = document.addEventListener, late = [], i, s;
     document.addEventListener = function (ev, fn, o) { if (ev === 'DOMContentLoaded') late.push(fn); else add.call(document, ev, fn, o); };
     for (i = 0; i < held.length; i++) { s = document.createElement('script'); s.text = held[i].text; document.head.appendChild(s); wrapIo(); }
@@ -431,11 +434,19 @@
   function start() {
     if (server && conf.serverUrl !== server) { conf.serverUrl = server; set('rd_web_player', JSON.stringify(conf)); }
     hookAll();
-    openDb(function () { readAll('files', files, function () { Object.keys(files).forEach(function (k) { delete files[k].url; }); readAll('pages', pages, function () {
+    function load(done) {
+      var f = {}, g = {};
+      readAll('files', f, function () { readAll('pages', g, function () {
+        Object.keys(f).forEach(function (k) { if (!own(files, k)) { delete f[k].url; files[k] = f[k]; } });      // one fetched meanwhile is newer
+        Object.keys(g).forEach(function (k) { if (!own(pages, k)) pages[k] = g[k]; });
+        done();
+      }); });
+    }
+    openDb(function () { load(function () {
       walk([json(get('rd_playlist_cache'), []), json(get('rd_triggers_cache'), []), historyList()], note, 0);      // which file is which, before anything plays
       if (!(trust.lockable() && trust.heard() && deviceId)) return run();      // one that never answered is not waited for: watch.start() asks it
       watch.first(5000, function (line) { warn('verified before playing: ' + line); if (trust.locked()) lockedNow(null); run(); });
-    }); }); });
+    }); }, function () { load(function () { warn('storage answered late: ' + Object.keys(files).length + ' files'); if (trust.locked()) lockedNow(null); else changed(); }); });
   }
   root.StGate = { checkPackage: checkPackage, trust: trust, files: files, pages: pages, standalone: standalone, parsePage: parsePage };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
