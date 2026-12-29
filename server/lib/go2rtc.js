@@ -138,7 +138,7 @@ function _resetHealth() { healthCache = { at: 0, ok: false }; }   // tests
 /*
  * go2rtc applies a stream PUT/DELETE in memory FIRST and only then patches go2rtc.yaml. When that
  * save fails it answers 400 with the save error even though the change took effect. Seen against
- * go2rtc 1.9.15 and 1.10.0:
+ * go2rtc 1.9.15, 1.10.0 and 1.11.0:
  *   - "open /config/go2rtc.yaml: read-only file system"   the config is mounted :ro (our compose sample)
  *   - "... permission denied"                             the file is not writable by go2rtc's user
  *   - "config file disabled"                              go2rtc was started without a config file
