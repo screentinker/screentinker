@@ -39,12 +39,12 @@ const TEXT_LABELS = {
 };
 
 const STYLE = `
-.cs-car{display:flex;align-items:center;flex-wrap:wrap;border:1px solid var(--border);border-left:6px solid #16a34a;border-radius:10px;padding:10px 12px;margin-bottom:8px}
-.cs-car.warm{border-left-color:#ca8a04}.cs-car.late{border-left-color:#dc2626}
-.cs-spot{text-align:center;min-width:64px;margin-right:12px}.cs-spot-l{display:block;font-size:11px;color:var(--text-muted);text-transform:uppercase}
+.cs-car{display:flex;align-items:center;flex-wrap:wrap;border:1px solid var(--border);border-inline-start:6px solid #16a34a;border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.cs-car.warm{border-inline-start-color:#ca8a04}.cs-car.late{border-inline-start-color:#dc2626}
+.cs-spot{text-align:center;min-width:64px;margin-inline-end:12px}.cs-spot-l{display:block;font-size:11px;color:var(--text-muted);text-transform:uppercase}
 .cs-spot b{font-size:30px;line-height:1}.cs-main{flex:1;min-width:140px}.cs-order b{font-size:20px}
 .cs-note{font-size:13px;margin-top:2px;word-break:break-word}.cs-meta{font-size:13px;margin-top:4px}
-.cs-age{font-weight:700;margin-right:10px}.cs-age.fresh{color:#16a34a}.cs-age.warm{color:#ca8a04}.cs-age.late{color:#dc2626}
+.cs-age{font-weight:700;margin-inline-end:10px}.cs-age.fresh{color:#16a34a}.cs-age.warm{color:#ca8a04}.cs-age.late{color:#dc2626}
 .cs-status{color:var(--text-muted)}.cs-status.seen{color:#16a34a;font-weight:700}
 .cs-actions{display:flex;flex-wrap:wrap}.cs-actions .btn{margin:2px 0 2px 6px}
 .cs-empty{color:var(--text-muted);font-size:14px;padding:8px 0}

@@ -100,7 +100,7 @@ Set your team under Signing for all three targets. WebRTC comes from Swift Packa
 (`stasel/WebRTC`, exact version in `project.yml`). Licence: [licensing.md](licensing.md#the-iphoneipad-apps).
 
 Strings: `ios-manager/Shared/Resources/*.lproj/Localizable.strings` are generated from the Android
-app's `strings.xml` (same keys, same ten languages) plus a few iOS-only strings. After changing
+app's `strings.xml` (same keys, same eleven languages) plus a few iOS-only strings. After changing
 either, run `python3 ios-manager/scripts/strings-from-android.py`. CI fails if they are out of date.
 
 ## Apple Developer setup (once)

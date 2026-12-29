@@ -32,5 +32,7 @@
  *  10  HolidayTinker's NORAD frame keeps its own origin, so the map loads; a screen that cached the old
  *      page would otherwise keep its dark blue panel until someone saved the widget
  *  11  the same frame opens the map by itself on December 24 and 25 (10 went out as a manual patch to 3.5.0)
+ *  12  Arabic: room displays carry its words and right-to-left layout, and slide text with right-to-left letters gets
+ *      dir="auto"; a screen that cached the old page would keep it until someone saved the widget
  */
-module.exports = 11;
+module.exports = 12;

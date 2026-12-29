@@ -104,8 +104,9 @@ function formatTimeAgo(timestamp) {
   return t('common.days_ago', { n: Math.floor(seconds / 86400) });
 }
 
-function formatBytes(mb) {
-  if (mb === null || mb === undefined) return '--';
+function formatBytes(value) {
+  const mb = value === null || value === undefined ? NaN : Number(value);   // another server may send text here
+  if (!Number.isFinite(mb)) return '--';
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
   return `${mb} MB`;
 }
@@ -263,7 +264,7 @@ function mirrorBadge(device) {
   const n = mirrorCounts.get(device.id) || 0;
   const label = device.mirror_of ? t('dashboard.mirror_badge') : (n ? tn('dashboard.mirrors_badge', n) : '');
   if (!label) return '';
-  return ` <span class="device-mirror-badge" title="${esc(t('dashboard.mirror_badge_tip'))}" style="margin-left:6px;font-size:11px;color:var(--text-secondary);background:var(--bg-primary);padding:1px 6px;border-radius:8px;vertical-align:middle">${esc(label)}</span>`;
+  return ` <span class="device-mirror-badge" title="${esc(t('dashboard.mirror_badge_tip'))}" style="margin-inline-start:6px;font-size:11px;color:var(--text-secondary);background:var(--bg-primary);padding:1px 6px;border-radius:8px;vertical-align:middle">${esc(label)}</span>`;
 }
 
 /*
@@ -296,12 +297,12 @@ function renderDeviceCard(device) {
   const realBattery = device.battery_level !== null && device.battery_level !== undefined
     && !(Number(device.battery_level) === 0 && !device.battery_charging);
   return `
-    <div class="device-card${checked ? ' selected' : ''}" draggable="true" data-device-id="${device.id}" data-device-name="${esc(device.name)}" data-can-screenshot="${canShot ? '1' : '0'}" data-app-version="${esc(device.app_version || '')}" data-behind="${behind ? '1' : '0'}" data-tags="${esc((Array.isArray(device.tags) ? device.tags : []).join(' '))}" data-card-href="/device/${esc(device.id)}">
+    <div class="device-card${checked ? ' selected' : ''}" draggable="true" data-device-id="${esc(device.id)}" data-device-name="${esc(device.name)}" data-can-screenshot="${canShot ? '1' : '0'}" data-app-version="${esc(device.app_version || '')}" data-behind="${behind ? '1' : '0'}" data-tags="${esc((Array.isArray(device.tags) ? device.tags : []).join(' '))}" data-card-href="/device/${esc(device.id)}">
       <span class="device-card-drag" title="${esc(t('dashboard.drag_to_reorder'))}" data-stop-click>⠿</span>
       <label class="device-card-select" title="${t('dashboard.select_for_wall')}" data-stop-click>
-        <input type="checkbox" class="device-select-cb" data-device-id="${device.id}"${checked ? ' checked' : ''}>
+        <input type="checkbox" class="device-select-cb" data-device-id="${esc(device.id)}"${checked ? ' checked' : ''}>
       </label>
-      <div class="device-card-preview" id="preview-${device.id}" data-orientation="${esc(device.orientation || 'landscape')}">
+      <div class="device-card-preview" id="preview-${esc(device.id)}" data-orientation="${esc(device.orientation || 'landscape')}">
         ${shotSrc
           ? `<img data-auth-src="${esc(shotSrc)}" alt="${esc(t('dashboard.screenshot_alt'))}">`
           : `<div class="no-preview">
@@ -329,17 +330,17 @@ function renderDeviceCard(device) {
         <div style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.85);color:#f59e0b;padding:4px 12px;border-radius:6px;font-size:13px;font-weight:600;letter-spacing:2px;font-family:monospace">
           ${esc(device.pairing_code)}
         </div>` : ''}
-        <div class="device-card-progress" id="progress-${device.id}" style="display:none">
+        <div class="device-card-progress" id="progress-${esc(device.id)}" style="display:none">
           <div class="device-card-progress-label"><span class="dcp-name"></span><span class="dcp-time"></span></div>
           <div class="device-card-progress-track"><div class="device-card-progress-fill"></div></div>
         </div>
       </div>
       <div class="device-card-body">
         <div class="device-card-name">${esc(device.name)}${mirrorBadge(device)}${device.orphan_count > 0 ? `
-          <span class="device-orphan-badge" title="${tn('dashboard.device_orphan_tip', device.orphan_count)}" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--danger);vertical-align:middle">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>${device.orphan_count}
+          <span class="device-orphan-badge" title="${esc(tn('dashboard.device_orphan_tip', Number(device.orphan_count)))}" style="margin-inline-start:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--danger);vertical-align:middle">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>${esc(Number(device.orphan_count))}
           </span>` : ''}${device.ota_status === 'manual_update_required' ? `
-          <span class="device-ota-badge" title="${esc(t('dashboard.device_ota_stuck', { version: device.ota_target_version || '?', n: device.ota_attempts || 0 }))}" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--warning);vertical-align:middle">
+          <span class="device-ota-badge" title="${esc(t('dashboard.device_ota_stuck', { version: device.ota_target_version || '?', n: device.ota_attempts || 0 }))}" style="margin-inline-start:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--warning);vertical-align:middle">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>update
           </span>` : ''}${healthBadge(device)}</div>
         <div class="device-card-verify" data-sv-device="${esc(device.id)}"></div>${Array.isArray(device.tags) && device.tags.length ? `
@@ -358,7 +359,7 @@ function renderDeviceCard(device) {
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
             </svg>
-            ${formatTimeAgo(device.last_heartbeat)}
+            ${esc(formatTimeAgo(device.last_heartbeat))}
           </div>
           ${device.app_version ? `
           <div class="meta-item meta-version${behind ? ' is-behind' : ''}" data-card-field="version" title="${esc(behind
@@ -396,8 +397,8 @@ function renderDeviceCard(device) {
             ${formatBytes(device.storage_free_mb)} free
           </div>` : ''}
           ${(isEmbeddedCard(device) && (device.temperature_c != null || device.humidity != null)) ? `
-          <div class="meta-item" data-card-field="sensors" title="${device.temperature_c != null ? device.temperature_c + '°C' : ''}${device.temperature_c != null && device.humidity != null ? ' · ' : ''}${device.humidity != null ? esc(t('device.info.humidity_value', { n: device.humidity })) : ''}">
-            <span style="font-size:11px;margin-right:2px">🌡️</span>
+          <div class="meta-item" data-card-field="sensors" title="${device.temperature_c != null ? esc(device.temperature_c) + '°C' : ''}${device.temperature_c != null && device.humidity != null ? ' · ' : ''}${device.humidity != null ? esc(t('device.info.humidity_value', { n: device.humidity })) : ''}">
+            <span style="font-size:11px;margin-inline-end:2px">🌡️</span>
             ${device.temperature_c != null ? `${esc(device.temperature_c)}°C` : ''}${device.temperature_c != null && device.humidity != null ? ' · ' : ''}${device.humidity != null ? `${esc(device.humidity)}%` : ''}
           </div>` : ''}
         </div>
@@ -529,7 +530,7 @@ function renderGroupSection(group, devices, playlists) {
     <div class="group-section" data-group-id="${group.id}" style="margin-bottom:24px">
       <!-- Both halves wrap: with the Auto: badge and the Sync controls showing, a 1440px-wide window
            had no room for one line and squeezed the name onto two lines and the badges into a column. -->
-      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;margin-bottom:10px;padding:8px 12px;background:var(--bg-secondary);border-radius:8px;border-left:4px solid ${esc(group.color || '#3B82F6')}">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;margin-bottom:10px;padding:8px 12px;background:var(--bg-secondary);border-radius:8px;border-inline-start:4px solid ${esc(group.color || '#3B82F6')}">
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0">
           <strong style="font-size:15px;white-space:nowrap">${esc(group.name)}</strong>
           <span style="color:var(--text-muted);font-size:12px;white-space:nowrap">${tn('dashboard.devices_count', devices.length)} &middot; ${t('dashboard.online_count', { n: onlineCount })}</span>
@@ -537,7 +538,7 @@ function renderGroupSection(group, devices, playlists) {
           ${corpGroupBadge(group)}
           ${group.rules ? `<span style="font-size:11px;color:var(--accent, #3B82F6);background:var(--bg-primary);padding:2px 8px;border-radius:10px" title="${esc(t('grouprules.badge_hint'))}">${esc(t('grouprules.badge', { summary: groupRulesSummary(group.rules) }))}</span>` : ''}
         </div>
-        <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;align-items:center;margin-left:auto">
+        <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;align-items:center;margin-inline-start:auto">
           ${devices.length > 0 && corpGroupCovered(group) ? `<button type="button" class="btn btn-secondary btn-sm corp-group-why" data-group-id="${group.id}" style="padding:4px 8px;font-size:12px;white-space:nowrap">${cui.LOCK_SVG} ${esc(t('corp.group.why'))}</button>` : ''}
           ${devices.length > 0 ? `
           ${corpGroupCovered(group) ? '' : `<select class="input group-playlist-select" data-group-id="${group.id}" data-group-name="${esc(group.name)}" style="width:160px;padding:4px 8px;font-size:12px;background:var(--bg-input)">
@@ -638,7 +639,7 @@ function reportBulk(done, failed, successKey) {
 function renderSelectionBar(scope, groupId = null) {
   return `
     <div class="selection-bar" data-selection-scope="${esc(scope)}"${groupId ? ` data-group-id="${esc(groupId)}"` : ''} style="display:none;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;margin:0 0 10px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px">
-      <span class="selection-count" style="font-weight:500;font-size:13px;margin-right:4px"></span>
+      <span class="selection-count" style="font-weight:500;font-size:13px;margin-inline-end:4px"></span>
       <button class="btn btn-primary btn-sm" data-selection-action="all">${t('dashboard.select_all')}</button>
       <button class="btn btn-primary btn-sm" data-selection-action="invert">${t('dashboard.invert_selection')}</button>
       <button class="btn btn-primary btn-sm" data-selection-action="cancel">${t('dashboard.cancel_selection')}</button>
@@ -1361,9 +1362,10 @@ async function loadRemoteDashboard(org) {
 
   const scoped = rows.filter((d) => !org.workspaceId || d.workspace_id === org.workspaceId);
 
+  // security-ok(dom-html-sink): both messages are esc()'d here, and renderDeviceCard esc()'s every device field, ids included (another server supplied them)
   main.innerHTML = `
     ${liveError ? `
-      <div style="border-left:3px solid var(--warning,#f59e0b);background:var(--bg-card);
+      <div style="border-inline-start:3px solid var(--warning,#f59e0b);background:var(--bg-card);
                   padding:8px 12px;margin-bottom:12px;font-size:12px">
         ${esc(t('dashboard.remote.showing_last_state', { error: liveError }))}
       </div>` : ''}
@@ -1564,9 +1566,9 @@ async function loadDashboard() {
     if ((walls || []).length > 0) {
       html += `
         <div class="wall-section" style="margin-bottom:24px">
-          <div style="display:flex;align-items:center;margin-bottom:10px;padding:8px 12px;background:var(--bg-secondary);border-radius:8px;border-left:4px solid #8b5cf6">
+          <div style="display:flex;align-items:center;margin-bottom:10px;padding:8px 12px;background:var(--bg-secondary);border-radius:8px;border-inline-start:4px solid #8b5cf6">
             <strong style="font-size:15px">${esc(t('wall.title'))}</strong>
-            <span style="color:var(--text-muted);font-size:12px;margin-left:10px">${esc(tn('dashboard.wall.count', walls.length))}</span>
+            <span style="color:var(--text-muted);font-size:12px;margin-inline-start:10px">${esc(tn('dashboard.wall.count', walls.length))}</span>
           </div>
           <div class="device-grid">${walls.map(renderWallCard).join('')}</div>
         </div>
@@ -1585,9 +1587,9 @@ async function loadDashboard() {
       html += `
         <div class="ungrouped-section" data-ungrouped="1" style="margin-bottom:24px">
           ${groups.length > 0 ? `
-          <div style="display:flex;align-items:center;margin-bottom:10px;padding:8px 12px;background:var(--bg-secondary);border-radius:8px;border-left:4px solid var(--text-muted)">
+          <div style="display:flex;align-items:center;margin-bottom:10px;padding:8px 12px;background:var(--bg-secondary);border-radius:8px;border-inline-start:4px solid var(--text-muted)">
             <strong style="font-size:15px;color:var(--text-muted)">${t('dashboard.ungrouped')}</strong>
-            <span style="color:var(--text-muted);font-size:12px;margin-left:10px">${tn('dashboard.devices_count', ungrouped.length)}</span>
+            <span style="color:var(--text-muted);font-size:12px;margin-inline-start:10px">${tn('dashboard.devices_count', ungrouped.length)}</span>
           </div>` : ''}
           ${renderSelectionBar('ungrouped')}
           <div class="device-grid">
@@ -2149,7 +2151,7 @@ function healthBadge(device) {
   // orange ⚠ otherwise. Hovering lists every problem; the screen's Health tab has the details.
   const tip = ws.map((w) => healthWarningText(w)).join('\n');
   return `
-          <span class="device-health-badge" title="${esc(tip)}" aria-label="${esc(t('device.health.badge', { n: ws.length }))}" style="margin-left:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--${worstLevel(device) === 'error' ? 'danger' : 'warning'});vertical-align:middle">
+          <span class="device-health-badge" title="${esc(tip)}" aria-label="${esc(t('device.health.badge', { n: ws.length }))}" style="margin-inline-start:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--${worstLevel(device) === 'error' ? 'danger' : 'warning'});vertical-align:middle">
             ${healthIcon(worstLevel(device), 14)}${ws.length > 1 ? ws.length : ''}
           </span>`;
 }

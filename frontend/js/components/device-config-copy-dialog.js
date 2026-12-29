@@ -71,9 +71,9 @@ const STYLE = `
 .cc-modes label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
 .cc-part{border:1px solid var(--border);border-radius:8px;margin-top:10px;overflow:hidden}
 .cc-part-head{display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--bg-tertiary,rgba(127,127,127,.08));font-weight:600}
-.cc-part-head .cc-count{margin-left:auto;font-weight:400;font-size:12px;color:var(--text-muted)}
+.cc-part-head .cc-count{margin-inline-start:auto;font-weight:400;font-size:12px;color:var(--text-muted)}
 .cc-table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
-.cc-table th,.cc-table td{padding:6px 10px;text-align:left;vertical-align:top;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.cc-table th,.cc-table td{padding:6px 10px;text-align:start;vertical-align:top;border-top:1px solid var(--border);overflow-wrap:anywhere}
 .cc-table th{font-weight:600;color:var(--text-muted);font-size:12px}
 .cc-table td.cc-field{color:var(--text-muted);width:30%}
 .cc-table td.cc-new{font-weight:600}

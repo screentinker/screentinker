@@ -90,7 +90,7 @@ function listHtml(state, editing, canEdit) {
       <td style="padding:4px 8px 4px 0">${esc(n.ssid)}${n.hidden ? ` <span style="font-size:11px;color:var(--text-muted)">(${esc(t('wifi.hidden_short'))})</span>` : ''}</td>
       <td style="padding:4px 8px;font-size:12px;color:var(--text-muted)">${esc(t(`wifi.security_${n.security}`))}${n.priority != null ? ` · ${esc(t('wifi.priority_short', { n: n.priority }))}` : ''}</td>
       <td style="padding:4px 8px">${statusChip(n)}</td>
-      <td style="padding:4px 0;white-space:nowrap;text-align:right">${canEdit ? `
+      <td style="padding:4px 0;white-space:nowrap;text-align:end">${canEdit ? `
         <button class="btn btn-secondary btn-sm wifi-edit" data-id="${esc(n.id)}">${esc(t('wifi.edit'))}</button>
         <button class="btn btn-secondary btn-sm wifi-remove" data-id="${esc(n.id)}" style="color:var(--danger)">${esc(t('wifi.remove'))}</button>` : ''}</td>
     </tr>`).join('');

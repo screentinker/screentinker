@@ -29,7 +29,7 @@ export function render(container) {
       ].map(guide => `
         <div class="settings-section" style="margin:0">
           <h3 style="font-size:15px">${guide.icon} ${guide.title}</h3>
-          <ol style="padding-left:20px;list-style:decimal;margin-top:8px">
+          <ol style="padding-inline-start:20px;list-style:decimal;margin-top:8px">
             ${guide.steps.map(s => `<li style="color:var(--text-secondary);font-size:13px;line-height:1.8">${s}</li>`).join('')}
           </ol>
           ${guide.link ? `<a href="${guide.link}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;font-size:13px">${esc(t('help.full_guide'))} &rarr;</a>` : ''}

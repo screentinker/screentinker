@@ -46,7 +46,7 @@ const BUNDLE_MIME = 'application/vnd.screentinker.bundle+zip';
 const SUBTITLE_LANGS = [
   ['en', 'English'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'],
   ['pt', 'Português'], ['it', 'Italiano'], ['nl', 'Nederlands'], ['ja', '日本語'],
-  ['ko', '한국어'], ['zh', '中文'],
+  ['ko', '한국어'], ['zh', '中文'], ['ar', 'العربية'],
 ];
 
 const PAGE_SIZE = 48;
@@ -965,7 +965,7 @@ function nameForError(msg, items) {
 function folderRadios(name, selectedId) {
   const opts = [{ id: '', name: rootLabel(), depth: 0 }, ...treeOrder(state.folders).map((f) => ({ ...f, depth: f.depth + 1 }))];
   return `<fieldset class="lib-dest-list"><legend class="lib-visually-hidden">${esc(t('library.move.legend'))}</legend>
-    ${opts.map((o) => `<label class="lib-dest-opt" style="padding-left:${12 + o.depth * 18}px"><input type="radio" name="${name}" value="${esc(o.id)}" ${(selectedId || '') === o.id ? 'checked' : ''}><span>${esc(o.name)}</span></label>`).join('')}
+    ${opts.map((o) => `<label class="lib-dest-opt" style="padding-inline-start:${12 + o.depth * 18}px"><input type="radio" name="${name}" value="${esc(o.id)}" ${(selectedId || '') === o.id ? 'checked' : ''}><span>${esc(o.name)}</span></label>`).join('')}
   </fieldset>`;
 }
 

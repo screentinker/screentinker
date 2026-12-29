@@ -156,8 +156,8 @@ export function buildSpecial(entry, { doc = document, tr = t, compact = false } 
 
   if (availability) {
     const note = mk('div',
-      `border-left:3px solid var(--accent);background:var(--bg-primary);padding:6px 10px;border-radius:4px;font-size:${compact ? 11 : 12}px;color:var(--text-secondary);line-height:1.5;margin-bottom:8px`);
-    note.appendChild(mk('span', 'font-weight:600;color:var(--text-primary);margin-right:6px', tr('whatsnew.availability')));
+      `border-inline-start:3px solid var(--accent);background:var(--bg-primary);padding:6px 10px;border-radius:4px;font-size:${compact ? 11 : 12}px;color:var(--text-secondary);line-height:1.5;margin-bottom:8px`);
+    note.appendChild(mk('span', 'font-weight:600;color:var(--text-primary);margin-inline-end:6px', tr('whatsnew.availability')));
     note.appendChild(mk('span', '', availability));
     box.appendChild(note);
   }
@@ -201,7 +201,7 @@ export function render(host, data, { user = null } = {}) {
           style="color:var(--text-muted);flex:0 0 auto">&#10005;</button>
       </div>
       <div id="wnSpecial"></div>
-      <ul id="wnList" style="color:var(--text-secondary);font-size:13px;padding-left:20px;margin:0"></ul>
+      <ul id="wnList" style="color:var(--text-secondary);font-size:13px;padding-inline-start:20px;margin:0"></ul>
       <div style="margin-top:12px">
         <a href="#/settings" id="wnFull" style="color:var(--accent);font-size:12px">${t('whatsnew.full_notes')} &rarr;</a>
       </div>
@@ -248,7 +248,7 @@ export function renderHistory(host, data) {
     if (special) block.appendChild(special);
 
     const ul = document.createElement('ul');
-    ul.style.cssText = 'color:var(--text-muted);font-size:12px;padding-left:18px;margin:0';
+    ul.style.cssText = 'color:var(--text-muted);font-size:12px;padding-inline-start:18px;margin:0';
     for (const note of rel.notes) ul.appendChild(li(note));
     block.appendChild(ul);
 

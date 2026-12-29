@@ -968,13 +968,13 @@ async function loadUsers() {
       <div class="table-wrap">
       <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:720px">
         <thead><tr style="border-bottom:1px solid var(--border)">
-          <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('admin.col.user')}</th>
-          <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('admin.col.auth')}</th>
-          <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('admin.col.last_login')}</th>
-          <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('admin.col.role')}</th>
-          <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('admin.col.plan')}</th>
-          <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('admin.col.workspace')}</th>
-          <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('admin.col.actions')}</th>
+          <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('admin.col.user')}</th>
+          <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('admin.col.auth')}</th>
+          <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('admin.col.last_login')}</th>
+          <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('admin.col.role')}</th>
+          <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('admin.col.plan')}</th>
+          <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('admin.col.workspace')}</th>
+          <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('admin.col.actions')}</th>
         </tr></thead>
         <tbody>
           ${users.map(u => `
@@ -1000,7 +1000,7 @@ async function loadUsers() {
               </td>
               ${workspaceCell(u)}
               <td style="padding:8px;white-space:nowrap">
-                ${u.auth_provider === 'local' && u.id !== currentUser.id ? `<button class="btn btn-secondary btn-sm" data-reset-pw-user="${esc(u.id)}" data-user-email="${esc(u.email)}" style="margin-right:4px">${t('admin.reset_password')}</button>` : ''}
+                ${u.auth_provider === 'local' && u.id !== currentUser.id ? `<button class="btn btn-secondary btn-sm" data-reset-pw-user="${esc(u.id)}" data-user-email="${esc(u.email)}" style="margin-inline-end:4px">${t('admin.reset_password')}</button>` : ''}
                 ${!isPlatformAdmin(u) ? `<button class="btn btn-danger btn-sm" data-delete-user="${u.id}">${t('admin.remove')}</button>` : `<span style="color:var(--text-muted);font-size:11px">${t('admin.owner')}</span>`}
               </td>
             </tr>
@@ -1301,14 +1301,14 @@ async function loadPlans() {
       <div class="table-wrap">
       <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:640px">
         <thead><tr style="border-bottom:1px solid var(--border)">
-          <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('admin.col.plan')}</th>
-          <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('admin.col.devices')}</th>
-          <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('admin.col.storage')}</th>
-          <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('admin.col.monthly')}</th>
-          <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('admin.col.yearly')}</th>
-          <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('admin.col.accounts')}</th>
-          <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('admin.col.screens')}</th>
-          <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('admin.plan.checkout')}</th>
+          <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('admin.col.plan')}</th>
+          <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('admin.col.devices')}</th>
+          <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('admin.col.storage')}</th>
+          <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('admin.col.monthly')}</th>
+          <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('admin.col.yearly')}</th>
+          <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('admin.col.accounts')}</th>
+          <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('admin.col.screens')}</th>
+          <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('admin.plan.checkout')}</th>
           ${canEdit ? `<th style="padding:8px"><span class="lib-visually-hidden">${esc(t('admin.col.actions'))}</span></th>` : ''}
         </tr></thead>
         <tbody>
@@ -1316,16 +1316,16 @@ async function loadPlans() {
             <tr style="border-bottom:1px solid var(--border)${p.active ? '' : ';opacity:.7'}">
               <td style="padding:8px;font-weight:500">${esc(p.display_name)}
                 <span style="color:var(--text-muted);font-weight:400;font-size:11px">${esc(p.id)}</span>
-                ${p.active ? '' : `<span style="margin-left:6px;font-size:10px;padding:1px 6px;border:1px solid var(--border);border-radius:8px;color:var(--text-muted)">${t('admin.plan_hidden')}</span>`}
+                ${p.active ? '' : `<span style="margin-inline-start:6px;font-size:10px;padding:1px 6px;border:1px solid var(--border);border-radius:8px;color:var(--text-muted)">${t('admin.plan_hidden')}</span>`}
               </td>
-              <td style="padding:8px;text-align:right">${p.max_devices === -1 ? t('admin.unlimited') : p.max_devices}</td>
-              <td style="padding:8px;text-align:right">${p.max_storage_mb === -1 ? t('admin.unlimited') : p.max_storage_mb >= 1024 ? (p.max_storage_mb/1024)+'GB' : p.max_storage_mb+'MB'}</td>
-              <td style="padding:8px;text-align:right">${p.price_monthly > 0 ? '$'+amount(p.price_monthly) : t('admin.free')}</td>
-              <td style="padding:8px;text-align:right">${p.price_yearly > 0 ? '$'+amount(p.price_yearly) : '-'}</td>
-              <td style="padding:8px;text-align:right${p.user_count ? ';font-weight:500' : ';color:var(--text-muted)'}">${p.user_count}</td>
-              <td style="padding:8px;text-align:right;color:var(--text-muted)">${p.device_count}</td>
+              <td style="padding:8px;text-align:end">${p.max_devices === -1 ? t('admin.unlimited') : p.max_devices}</td>
+              <td style="padding:8px;text-align:end">${p.max_storage_mb === -1 ? t('admin.unlimited') : p.max_storage_mb >= 1024 ? (p.max_storage_mb/1024)+'GB' : p.max_storage_mb+'MB'}</td>
+              <td style="padding:8px;text-align:end">${p.price_monthly > 0 ? '$'+amount(p.price_monthly) : t('admin.free')}</td>
+              <td style="padding:8px;text-align:end">${p.price_yearly > 0 ? '$'+amount(p.price_yearly) : '-'}</td>
+              <td style="padding:8px;text-align:end${p.user_count ? ';font-weight:500' : ';color:var(--text-muted)'}">${p.user_count}</td>
+              <td style="padding:8px;text-align:end;color:var(--text-muted)">${p.device_count}</td>
               <td style="padding:8px;font-size:12px">${checkout(p)}</td>
-              ${canEdit ? `<td style="padding:8px;text-align:right"><button type="button" class="btn btn-secondary btn-sm" data-plan-edit="${esc(p.id)}" aria-label="${esc(t('admin.plan.edit_named', { name: p.display_name }))}">${esc(t('admin.plan.edit'))}</button></td>` : ''}
+              ${canEdit ? `<td style="padding:8px;text-align:end"><button type="button" class="btn btn-secondary btn-sm" data-plan-edit="${esc(p.id)}" aria-label="${esc(t('admin.plan.edit_named', { name: p.display_name }))}">${esc(t('admin.plan.edit'))}</button></td>` : ''}
             </tr>
           `).join('')}
         </tbody>
@@ -1695,7 +1695,7 @@ function wireDiagnostics() {
       const r = await api.adminDiagProfile(secs);
       lastProfile = r.profile;
       const rows = (r.top || []).map((x) => `
-        <tr><td style="text-align:right">${x.pct}%</td><td>${esc(x.fn)}</td><td style="color:var(--text-muted)">${esc(x.at)}</td></tr>`).join('');
+        <tr><td style="text-align:end">${x.pct}%</td><td>${esc(x.fn)}</td><td style="color:var(--text-muted)">${esc(x.at)}</td></tr>`).join('');
       if (out) out.innerHTML = `
         <h4 style="margin:16px 0 6px">${t('admin.diag.top_self')}</h4>
         <div class="table-wrap"><table class="corp-table"><thead><tr>

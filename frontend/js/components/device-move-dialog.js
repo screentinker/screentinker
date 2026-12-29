@@ -124,7 +124,7 @@ export async function openDeviceMoveDialog(deviceIds, { currentWorkspaceId, onMo
         <label class="corp-check" style="display:flex;gap:8px;align-items:flex-start">
           <input type="checkbox" id="moveBring" checked> <span>${esc(t('move.bring'))}</span>
         </label>
-        <div class="corp-help" style="margin-left:22px">${esc(t('move.bring_help'))}</div>
+        <div class="corp-help" style="margin-inline-start:22px">${esc(t('move.bring_help'))}</div>
       </div>
       <div id="movePreview" class="corp-help">${esc(t('move.pick_first'))}</div>`,
     footer: `<button type="button" class="btn btn-secondary" data-corp-close>${esc(t('common.cancel'))}</button>

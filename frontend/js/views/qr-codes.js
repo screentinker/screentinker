@@ -27,7 +27,7 @@ function card(l) {
       <div style="min-width:0">
         <div style="display:flex;gap:8px;align-items:center"><strong>${esc(l.name)}</strong>${l.enabled ? '' : `<span class="corp-help" style="font-size:12px">${esc(t('qr.off'))}</span>`}</div>
         <div style="font-size:13px;margin-top:4px"><code>${esc(shortUrl(l))}</code>
-          <button class="btn btn-secondary btn-sm" data-act="copy" style="margin-left:6px">${esc(t('qr.copy'))}</button></div>
+          <button class="btn btn-secondary btn-sm" data-act="copy" style="margin-inline-start:6px">${esc(t('qr.copy'))}</button></div>
         <div class="corp-help" style="font-size:12px;margin-top:4px;word-break:break-all">→ ${esc(l.target_url)}</div>
         <div style="font-size:13px;margin-top:6px">${esc(tn('qr.scans', l.scans))} · ${esc(t('qr.last7', { n: l.last_7_days }))}</div>
       </div>

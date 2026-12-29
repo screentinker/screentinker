@@ -15,9 +15,13 @@ import da from './i18n/da.js';
 import nb from './i18n/nb.js';
 import ru from './i18n/ru.js';
 import pl from './i18n/pl.js';
+import ar from './i18n/ar.js';
 
 const fallback = en;
-const registry = { en, es, fr, de, pt, hi, it, ja, zh, nl, da, nb, ru, pl };
+const registry = { en, es, fr, de, pt, hi, it, ja, zh, nl, da, nb, ru, pl, ar };
+
+// Languages written right to left. The page's dir follows the language, so the layout mirrors.
+const RTL = new Set(['ar']);
 
 let currentLang = localStorage.getItem('rd_lang') || navigator.language?.split('-')[0] || 'en';
 if (currentLang === 'no') currentLang = 'nb';
@@ -91,10 +95,14 @@ function pluralCategory(n) {
   } catch { return n === 1 ? 'one' : 'other'; }
 }
 
+// Arabic has six (zero, one, two, few, many, other) and adds X_two / X_few / X_many; a missing
+// category (X_zero, say) falls back to X_other.
+const EXTRA_FORMS = ['_few', '_many', '_two', '_zero'];
+
 export function tn(keyBase, n, vars = {}) {
   let key = keyBase + (n === 1 ? '_one' : '_other');
   const own = registry[currentLang];
-  if (own && ((keyBase + '_few') in own || (keyBase + '_many') in own)) {
+  if (own && EXTRA_FORMS.some((f) => (keyBase + f) in own)) {
     const cldr = keyBase + '_' + pluralCategory(n);
     if (cldr in own) key = cldr;
   }
@@ -115,7 +123,7 @@ export function setLanguage(lang) {
   if (!registry[lang] || lang === currentLang) return;
   currentLang = lang;
   localStorage.setItem('rd_lang', lang);
-  document.documentElement.setAttribute('lang', lang);
+  applyDocumentLanguage();
   subscribers.forEach((fn) => { try { fn(lang); } catch {} });
   window.dispatchEvent(new CustomEvent('language-changed', { detail: { lang } }));
   window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -123,6 +131,23 @@ export function setLanguage(lang) {
 
 export function getLanguage() {
   return currentLang;
+}
+
+// True when the current language is written right to left (Arabic).
+export function isRtl(lang = currentLang) {
+  return RTL.has(lang);
+}
+
+// The text direction of the current language, for <html dir> and for dir="..." on elements that
+// are built outside the document (popups, print windows, exported HTML).
+export function getDirection(lang = currentLang) {
+  return isRtl(lang) ? 'rtl' : 'ltr';
+}
+
+function applyDocumentLanguage() {
+  const root = document.documentElement;
+  root.setAttribute('lang', currentLang);
+  root.setAttribute('dir', getDirection());
 }
 
 export function getAvailableLanguages() {
@@ -141,11 +166,12 @@ export function getAvailableLanguages() {
     { code: 'nb', name: 'Norsk' },
     { code: 'ru', name: 'Русский' },
     { code: 'pl', name: 'Polski' },
+    { code: 'ar', name: 'العربية' },
   ];
 }
 
-// Apply the persisted language to <html lang=...> on first load so screen
-// readers and CSS :lang() selectors are accurate before any user interaction.
+// Apply the persisted language to <html lang=... dir=...> on first load so screen readers,
+// CSS :lang() selectors and the right-to-left layout are right before any user interaction.
 if (typeof document !== 'undefined') {
-  document.documentElement.setAttribute('lang', currentLang);
+  applyDocumentLanguage();
 }

@@ -766,7 +766,7 @@ export function openAddContent(opts) {
       <button type="button" class="lib-back-btn" data-act="dest-back">${ICONS.back}<span>${esc(t('library.add.back'))}</span></button>
       <fieldset class="lib-dest-list">
         <legend class="lib-visually-hidden">${esc(t('library.add.dest_title'))}</legend>
-        ${opts2.map((o) => `<label class="lib-dest-opt" style="padding-left:${12 + o.depth * 18}px">
+        ${opts2.map((o) => `<label class="lib-dest-opt" style="padding-inline-start:${12 + o.depth * 18}px">
           <input type="radio" name="libDest" value="${esc(o.id)}" ${(state.dest.folderId || '') === o.id ? 'checked' : ''}>
           ${ICONS.folder}<span>${esc(o.label)}</span></label>`).join('')}
       </fieldset>

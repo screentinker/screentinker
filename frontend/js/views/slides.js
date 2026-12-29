@@ -356,7 +356,7 @@ function ensureEditorStyles() {
     .sl-row > label { font-size:12px; color:var(--text-muted); min-width:0; overflow-wrap:anywhere; line-height:1.25; }
     .sl-slide { display:flex; align-items:center; gap:7px; min-width:0; }
     .sl-slide input[type=range] { flex:1; min-width:0; accent-color:var(--primary); }
-    .sl-num { width:56px; flex:0 0 auto; padding:3px 5px; text-align:right;
+    .sl-num { width:56px; flex:0 0 auto; padding:3px 5px; text-align:end;
               font-variant-numeric:tabular-nums; font-size:11.5px;
               background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:3px; }
     .sl-num::-webkit-outer-spin-button, .sl-num::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
@@ -370,7 +370,7 @@ function ensureEditorStyles() {
     /* Media pickers (components/folder-select.js). In an inspector row the open browser also takes the
        label column, which leaves its rows some room in a 290px panel. In the deck bar it floats. */
     .sl-row > .fsel { grid-column:2; min-width:0; }
-    .sl-row > .fsel .fsel-panel { margin-left:calc(-1 * (var(--sl-label, 56px) + var(--sl-gap, 8px))); }
+    .sl-row > .fsel .fsel-panel { margin-inline-start:calc(-1 * (var(--sl-label, 56px) + var(--sl-gap, 8px))); }
     .sl-row:has(> .fsel) > label { align-self:start; margin-top:10px; }
     #deckMusicField { position:relative; }
     #deckMusicField .fsel { width:190px; }
@@ -384,7 +384,7 @@ function ensureEditorStyles() {
                      background:var(--surface); color:var(--text); border:1px solid var(--border); }
     .sl-seg button:first-child { border-radius:3px 0 0 3px; }
     .sl-seg button:last-child { border-radius:0 3px 3px 0; }
-    .sl-seg button + button { border-left:0; }
+    .sl-seg button + button { border-inline-start:0; }
     .sl-seg button[aria-pressed="true"] { background:var(--primary); border-color:var(--primary); color:#fff; }
     /* 3.0: the canvas selection — handles, guides, marquee, arrange bar and context menu. */
     #stage > [data-ei] { touch-action:none; user-select:none; -webkit-user-select:none; }
@@ -407,7 +407,7 @@ function ensureEditorStyles() {
     .sl-ctx { position:fixed; z-index:2000; min-width:200px; padding:4px; font-size:13px; background:var(--bg-card);
       border:1px solid var(--border); border-radius:var(--radius, 8px); box-shadow:var(--shadow, 0 8px 24px rgba(0,0,0,.25)); }
     .sl-ctx button { display:flex; justify-content:space-between; gap:18px; width:100%; padding:6px 10px; border:0;
-      border-radius:5px; background:none; color:var(--text-primary, inherit); font:inherit; text-align:left; cursor:pointer; }
+      border-radius:5px; background:none; color:var(--text-primary, inherit); font:inherit; text-align:start; cursor:pointer; }
     .sl-ctx button:hover:not(:disabled), .sl-ctx button:focus-visible { background:var(--bg-card-hover, rgba(127,127,127,.12)); }
     .sl-ctx button:disabled { opacity:.4; cursor:default; }
     .sl-ctx kbd { font:inherit; font-size:11px; color:var(--text-muted); }
@@ -1054,7 +1054,7 @@ function renderEditor(container) {
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
         </button>
-        <span id="aiStatus" style="font-size:12px;color:var(--text-muted);margin-left:4px"></span>
+        <span id="aiStatus" style="font-size:12px;color:var(--text-muted);margin-inline-start:4px"></span>
         <button class="btn btn-secondary btn-sm" id="aiCancelBtn" type="button" hidden>${esc(t('ai.job.cancel'))}</button>
         <span data-private-ai-badge></span>
       </div>
@@ -1113,13 +1113,13 @@ function renderEditor(container) {
               <option value="">${esc(t('slides.edit.led_match_pick'))}</option>
             </select>
           </span>
-          <span style="margin-left:auto;font-size:12px;color:var(--text-muted)" id="settleLabel"></span>
+          <span style="margin-inline-start:auto;font-size:12px;color:var(--text-muted)" id="settleLabel"></span>
         </div>
         <!-- 3.0: arrange, align and undo for the canvas selection (PowerPoint's Arrange group). -->
         <div id="arrangeBar" class="sl-arrange" role="toolbar" aria-label="${esc(t('slides.edit.toolbar'))}">${arrangeBarHtml()}</div>
         <!-- #1093: a layout per screen shape, sharing the deck's content. Painted by paintShapeBar. -->
         <div id="shapeBar" role="group" aria-label="${esc(t('slides.shapes.layout_for'))}" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:12px;color:var(--text-muted)"></div>
-        <div id="stage" aria-label="${esc(t('slides.edit.canvas'))}" style="position:relative;aspect-ratio:16/9;border-radius:4px;overflow:hidden;container-type:size"></div>
+        <div id="stage" aria-label="${esc(t('slides.edit.canvas'))}" style="position:relative;direction:ltr;aspect-ratio:16/9;border-radius:4px;overflow:hidden;container-type:size"></div>
 
       </div>
       <div class="settings-section" style="padding:0">
@@ -2797,7 +2797,7 @@ function settleOf(s) {
 function renderStrip(container) {
   const d = state.deck;
   container.querySelector('#strip').innerHTML = d.doc.slides.map((s, i) => `
-    <button data-slide="${i}" style="flex:0 0 auto;width:124px;padding:0;cursor:pointer;text-align:left;
+    <button data-slide="${i}" style="flex:0 0 auto;width:124px;padding:0;cursor:pointer;text-align:start;
       border:1px solid ${i === state.si ? 'var(--primary)' : 'var(--border)'};border-radius:4px;overflow:hidden;background:var(--surface)">
       <div style="position:relative;aspect-ratio:${esc(aspectCss())};width:min(100%, calc(96px * ${aspectParts()[0]} / ${aspectParts()[1]}));margin:0 auto;container-type:size;background:${esc(slideBackdrop(s))}">
         ${backgroundImageUrl(s) ? `<div style="position:absolute;inset:0;background-size:cover;background-position:center;background-image:url(${esc(backgroundImageUrl(s))})"></div>` : ''}
@@ -2900,7 +2900,7 @@ function renderLayers(container) {
   const sel = selection();
   container.querySelector('#layers').innerHTML = elementsOf(s).map((e, i) => `
     <button data-el="${i}" style="display:flex;align-items:center;gap:7px;padding:6px 12px;width:100%;
-      text-align:left;border:0;cursor:pointer;border-bottom:1px solid var(--border);
+      text-align:start;border:0;cursor:pointer;border-bottom:1px solid var(--border);
       background:${sel.includes(i) ? 'var(--bg-hover, rgba(127,127,127,.12))' : 'none'}">
       <span style="width:14px;text-align:center;color:var(--text-muted);font-size:12px">${KINDS[e.kind].icon}</span>
       <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px">
@@ -3804,14 +3804,14 @@ function renderStatus(container) {
   const max = maxElements(); const soft = softElements();
   const size = d.doc.slides.map((s) => ({ s, n: elementsOf(s).length })).filter((x) => x.n > soft || x.n > max);
   container.querySelector('#warnBox').innerHTML = (warn.length ? `
-    <div class="settings-section" style="border-left:3px solid var(--danger);margin-bottom:12px;padding:10px 13px">
+    <div class="settings-section" style="border-inline-start:3px solid var(--danger);margin-bottom:12px;padding:10px 13px">
       <strong style="font-size:13px">${esc(t('slides.editor.warn_title'))}</strong>
-      <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-muted)">
+      <ul style="margin:6px 0 0;padding-inline-start:18px;font-size:12.5px;color:var(--text-muted)">
         ${warn.map((x) => `<li>${esc(t('slides.editor.warn_item', { name: x.s.name, settle: x.settle.toFixed(2), dwell: x.s.dwell_sec }))}</li>`).join('')}
       </ul></div>` : '') + (size.length ? `
-    <div class="settings-section" style="border-left:3px solid ${size.some((x) => x.n > max) ? 'var(--danger)' : 'var(--warning)'};margin-bottom:12px;padding:10px 13px">
+    <div class="settings-section" style="border-inline-start:3px solid ${size.some((x) => x.n > max) ? 'var(--danger)' : 'var(--warning)'};margin-bottom:12px;padding:10px 13px">
       <strong style="font-size:13px">${esc(t('slides.editor.large_title'))}</strong>
-      <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-muted)">
+      <ul style="margin:6px 0 0;padding-inline-start:18px;font-size:12.5px;color:var(--text-muted)">
         ${size.map((x) => `<li>${esc(x.n > max
     ? t('slides.editor.over_item', { name: x.s.name, count: x.n, max })
     : t('slides.editor.large_item', { name: x.s.name, count: x.n }))}</li>`).join('')}

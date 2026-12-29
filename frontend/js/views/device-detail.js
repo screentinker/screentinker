@@ -760,10 +760,10 @@ function riskAction(device, w) {
   const r = w.risk;
   if (!r || !device.os_risk || !device.os_risk.can_snooze) return '';
   if (r.state === 'pending' || r.state === 'overdue') {
-    return `<button type="button" class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px" data-dev-risk-snooze="${esc(w.code)}">${esc(t('os_risk.snooze.button'))}</button>`;
+    return `<button type="button" class="btn btn-secondary btn-sm" style="margin-inline-start:auto;padding:1px 8px" data-dev-risk-snooze="${esc(w.code)}">${esc(t('os_risk.snooze.button'))}</button>`;
   }
   if (r.state === 'snoozed' && r.snooze_id) {
-    return `<button type="button" class="btn btn-secondary btn-sm" style="margin-left:auto;padding:1px 8px" data-dev-risk-end="${esc(r.snooze_id)}">${esc(t('os_risk.snooze.end'))}</button>`;
+    return `<button type="button" class="btn btn-secondary btn-sm" style="margin-inline-start:auto;padding:1px 8px" data-dev-risk-end="${esc(r.snooze_id)}">${esc(t('os_risk.snooze.end'))}</button>`;
   }
   return '';
 }
@@ -1007,7 +1007,7 @@ function wireLocationSearch() {
       if (q.length < 2) { results.innerHTML = ''; return; }
       try {
         rows = await api.get(`/devices/geocode?q=${encodeURIComponent(q)}`);
-        results.innerHTML = rows.map((r, i) => `<button type="button" class="btn btn-secondary btn-sm" data-loc-i="${i}" style="text-align:left">${esc([r.name, r.region, r.country].filter(Boolean).join(', '))}</button>`).join('');
+        results.innerHTML = rows.map((r, i) => `<button type="button" class="btn btn-secondary btn-sm" data-loc-i="${i}" style="text-align:start">${esc([r.name, r.region, r.country].filter(Boolean).join(', '))}</button>`).join('');
       } catch (err) { results.innerHTML = `<span style="font-size:12px;color:var(--danger)">${esc(err.message)}</span>`; }
     }, 300);
   });
@@ -1330,7 +1330,7 @@ async function loadDevice(deviceId, activeTab = null) {
 
       ${/* 3.0 display-link mirrors: a mirror plays its original's content, so say so up front. */
         device.mirror_source ? `
-      <div class="info-card" id="mirrorBanner" style="margin:8px 0;padding:10px 14px;border-left:3px solid var(--accent, #3b82f6)">
+      <div class="info-card" id="mirrorBanner" style="margin:8px 0;padding:10px 14px;border-inline-start:3px solid var(--accent, #3b82f6)">
         ${esc(t('device.mirror.banner_prefix'))}
         <a href="#/device/${esc(device.mirror_source.id)}"><strong>${esc(device.mirror_source.name)}</strong></a>.
         ${esc(t('device.mirror.banner_body'))}
@@ -1853,7 +1853,7 @@ async function loadDevice(deviceId, activeTab = null) {
             <span><span style="display:inline-block;width:10px;height:10px;background:var(--success);border-radius:2px;vertical-align:-1px"></span> ${t('device.timeline.online')}</span>
             <span><span style="display:inline-block;width:10px;height:10px;background:var(--danger);border-radius:2px;vertical-align:-1px"></span> ${t('device.timeline.offline')}</span>
             <span><span style="display:inline-block;width:10px;height:10px;background:var(--bg-primary);border:1px solid var(--border);border-radius:2px;vertical-align:-1px"></span> ${t('device.timeline.no_data')}</span>
-            <span id="uptimePercent" style="margin-left:auto;font-weight:600"></span>
+            <span id="uptimePercent" style="margin-inline-start:auto;font-weight:600"></span>
           </div>
         </div>
 
@@ -2692,7 +2692,7 @@ function wallPanelNotice(device) {
   const [before, after = ''] = t('device.wall_panel.notice', { name: '\u0000' }).split('\u0000');
   return `<div class="wall-panel-notice" role="note" style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius);padding:10px 16px;margin-bottom:12px;font-size:13px">
     ${esc(before)}${link}${esc(after)}
-    <a class="btn btn-secondary btn-sm" style="margin-left:8px" href="#/wall/${encodeURIComponent(device.wall_id)}">${esc(t('device.wall_panel.open'))}</a>
+    <a class="btn btn-secondary btn-sm" style="margin-inline-start:8px" href="#/wall/${encodeURIComponent(device.wall_id)}">${esc(t('device.wall_panel.open'))}</a>
   </div>`;
 }
 
@@ -3041,7 +3041,7 @@ function renderMirrors(device) {
         <span class="device-status-badge ${esc(b.state)}">${esc(b.label)}</span>
         <span style="font-size:12px;color:var(--text-muted)">${esc(m.location || '')}</span>
         <span style="font-size:12px;color:var(--text-muted)">${esc(t('device.mirrors.last_seen', { when: seen(m.last_heartbeat) }))}</span>
-        ${canEditWorkspace() ? `<button class="btn btn-danger btn-sm" data-remove-mirror="${esc(m.id)}" style="margin-left:auto">${esc(t('device.mirrors.remove'))}</button>` : ''}
+        ${canEditWorkspace() ? `<button class="btn btn-danger btn-sm" data-remove-mirror="${esc(m.id)}" style="margin-inline-start:auto">${esc(t('device.mirrors.remove'))}</button>` : ''}
       </div>`; }).join('')}
     </div>`;
   el.querySelectorAll('[data-remove-mirror]').forEach((btn) => btn.addEventListener('click', async () => {
@@ -3388,7 +3388,7 @@ async function showReAdoptModal(device) {
 
   const rowsHtml = (snapshots || []).map((s, i) => {
     const blockedBadge = s.blocked
-      ? `<span style="background:var(--danger,#dc2626);color:#fff;padding:1px 7px;border-radius:4px;font-size:11px;margin-left:8px;vertical-align:middle">${t('device.readopt.blocked')}</span>`
+      ? `<span style="background:var(--danger,#dc2626);color:#fff;padding:1px 7px;border-radius:4px;font-size:11px;margin-inline-start:8px;vertical-align:middle">${t('device.readopt.blocked')}</span>`
       : '';
     // The server names a snapshot by an opaque ref (the fingerprint is a device credential).
     const fpShort = (s.ref || '').slice(0, 8);
@@ -4998,7 +4998,7 @@ function renderIncidents(deviceEvents = [], statusLog = [], reconnectSummary = n
         <span title="${esc(eventLabel(inc.type))}" style="flex:none;width:9px;height:9px;border-radius:50%;background:${incidentColor(inc.type)}"></span>
         <span style="font-weight:600;color:var(--text-primary);flex:none">${esc(label)}</span>
         ${detail}
-        <span style="margin-left:auto;display:flex;gap:8px;align-items:center;flex:none">
+        <span style="margin-inline-start:auto;display:flex;gap:8px;align-items:center;flex:none">
           ${dur}
           <span style="color:var(--text-muted);font-size:11px">${esc(relTime(inc.timestamp, nowSec))}</span>
         </span>

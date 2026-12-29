@@ -176,16 +176,16 @@ export async function render(container) {
           <div class="table-wrap">
           <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:460px">
             <thead><tr style="border-bottom:1px solid var(--border)">
-              <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('report.col.content')}</th>
-              <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('report.col.plays')}</th>
-              <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('report.col.total_hours')}</th>
+              <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('report.col.content')}</th>
+              <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('report.col.plays')}</th>
+              <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('report.col.total_hours')}</th>
             </tr></thead>
             <tbody>
               ${summary.by_content.map(c => `
                 <tr style="border-bottom:1px solid var(--border)">
                   <td style="padding:8px">${esc(c.content_name || t('common.unknown'))}</td>
-                  <td style="padding:8px;text-align:right">${c.plays}</td>
-                  <td style="padding:8px;text-align:right">${(c.total_seconds / 3600).toFixed(1)}</td>
+                  <td style="padding:8px;text-align:end">${c.plays}</td>
+                  <td style="padding:8px;text-align:end">${(c.total_seconds / 3600).toFixed(1)}</td>
                 </tr>
               `).join('') || `<tr><td colspan="3" style="padding:16px;text-align:center;color:var(--text-muted)">${t('report.no_data')}</td></tr>`}
             </tbody>
@@ -198,23 +198,23 @@ export async function render(container) {
           <div class="table-wrap">
           <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:400px">
             <thead><tr style="border-bottom:1px solid var(--border)">
-              <th style="padding:8px;text-align:left;color:var(--text-muted)">${t('report.col.device')}</th>
-              <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('report.col.plays')}</th>
-              <th style="padding:8px;text-align:right;color:var(--text-muted)">${t('report.col.total_hours')}</th>
+              <th style="padding:8px;text-align:start;color:var(--text-muted)">${t('report.col.device')}</th>
+              <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('report.col.plays')}</th>
+              <th style="padding:8px;text-align:end;color:var(--text-muted)">${t('report.col.total_hours')}</th>
             </tr></thead>
             <tbody>
               ${summary.by_device.map(d => `
                 <tr style="border-bottom:1px solid var(--border)">
                   <td style="padding:8px">${esc(d.device_name || '')}${d.wall ? `<div style="font-size:12px;color:var(--text-muted)" data-wall-plays>${esc(tn('report.wall_leader', d.wall.panels || 0, { wall: d.wall.name || '' }))}</div>` : ''}</td>
-                  <td style="padding:8px;text-align:right">${d.plays}</td>
-                  <td style="padding:8px;text-align:right">${(d.total_seconds / 3600).toFixed(1)}</td>
+                  <td style="padding:8px;text-align:end">${d.plays}</td>
+                  <td style="padding:8px;text-align:end">${(d.total_seconds / 3600).toFixed(1)}</td>
                 </tr>
               `).join('')}
               ${followerRows.map(f => `
                 <tr style="border-bottom:1px solid var(--border)">
                   <td style="padding:8px">${esc(f.device_name || '')}<div style="font-size:12px;color:var(--text-muted)" data-wall-follower-row>${esc(followerText(f))}</div></td>
-                  <td style="padding:8px;text-align:right;color:var(--text-muted)">-</td>
-                  <td style="padding:8px;text-align:right;color:var(--text-muted)">-</td>
+                  <td style="padding:8px;text-align:end;color:var(--text-muted)">-</td>
+                  <td style="padding:8px;text-align:end;color:var(--text-muted)">-</td>
                 </tr>
               `).join('')}
               ${summary.by_device.length || followerRows.length ? '' : `<tr><td colspan="3" style="padding:16px;text-align:center;color:var(--text-muted)">${t('report.no_data')}</td></tr>`}
@@ -268,7 +268,7 @@ async function renderKioskSessions(deviceId, start, end) {
   const k = await API(`/reports/kiosk-sessions?device_id=${encodeURIComponent(deviceId || '')}&${rangeQuery(start, end)}`);
   if (!k || !k.overall || !k.overall.sessions) { host.innerHTML = ''; return; }
   const th = (txt, right) => `<th style="padding:8px;text-align:${right ? 'right' : 'left'};color:var(--text-muted)">${txt}</th>`;
-  const td = (txt, right) => `<td style="padding:8px${right ? ';text-align:right' : ''}">${txt}</td>`;
+  const td = (txt, right) => `<td style="padding:8px${right ? ';text-align:end' : ''}">${txt}</td>`;
   host.innerHTML = `
     <div class="settings-section" style="margin-top:20px">
       <h3 style="font-size:14px;margin-bottom:4px">${t('report.kiosk.title')}</h3>
@@ -405,7 +405,7 @@ async function loadUptime() {
   }
 
   const TDs = 'padding:8px';
-  const THs = 'padding:8px;text-align:left;color:var(--text-muted)';
+  const THs = 'padding:8px;text-align:start;color:var(--text-muted)';
   const mins = (s) => (s >= 3600 ? `${Math.round(s / 360) / 10}h` : `${Math.round(s / 60)}m`);
 
   body.innerHTML = `

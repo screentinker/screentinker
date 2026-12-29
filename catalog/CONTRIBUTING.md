@@ -39,7 +39,7 @@ templates/<id>/
   LICENSE            required — the licence text for this template
   NOTICE             required when you bundle anything you did not write (fonts, images)
   README.md          required — what it is, what each setting does, anything the operator must set up
-  locales/<lang>.json optional — translations of the dashboard text (de es fr hi it ja nl pt zh)
+  locales/<lang>.json optional — translations of the dashboard text (ar de es fr hi it ja nl pt zh)
 ```
 
 **Translations.** `locales/<lang>.json` translates the template's name, description and param

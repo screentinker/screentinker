@@ -329,7 +329,7 @@ function showChoice(body, head, ctx, job, instance) {
       <label class="trust-switch"><input type="radio" name="impTarget" value="existing" ${empties.length ? '' : 'disabled'}> ${esc(t('imp.choose.existing'))}</label>
       <select id="impExisting" class="input" style="max-width:360px;margin:4px 0 10px 24px" ${empties.length ? '' : 'disabled'}>
         ${empties.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}</select>
-      ${empties.length ? '' : `<p class="trust-muted" style="margin-left:24px">${esc(t('imp.choose.no_empty'))}</p>`}
+      ${empties.length ? '' : `<p class="trust-muted" style="margin-inline-start:24px">${esc(t('imp.choose.no_empty'))}</p>`}
       <h4 style="margin:14px 0 6px;font-size:13px">${esc(t('imp.choose.history'))}</h4>
       <label class="trust-switch"><input type="checkbox" id="impOptPlay" checked> ${esc(t('imp.choose.proof', { n: hist.proof_of_play || 0 }))}</label>
       <label class="trust-switch"><input type="checkbox" id="impOptHist" checked> ${esc(t('imp.choose.versions', { n: hist.history || 0 }))}</label>

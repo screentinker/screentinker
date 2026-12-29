@@ -39,7 +39,7 @@ function getSteps(addMode = false) {
       icon: '&#128075;',
       content: `<p style="font-size:16px;color:var(--text-secondary);margin-bottom:16px">${t('onboarding.step.welcome.intro')}</p>
         <p style="color:var(--text-muted);font-size:14px">${t('onboarding.step.welcome.guide_through')}</p>
-        <ul style="color:var(--text-muted);font-size:14px;padding-left:20px;margin-top:8px;line-height:2">
+        <ul style="color:var(--text-muted);font-size:14px;padding-inline-start:20px;margin-top:8px;line-height:2">
           <li>${t('onboarding.step.welcome.bullet_download')}</li>
           <li>${t('onboarding.step.welcome.bullet_pair')}</li>
           <li>${t('onboarding.step.welcome.bullet_upload')}</li>
@@ -58,7 +58,7 @@ function getSteps(addMode = false) {
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${t('onboarding.step.player.try_browser_desc_auto')}</div>
           </div>
           <!-- hands-3: data-browser-player opens a web player that pairs itself (openBrowserPlayer). -->
-          <a href="/player" target="_blank" rel="noopener" data-browser-player class="btn btn-primary btn-sm" style="white-space:nowrap;margin-left:auto">${t('onboarding.step.player.try_browser_btn')}</a>
+          <a href="/player" target="_blank" rel="noopener" data-browser-player class="btn btn-primary btn-sm" style="white-space:nowrap;margin-inline-start:auto">${t('onboarding.step.player.try_browser_btn')}</a>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
           <a href="/download/apk" style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;padding:16px;text-align:center;text-decoration:none;color:var(--text-primary)">
@@ -98,7 +98,7 @@ function getSteps(addMode = false) {
             style="max-width:240px;width:100%;padding:10px;background:var(--bg-input);border:1px solid var(--border);border-radius:8px;color:var(--text-primary);font-size:14px;text-align:center">
         </div>
         <!-- QA pass 7 verify7-4: "Takes the place of", filled with the waiting imported screens (fillReplaces). -->
-        <div id="onboardReplacesWrap" style="display:none;max-width:340px;margin:16px auto 0;text-align:left">
+        <div id="onboardReplacesWrap" style="display:none;max-width:340px;margin:16px auto 0;text-align:start">
           <label for="onboardReplaces" style="display:block;font-size:13px;color:var(--text-secondary);margin-bottom:4px">${t('add_display.replaces_label')}</label>
           <select id="onboardReplaces" class="input" style="width:100%"></select>
           <span style="display:block;font-size:11px;color:var(--text-muted);margin-top:4px">${t('add_display.replaces_hint')}</span>
@@ -136,10 +136,10 @@ function getSteps(addMode = false) {
           <input type="file" id="onboardFileInput" style="display:none" accept="video/*,image/*,audio/*" multiple>
         </div>
         <div style="text-align:center;margin-top:12px">
-          <span style="color:var(--text-muted);font-size:12px;margin-right:8px">${t('onboarding.step.upload.or')}</span>
+          <span style="color:var(--text-muted);font-size:12px;margin-inline-end:8px">${t('onboarding.step.upload.or')}</span>
           <button type="button" class="btn btn-secondary btn-sm" id="onboardUseSample">${t('onboarding.step.upload.use_sample')}</button>
           <!-- 3.0 Make a sign: no photos needed — a real sign from a built-in template, in a minute. -->
-          <button type="button" class="btn btn-secondary btn-sm" id="onboardMakeSign" style="margin-left:4px">&#127991;&#65039; ${esc(t('signs.onboarding_btn'))}</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="onboardMakeSign" style="margin-inline-start:4px">&#127991;&#65039; ${esc(t('signs.onboarding_btn'))}</button>
           <p style="color:var(--text-muted);font-size:12px;margin-top:8px">${esc(t('signs.onboarding_hint'))}</p>
         </div>
         <!-- 3.0 free stock photos (components/stock-picker.js); hidden when the server has no key. -->
@@ -196,7 +196,7 @@ function getSteps(addMode = false) {
              the power-user surfaces (layouts, kiosk, widgets...) are one toggle away, and say so. -->
         <div style="background:var(--bg-input);border-radius:8px;padding:16px;margin-bottom:16px">
           <p style="font-size:14px;color:var(--text-primary);font-weight:600;margin-bottom:8px">${t('onboarding.step.done.whats_next')}</p>
-          <ul style="color:var(--text-muted);font-size:13px;padding-left:20px;line-height:2">
+          <ul style="color:var(--text-muted);font-size:13px;padding-inline-start:20px;line-height:2">
             <li>${t('onboarding.step.done.next_another_screen')}</li>
             <li>${t('onboarding.step.done.next_playlist')}</li>
             <li>${t('onboarding.step.done.next_schedule')}</li>

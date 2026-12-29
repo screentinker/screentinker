@@ -64,7 +64,7 @@ export function mountLedSettings(host, device) {
         <label for="ledBrightness">${t('led.brightness')}</label>
         <div style="display:flex;gap:8px;align-items:center">
           <input type="range" id="ledBrightness" min="0" max="255" value="${c.brightness}" ${dis} style="flex:1">
-          <span id="ledBrightnessVal" style="min-width:3em;text-align:right">${c.brightness}</span>
+          <span id="ledBrightnessVal" style="min-width:3em;text-align:end">${c.brightness}</span>
         </div>
         <label for="ledPowerLimit">${t('led.power_limit')}</label>
         <div>

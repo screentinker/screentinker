@@ -289,6 +289,20 @@ function cssUrl(url) {
   return String(url == null ? '' : url).replace(/[()'"\\;\s]/g, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'));
 }
 
+/*
+ * Right-to-left text (Arabic, Hebrew, Persian, Urdu) on a screen. The element keeps its own
+ * text-align; dir="auto" only lets the browser order the characters, so a sentence ending in "!"
+ * or a number reads correctly instead of having its punctuation jump to the wrong end. Added only
+ * when the text has right-to-left letters (or a live element is set to such a locale), so every
+ * slide without them renders byte-for-byte as before. Returns a fixed literal, never input.
+ */
+const RTL_CHARS = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const RTL_LOCALE = /^(ar|he|iw|fa|ur|ps|sd|ug|yi|ckb|dv)(-|_|$)/i;
+function rtlDirAttr(text, locale) {
+  if ((typeof text === 'string' && RTL_CHARS.test(text)) || (typeof locale === 'string' && RTL_LOCALE.test(locale))) return ' dir="auto"';
+  return '';
+}
+
 function escapeHtml(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -1747,7 +1761,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
           '-webkit-justify-content:center', 'justify-content:center',
         );
         // security-ok(server-html-interp): css holds the same normalizeSlide values the plain text branch below emits (validated colour, allowlisted font stack, clamped numbers) plus fixed literals; words is escapeHtml'd above
-        return `<div class="e t" style="${css.filter(Boolean).join(';')}">${words}</div>`;
+        return `<div class="e t"${rtlDirAttr(words)} style="${css.filter(Boolean).join(';')}">${words}</div>`;
       }
       const inner = url
         ? `<img class="fit"${cidAttr(url, e.contentId)} src="${escapeHtml(url)}" alt="${words}">`
@@ -1792,7 +1806,8 @@ function renderSlideHtml(rawConfig, opts = {}) {
         if (e.cfg.tz) attrs.push(`data-tz="${escapeHtml(e.cfg.tz)}"`);
         if (e.cfg.locale) attrs.push(`data-loc="${escapeHtml(e.cfg.locale)}"`);
       }
-      return `<div class="e t live" ${attrs.join(' ')} style="${css.filter(Boolean).join(';')}"></div>`;
+      // security-ok(server-html-interp): css holds normalizeSlide values (clamped numbers, validated colour, allowlisted font stack and align); every attrs value is escapeHtml'd or a number above; rtlDirAttr returns a fixed literal
+      return `<div class="e t live"${rtlDirAttr(fields[e.slot], e.cfg.locale)} ${attrs.join(' ')} style="${css.filter(Boolean).join(';')}"></div>`;
     }
 
     if (fieldMarkers && fieldSegments[e.slot]) {
@@ -1804,9 +1819,11 @@ function renderSlideHtml(rawConfig, opts = {}) {
         // The key stays exact: Temp and temp are different fields.
         ? `<span data-ds="${escapeHtml(seg.slug.toLowerCase())}.${escapeHtml(seg.key)}"${seg.fallback ? ` data-ds-fallback="${escapeHtml(seg.fallback)}"` : ''}>${escapeHtml(seg.value)}</span>`
         : escapeHtml(seg.text))).join('');
-      return `<div class="e t" style="${css.filter(Boolean).join(';')}">${marked}</div>`;
+      // security-ok(server-html-interp): css holds normalizeSlide values (clamped numbers, validated colour, allowlisted font stack and align); every piece of marked is escapeHtml'd above; rtlDirAttr returns a fixed literal
+      return `<div class="e t"${rtlDirAttr(marked)} style="${css.filter(Boolean).join(';')}">${marked}</div>`;
     }
-    return `<div class="e t" style="${css.filter(Boolean).join(';')}">${escapeHtml(fields[e.slot] || '')}</div>`;
+    // security-ok(server-html-interp): css holds normalizeSlide values (clamped numbers, validated colour, allowlisted font stack and align); rtlDirAttr returns a fixed literal
+    return `<div class="e t"${rtlDirAttr(fields[e.slot])} style="${css.filter(Boolean).join(';')}">${escapeHtml(fields[e.slot] || '')}</div>`;
   }).map((html, i) => {
     // A condition rides as data on the element; `vh` hides it until (or while) it does not hold.
     const cond = visConds[i];

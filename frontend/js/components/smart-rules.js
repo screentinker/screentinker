@@ -125,10 +125,10 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
       <button class="btn btn-secondary btn-sm" id="smAdd">${t('smart.add_rule')}</button>
       <div id="smDateOpts" style="display:none;flex-wrap:wrap;gap:16px;margin-top:12px;font-size:13px;color:var(--text-secondary)">
         <label>${t('smart.otd.timezone')}
-          <select id="smTz" class="input" style="width:auto;max-width:260px;margin-left:6px"></select>
+          <select id="smTz" class="input" style="width:auto;max-width:260px;margin-inline-start:6px"></select>
         </label>
         <label>${t('smart.otd.fallback')}
-          <select id="smFallback" class="input" style="width:auto;margin-left:6px">
+          <select id="smFallback" class="input" style="width:auto;margin-inline-start:6px">
             ${FALLBACKS.map((f) => `<option value="${f}">${t(`smart.otd.fallback_${f}`)}</option>`).join('')}
           </select>
         </label>
@@ -136,17 +136,17 @@ export async function openSmartRulesModal({ title, initial, saveLabel, onSave, o
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:16px;margin:16px 0;font-size:13px;color:var(--text-secondary)">
         <label>${t('smart.sort')}
-          <select id="smSort" class="input" style="width:auto;margin-left:6px">
+          <select id="smSort" class="input" style="width:auto;margin-inline-start:6px">
             <option value="name">${t('smart.sort_name')}</option>
             <option value="newest">${t('smart.sort_newest')}</option>
             <option value="oldest">${t('smart.sort_oldest')}</option>
           </select>
         </label>
         <label>${t('smart.limit')}
-          <input id="smLimit" type="number" class="input" min="1" max="500" style="width:80px;margin-left:6px">
+          <input id="smLimit" type="number" class="input" min="1" max="500" style="width:80px;margin-inline-start:6px">
         </label>
         <label>${t('smart.image_duration')}
-          <input id="smImage" type="number" class="input" min="1" style="width:70px;margin-left:6px"> ${t('playlist.sec')}
+          <input id="smImage" type="number" class="input" min="1" style="width:70px;margin-inline-start:6px"> ${t('playlist.sec')}
         </label>
       </div>
       <div style="background:var(--bg-input);border-radius:var(--radius);padding:12px;margin-bottom:12px">

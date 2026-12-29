@@ -195,7 +195,7 @@ export function renderWorkspaceSwitcher(me, remoteOrgs = []) {
     const only = list[0];
     container.innerHTML = `
       <div class="workspace-switcher-single">
-        <span class="workspace-switcher-static">${esc(only.name)}</span>
+        <span class="workspace-switcher-static" data-label="${esc(t('nav.group.workspace'))}">${esc(only.name)}</span>
         ${adminIconsHtml(only)}
       </div>
       ${createButtonHtml(me)}`;

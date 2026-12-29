@@ -455,7 +455,7 @@ export function mountResourceLibrary(host, cfg) {
   function folderOptions(selectedId, exclude = new Set()) {
     const opts = [{ id: '', name: rootLabel(), depth: 0 }, ...treeOrder(folders).filter((f) => !exclude.has(f.id)).map((f) => ({ ...f, depth: f.depth + 1 }))];
     return `<fieldset class="lib-dest-list"><legend class="lib-visually-hidden">${esc(t('library.move.legend'))}</legend>
-      ${opts.map((o) => `<label class="lib-dest-opt" style="padding-left:${12 + o.depth * 18}px"><input type="radio" name="${id('dest')}" value="${esc(o.id)}" ${(selectedId || '') === o.id ? 'checked' : ''}><span>${esc(o.name)}</span></label>`).join('')}
+      ${opts.map((o) => `<label class="lib-dest-opt" style="padding-inline-start:${12 + o.depth * 18}px"><input type="radio" name="${id('dest')}" value="${esc(o.id)}" ${(selectedId || '') === o.id ? 'checked' : ''}><span>${esc(o.name)}</span></label>`).join('')}
     </fieldset>`;
   }
 

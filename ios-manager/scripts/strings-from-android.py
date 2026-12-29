@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build ios-manager/Shared/Resources/<lang>.lproj/Localizable.strings from the Android Manager's
 strings (android-admin/app/src/main/res/values*/strings.xml), so both apps say the same thing in the
-same ten languages. Run it after changing those files:
+same eleven languages. Run it after changing those files:
 
     python3 ios-manager/scripts/strings-from-android.py
 
@@ -20,7 +20,7 @@ OUT = os.path.join(ROOT, 'ios-manager', 'Shared', 'Resources')
 
 # Android resource folder -> iOS lproj
 LOCALES = {
-    'values': 'en', 'values-de': 'de', 'values-es': 'es', 'values-fr': 'fr', 'values-hi': 'hi',
+    'values': 'en', 'values-ar': 'ar', 'values-de': 'de', 'values-es': 'es', 'values-fr': 'fr', 'values-hi': 'hi',
     'values-it': 'it', 'values-ja': 'ja', 'values-nl': 'nl', 'values-pt': 'pt', 'values-zh': 'zh-Hans',
 }
 
@@ -32,10 +32,12 @@ SKIP = {'gs_channel', 'gs_shortcut', 'gs_notif_title', 'gs_notif_connecting', 'g
 IOS_ONLY = {
     'server_hosted': {l: 'screentinker.com' for l in LOCALES.values()},
     'done': {
+        'ar': 'تم',
         'en': 'Done', 'de': 'Fertig', 'es': 'Listo', 'fr': 'OK', 'hi': 'हो गया', 'it': 'Fine',
         'ja': '完了', 'nl': 'Gereed', 'pt': 'Concluído', 'zh-Hans': '完成',
     },
     'bc_tap_start': {
+        'ar': 'اضغط على الزر الدائري واختر ScreenTinker ثم "بدء البث". تظهر شاشتك على الشاشة خلال بضع ثوانٍ.',
         'en': 'Tap the round button, choose ScreenTinker, then Start Broadcast. Your screen appears on the screen within a few seconds.',
         'de': 'Tippe auf die runde Taste, wähle ScreenTinker und dann „Übertragung starten“. Dein Bildschirm erscheint nach wenigen Sekunden auf dem Display.',
         'es': 'Toca el botón redondo, elige ScreenTinker y luego Iniciar transmisión. Tu pantalla aparecerá en la pantalla en unos segundos.',
@@ -48,6 +50,7 @@ IOS_ONLY = {
         'zh-Hans': '轻点圆形按钮，选择 ScreenTinker，然后点“开始直播”。几秒钟后你的屏幕就会显示在大屏上。',
     },
     'bc_start_note': {
+        'ar': 'يطلب iOS ذلك في كل مرة: لا يستطيع التطبيق بدء بث الشاشة من تلقاء نفسه.',
         'en': 'iOS asks for this every time: the app cannot start a screen broadcast by itself.',
         'de': 'iOS fragt jedes Mal danach: Die App kann eine Bildschirmübertragung nicht selbst starten.',
         'es': 'iOS lo pide cada vez: la app no puede iniciar una transmisión de pantalla por sí sola.',
@@ -60,6 +63,7 @@ IOS_ONLY = {
         'zh-Hans': 'iOS 每次都会要求这样做：应用无法自行开始屏幕直播。',
     },
     'bc_stop_note': {
+        'ar': 'يمكنك أيضًا الإيقاف من الشريط الأحمر أعلى الهاتف أو من مركز التحكم.',
         'en': 'You can also stop from the red bar at the top of your phone or from Control Center.',
         'de': 'Du kannst auch über die rote Leiste oben auf dem Telefon oder im Kontrollzentrum beenden.',
         'es': 'También puedes detenerlo desde la barra roja en la parte superior o desde el Centro de control.',
@@ -72,6 +76,7 @@ IOS_ONLY = {
         'zh-Hans': '你也可以通过手机顶部的红色栏或控制中心停止。',
     },
     'bc_expired': {
+        'ar': 'لم تبدأ المشاركة في الوقت المحدد. اضغط على "مشاركة شاشتي" من جديد.',
         'en': 'The share was not started in time. Tap Share my screen again.',
         'de': 'Die Freigabe wurde nicht rechtzeitig gestartet. Tippe erneut auf „Meinen Bildschirm teilen“.',
         'es': 'No se inició a tiempo. Toca Compartir mi pantalla otra vez.',
@@ -84,6 +89,7 @@ IOS_ONLY = {
         'zh-Hans': '共享没有及时开始。请再次轻点“共享我的屏幕”。',
     },
     'bc_not_started': {
+        'ar': 'ابدأ المشاركة من تطبيق ScreenTinker Manager، ثم اختر ScreenTinker هنا.',
         'en': 'Start the share from the ScreenTinker Manager app, then choose ScreenTinker here.',
         'de': 'Starte die Freigabe in der App ScreenTinker Manager und wähle dann hier ScreenTinker.',
         'es': 'Inicia el uso compartido desde la app ScreenTinker Manager y luego elige ScreenTinker aquí.',
@@ -96,12 +102,14 @@ IOS_ONLY = {
         'zh-Hans': '请先在 ScreenTinker Manager 应用中开始共享，然后在这里选择 ScreenTinker。',
     },
     'ext_preparing': {
+        'ar': 'جارٍ تجهيز ملفاتك…',
         'en': 'Getting your files ready…', 'de': 'Dateien werden vorbereitet…', 'es': 'Preparando tus archivos…',
         'fr': 'Préparation de vos fichiers…', 'hi': 'आपकी फ़ाइलें तैयार की जा रही हैं…', 'it': 'Preparazione dei file…',
         'ja': 'ファイルを準備しています…', 'nl': 'Bestanden worden klaargezet…', 'pt': 'A preparar os ficheiros…',
         'zh-Hans': '正在准备你的文件…',
     },
     'ext_nothing': {
+        'ar': 'لا توجد صورة أو فيديو للرفع.',
         'en': 'There was no photo or video to upload.', 'de': 'Es gab kein Foto oder Video zum Hochladen.',
         'es': 'No había ninguna foto ni vídeo para subir.', 'fr': 'Aucune photo ni vidéo à envoyer.',
         'hi': 'अपलोड करने के लिए कोई फ़ोटो या वीडियो नहीं था।', 'it': 'Non c’era nessuna foto o video da caricare.',
@@ -109,6 +117,7 @@ IOS_ONLY = {
         'pt': 'Não havia fotografia nem vídeo para enviar.', 'zh-Hans': '没有可上传的照片或视频。',
     },
     'ext_done': {
+        'ar': 'الملفات المرفوعة إلى %2$@: %1$ld. افتح ScreenTinker Manager لاختيار الشاشات.',
         'en': 'Uploaded %1$ld file(s) to %2$@. Open ScreenTinker Manager to choose the screens.',
         'de': '%1$ld Datei(en) auf %2$@ hochgeladen. Öffne ScreenTinker Manager, um die Bildschirme auszuwählen.',
         'es': 'Se subieron %1$ld archivo(s) a %2$@. Abre ScreenTinker Manager para elegir las pantallas.',

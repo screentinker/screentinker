@@ -110,7 +110,7 @@ function renderRemoteOrgBanner() {
   const el = existing || document.createElement('div');
   el.id = 'remoteOrgBanner';
   el.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;' +
-    'border-left:3px solid var(--warning,#f59e0b);background:var(--bg-card);' +
+    'border-inline-start:3px solid var(--warning,#f59e0b);background:var(--bg-card);' +
     'padding:8px 12px;margin:0 0 12px;font-size:12px;border-radius:0 4px 4px 0';
   const name = String(org.name || '').replace(/[&<>"]/g, '');
   el.innerHTML = `
@@ -124,7 +124,7 @@ function renderRemoteOrgBanner() {
     <span style="color:var(--text-muted)">${org.writable
       ? esc(t('app.remote.writable'))
       : esc(t('app.remote.read_only'))}</span>
-    <button id="leaveRemoteOrg" class="btn btn-secondary btn-sm" style="margin-left:auto">
+    <button id="leaveRemoteOrg" class="btn btn-secondary btn-sm" style="margin-inline-start:auto">
       ${esc(t('app.remote.back'))}</button>`;
   if (!existing) host.appendChild(el);
   el.querySelector('#leaveRemoteOrg').onclick = () => { clearRemoteOrg(); window.location.reload(); };
@@ -141,7 +141,7 @@ installReadonlyToast();
 
 const app = document.getElementById('app');
 const sidebar = document.querySelector('.sidebar');
-// The sidebar offset lives on .main-wrapper (margin-left: var(--sidebar-width)), NOT on
+// The sidebar offset lives on .main-wrapper (margin-inline-start: var(--sidebar-width)), NOT on
 // #app. The sidebar-hidden routes (login, onboarding, no-workspace, change-password) must
 // zero THIS margin, or the content stays pushed right by the sidebar width and reads as
 // off-centre. Toggling #app's own margin (as this used to) did nothing once #app was
@@ -647,7 +647,7 @@ function route() {
         return;
       }
       sidebar.style.display = 'none';
-      if (mainWrapper) mainWrapper.style.marginLeft = '0';
+      if (mainWrapper) mainWrapper.style.marginInlineStart = '0';
       const mb = document.getElementById('mobileMenuBtn');
       if (mb) mb.style.display = 'none';
       currentView = forcePasswordChange;
@@ -671,7 +671,7 @@ function route() {
     if (hash === '#/no-workspace') {
       if (!hasNoAccessibleWorkspace(u)) { window.location.hash = '#/'; return; }
       sidebar.style.display = 'none';
-      if (mainWrapper) mainWrapper.style.marginLeft = '0';
+      if (mainWrapper) mainWrapper.style.marginInlineStart = '0';
       const mb = document.getElementById('mobileMenuBtn');
       if (mb) mb.style.display = 'none';
       currentView = noWorkspace;
@@ -720,7 +720,7 @@ function route() {
     if (guideHash === '#/add-screen' && !simpleHome.simpleCanChange(getCurrentUser())) { window.location.hash = '#/'; return; }
     simpleHome.removeBackBar();
     sidebar.style.display = 'none';
-    if (mainWrapper) mainWrapper.style.marginLeft = '0';
+    if (mainWrapper) mainWrapper.style.marginInlineStart = '0';
     currentView = onboarding;
     const replaces = guideHash === '#/add-screen' ? (new URLSearchParams(hash.split('?')[1] || '').get('replaces') || null) : null;
     onboarding.render(app, { mode: guideHash === '#/add-screen' ? 'add' : 'first', replaces });
@@ -732,7 +732,7 @@ function route() {
   // and an exact comparison meant the login view was never rendered for either.
   if (isLoginRoute || isResetRoute) {
     sidebar.style.display = 'none';
-    if (mainWrapper) mainWrapper.style.marginLeft = '0';
+    if (mainWrapper) mainWrapper.style.marginInlineStart = '0';
     const mb = document.getElementById('mobileMenuBtn');
     if (mb) mb.style.display = 'none';
     currentView = login;
@@ -753,7 +753,7 @@ function route() {
     }
     document.documentElement.classList.remove('nav-pending');
     sidebar.style.display = 'none';
-    if (mainWrapper) mainWrapper.style.marginLeft = '0';
+    if (mainWrapper) mainWrapper.style.marginInlineStart = '0';
     const smb = document.getElementById('mobileMenuBtn');
     if (smb) smb.style.display = 'none';
     updateSidebarUser(); // banners (trial, billing, verify) and the view switch stay in step
@@ -769,13 +769,13 @@ function route() {
   if (isSimpleMode()) {
     // 3.0 Simple view on any other page: no sidebar, and a bar with the way home (simple-home.js).
     sidebar.style.display = 'none';
-    if (mainWrapper) mainWrapper.style.marginLeft = '0';
+    if (mainWrapper) mainWrapper.style.marginInlineStart = '0';
     if (mb) mb.style.display = 'none';
     simpleHome.mountBackBar();
   } else {
     simpleHome.removeBackBar();
     sidebar.style.display = '';
-    if (mainWrapper) mainWrapper.style.marginLeft = '';
+    if (mainWrapper) mainWrapper.style.marginInlineStart = '';
     if (mb) mb.style.display = '';
   }
 

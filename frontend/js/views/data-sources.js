@@ -224,7 +224,7 @@ function imageStatusLine(ds) {
   const line = t('data_sources.images_line', { n: Number(st.images) || 0 });
   if (!errs.length) return `<div class="ds-card-sub" style="margin:4px 0 0">${esc(line)}</div>`;
   return `<div class="ds-card-error" role="status" style="background:rgba(202,138,4,.12);border-color:rgba(202,138,4,.4)">
-    ${esc(line)} ${esc(t('data_sources.images_warn'))}<ul style="margin:4px 0 0;padding-left:18px">${errs.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
+    ${esc(line)} ${esc(t('data_sources.images_warn'))}<ul style="margin:4px 0 0;padding-inline-start:18px">${errs.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
 }
 
 function renderDataSourceCard(ds) {

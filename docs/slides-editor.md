@@ -240,7 +240,7 @@ renders exactly as before.
 - **Field values it reads.** Dates and times: ISO 8601 (with or without an offset), `DD.MM.YYYY`
   with an optional `HH:MM`, a bare `HH:MM` (today), Unix seconds. A date without a time means the
   start of that day. Numbers take a decimal point or comma. Text compares without case and without
-  surrounding spaces. Weekdays: names in every dashboard language, long or short (`Montag`, `Mo`,
+  surrounding spaces. Weekdays: names in every dashboard language except Arabic, long or short (`Montag`, `Mo`,
   `lundi`), ISO numbers (1 = Monday, 7 = Sunday), lists (`Mo, Mi`), ranges (`Mo-Fr`, also across
   the weekend: `Fr-Mo`) or a date (that date's weekday).
 - **When the data is missing or unreadable**, each condition has its own choice: hide the element

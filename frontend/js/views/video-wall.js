@@ -265,7 +265,7 @@ async function renderWallEditor(container, wallId) {
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">
         <strong style="font-size:14px">${t('wall.live')}</strong>
         <span style="font-size:12px;color:var(--text-muted)">${t('wall.live_help')}</span>
-        <label style="margin-left:auto;font-size:12px;display:flex;align-items:center;gap:6px"><input type="checkbox" id="wallLiveAuto" checked> ${t('wall.live_auto')}</label>
+        <label style="margin-inline-start:auto;font-size:12px;display:flex;align-items:center;gap:6px"><input type="checkbox" id="wallLiveAuto" checked> ${t('wall.live_auto')}</label>
         <button class="btn btn-sm" id="wallLiveRefresh">${t('wall.live_refresh')}</button>
       </div>
       <div id="wallLive" style="max-width:1200px"></div>
@@ -290,7 +290,7 @@ async function renderWallEditor(container, wallId) {
             <option value="">${t('wall.no_playlist')}</option>
             ${(playlists || []).map(p => `<option value="${esc(p.id)}" ${p.id === wall.playlist_id ? 'selected' : ''}>${esc(p.name)}${p.status === 'draft' ? ' (draft)' : ''}</option>`).join('')}
           </select>
-          <button class="btn btn-primary btn-sm" id="setPlaylistBtn" ${canWrite() ? '' : 'hidden'} style="margin-left:8px">${t('wall.set_playlist')}</button>
+          <button class="btn btn-primary btn-sm" id="setPlaylistBtn" ${canWrite() ? '' : 'hidden'} style="margin-inline-start:8px">${t('wall.set_playlist')}</button>
         </div>
 
         <!-- Wall layouts: zones on the wall itself (server/lib/wall-layout.js), each on the shared
@@ -546,7 +546,7 @@ async function renderWallEditor(container, wallId) {
         <div class="wall-screen-meta">
           <span class="status-dot ${s.device_status}" style="display:inline-block"></span>
           <span style="font-size:10px;color:var(--text-muted)">${Math.round(s.w)}×${Math.round(s.h)}</span>
-          ${(s.rotation || 0) !== 0 ? `<span class="wall-screen-rot" title="${esc(rotationLabel(s.rotation))}" style="font-size:10px;color:var(--accent);margin-left:4px">⟳${s.rotation}°</span>` : ''}
+          ${(s.rotation || 0) !== 0 ? `<span class="wall-screen-rot" title="${esc(rotationLabel(s.rotation))}" style="font-size:10px;color:var(--accent);margin-inline-start:4px">⟳${s.rotation}°</span>` : ''}
         </div>
         ${renderNoteFor(s.device_id) ? `<div class="wall-screen-rendernote" style="font-size:9px;color:var(--warning,#e0a800);margin-top:2px;line-height:1.2">${esc(renderNoteFor(s.device_id))}</div>` : ''}
       </div>
@@ -583,7 +583,7 @@ async function renderWallEditor(container, wallId) {
     el.innerHTML = `
       <div class="wall-player-label">
         <span style="font-weight:600">${t('wall.player_badge')}</span>
-        <span style="font-size:10px;color:rgba(255,255,255,0.7);margin-left:8px">${Math.round(player.w)}×${Math.round(player.h)}</span>
+        <span style="font-size:10px;color:rgba(255,255,255,0.7);margin-inline-start:8px">${Math.round(player.w)}×${Math.round(player.h)}</span>
       </div>
       ${resizeHandlesHtml()}
     `;
@@ -1054,7 +1054,7 @@ async function renderWallEditor(container, wallId) {
           <span style="width:10px;height:10px;border-radius:2px;background:${zoneColor(i)}"></span>
           <strong style="font-size:12px">${esc(z.name || t('layout.zone_n', { n: i + 1 }))}</strong>
           <span style="font-size:11px;color:var(--text-muted)">${esc(t('wall.zone_loop', { s: totals[i] }))}</span>
-          <button class="btn btn-sm wz-hold" ${canWrite() ? '' : 'hidden'} data-zone="${esc(z.id)}" style="margin-left:auto;padding:2px 8px;font-size:11px">${esc(t('wall.zone_add_hold'))}</button>
+          <button class="btn btn-sm wz-hold" ${canWrite() ? '' : 'hidden'} data-zone="${esc(z.id)}" style="margin-inline-start:auto;padding:2px 8px;font-size:11px">${esc(t('wall.zone_add_hold'))}</button>
         </div>
         ${items.filter(it => it.zone_id === z.id).map(row).join('') || `<p style="font-size:11px;color:var(--text-muted);margin:0">${esc(t('wall.zone_empty'))}</p>`}`).join('')}
       ${items.some(it => !valid.has(it.zone_id)) ? `

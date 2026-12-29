@@ -319,7 +319,7 @@ function renderBody() {
     </tr></thead><tbody>
       ${data.groups.map((g) => `
       <tr>
-        <td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(/^#[0-9A-Fa-f]{6}$/.test(g.color || '') ? g.color : '#3B82F6')};margin-right:6px"></span>${esc(g.name)}</td>
+        <td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(/^#[0-9A-Fa-f]{6}$/.test(g.color || '') ? g.color : '#3B82F6')};margin-inline-end:6px"></span>${esc(g.name)}</td>
         <td>${esc(tn('os_updates.members_count', Number(g.members) || 0, { capable: Number(g.capable_members) || 0 }))}</td>
         <td>${g.os_update_policy ? esc(policyLabel(g.os_update_policy)) : `<span style="color:var(--text-muted)">${esc(t('os_updates.policy.inherit_workspace'))}</span>`}
           ${g.os_update_time ? `<span style="color:var(--text-muted);font-size:12px">${esc(t('os_updates.at_time', { time: g.os_update_time }))}</span>` : ''}</td>

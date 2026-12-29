@@ -802,7 +802,7 @@ async function openSettingsModal(refresh) {
 function supportedTimezones() {
   try { return Intl.supportedValuesOf('timeZone') || []; } catch { return []; }
 }
-const COMMON_LOCALES = ['en', 'en-GB', 'en-US', 'de', 'de-CH', 'es', 'fr', 'it', 'ja', 'nl', 'pt', 'pt-BR', 'zh', 'hi'];
+const COMMON_LOCALES = ['en', 'en-GB', 'en-US', 'de', 'de-CH', 'es', 'fr', 'it', 'ja', 'nl', 'pt', 'pt-BR', 'zh', 'hi', 'ar'];
 
 function toHexColor(v) {
   const s = String(v || '');

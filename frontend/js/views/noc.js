@@ -346,7 +346,7 @@ function detailHtml(data) {
     h.disk_free_bytes != null ? kv(t('noc.kv.disk_free'), h.disk_total_bytes ? t('noc.kv.a_of_b', { a: fmtBytes(h.disk_free_bytes), b: fmtBytes(h.disk_total_bytes) }) : fmtBytes(h.disk_free_bytes)) : '',
   ].filter(Boolean).join('') : '';
   const sd = selectedData && selectedData.id === n.id ? selectedData : null;
-  const TDS = 'padding:4px 8px;border-bottom:1px solid var(--border);font-size:12px;text-align:left';
+  const TDS = 'padding:4px 8px;border-bottom:1px solid var(--border);font-size:12px;text-align:start';
   // Optional columns appear only when some row can fill them; a fleet that reports nothing gets
   // no column of dashes, and a playlist column with no titles is left out.
   const has = (k) => !!(sd && sd.screens.some((d) => d[k] != null && d[k] !== ''));
@@ -374,7 +374,7 @@ function detailHtml(data) {
     : (sd ? `<p style="font-size:12px;color:var(--text-muted)">${sd.error ? esc(sd.error) : esc(t('noc.no_screens_node'))}</p>` : `<p style="font-size:12px;color:var(--text-muted)">${esc(t('noc.loading_screens'))}</p>`);
   const alertRows = sd && sd.alerts && sd.alerts.length ? `
     <h4 style="margin:12px 0 4px;font-size:13px">${esc(t('noc.last_alerts'))}</h4>
-    <ul style="font-size:12px;margin:0;padding-left:18px">${sd.alerts.map((a) => `<li>${esc(a.metric)} <span style="color:var(--text-muted)">(${esc(a.severity || '')}${a.device ? `, ${esc(a.device)}` : ''}) ${esc(t('noc.alert_ago', { age: ageLabel(Math.max(0, Math.floor(Date.now() / 1000) - (a.opened_at || 0))) }))}${a.closed_at ? `, ${esc(t('noc.alert_closed'))}` : ''}</span></li>`).join('')}</ul>` : '';
+    <ul style="font-size:12px;margin:0;padding-inline-start:18px">${sd.alerts.map((a) => `<li>${esc(a.metric)} <span style="color:var(--text-muted)">(${esc(a.severity || '')}${a.device ? `, ${esc(a.device)}` : ''}) ${esc(t('noc.alert_ago', { age: ageLabel(Math.max(0, Math.floor(Date.now() / 1000) - (a.opened_at || 0))) }))}${a.closed_at ? `, ${esc(t('noc.alert_closed'))}` : ''}</span></li>`).join('')}</ul>` : '';
   return `
     <h3 style="margin-top:0">${esc(n.name || short(n.id))} <span style="color:var(--text-muted);font-size:12px;font-weight:normal">${esc(n.id)} · ${esc(n === data.self && (n.roles || []).length ? n.roles.join(' · ') : roleOf(n, n === data.self ? 'self' : n.kind, data))}</span></h3>
     ${counts}

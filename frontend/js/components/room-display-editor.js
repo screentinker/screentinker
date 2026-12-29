@@ -16,7 +16,7 @@ let cfg = {};
 
 // The room display page's languages (server lib/rooms/strings.js), each named in itself.
 const PAGE_LANGUAGES = [['en', 'English'], ['de', 'Deutsch'], ['nl', 'Nederlands'], ['fr', 'Français'], ['es', 'Español'],
-  ['pt', 'Português'], ['it', 'Italiano'], ['ja', '日本語'], ['zh', '中文'], ['hi', 'हिन्दी']];
+  ['pt', 'Português'], ['it', 'Italiano'], ['ja', '日本語'], ['zh', '中文'], ['hi', 'हिन्दी'], ['ar', 'العربية']];
 
 const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) { return 'UTC'; } };
 

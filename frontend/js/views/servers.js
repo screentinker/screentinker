@@ -82,7 +82,7 @@ const idBadge = (id) => (id
  * Every other view wraps a table in `.table-wrap` (which supplies only horizontal scroll) and
  * styles it inline. Matching that is what makes this screen look like the rest of the app.
  */
-const TH = 'padding:8px;text-align:left;color:var(--text-muted);font-weight:600;white-space:nowrap';
+const TH = 'padding:8px;text-align:start;color:var(--text-muted);font-weight:600;white-space:nowrap';
 const TD = 'padding:8px;vertical-align:middle';
 const TABLE_S = 'width:100%;border-collapse:collapse;font-size:13px;min-width:520px';
 const ROW = 'border-bottom:1px solid var(--border)';
@@ -101,11 +101,11 @@ const table = (headers, rowsHtml, empty = t('servers.nothing_to_show')) => `
 function statusCell(d) {
   const ui = STATUS_UI[d.status] || STATUS_UI.unknown;
   return `
-    <span class="status-dot" style="background:${ui.dot};display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px"></span>
+    <span class="status-dot" style="background:${ui.dot};display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:6px"></span>
     <span>${esc(t(ui.label))}</span>
     <!-- ⚠️ The age sits on EVERY row, not only stale ones: a green dot from ninety minutes ago is a
          lie by omission, and the reader has no other way to tell. -->
-    <span style="color:var(--text-muted);font-size:11px;margin-left:6px">${esc(ago(d.asOfAgeSec))}</span>`;
+    <span style="color:var(--text-muted);font-size:11px;margin-inline-start:6px">${esc(ago(d.asOfAgeSec))}</span>`;
 }
 
 function nodeCard(n) {
@@ -249,7 +249,7 @@ export async function render(container) {
         <span style="color:var(--text-muted);font-size:12px">
           ${esc(t('servers.name_from_hostname'))}</span>` : ''}
       ${isOwner ? `
-        <button class="btn btn-secondary btn-sm" id="renameSelfBtn" style="margin-left:auto">
+        <button class="btn btn-secondary btn-sm" id="renameSelfBtn" style="margin-inline-start:auto">
           ${esc(t('servers.rename'))}</button>` : ''}
     </div>
     <div id="renameSelfPanel"></div>
@@ -588,7 +588,7 @@ async function renderClients(panel) {
         <div style="border:1px solid var(--border);border-radius:6px;padding:10px">
           <label style="display:block;font-size:13px;margin-bottom:8px">
             ${esc(t('servers.into_workspace'))}
-            <select class="input" data-send-ws style="max-width:280px;margin-left:8px">
+            <select class="input" data-send-ws style="max-width:280px;margin-inline-start:8px">
               ${spaces.map((o) => `<option value="${esc(o.workspaceId || '')}">${esc(o.name)}</option>`).join('')}
             </select>
           </label>
@@ -799,9 +799,9 @@ async function renderTopology(panel) {
     kids.forEach((k, i) => {
       const last = i === kids.length - 1;
       const dot = k.freshness
-        ? `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${FRESHDOT[k.freshness] || FRESHDOT.unknown};margin-right:6px"></span>`
+        ? `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${FRESHDOT[k.freshness] || FRESHDOT.unknown};margin-inline-end:6px"></span>`
         // A relayed node's health is its own server's business; what this node knows is the route.
-        : '<span style="display:inline-block;width:8px;margin-right:6px"></span>';
+        : '<span style="display:inline-block;width:8px;margin-inline-end:6px"></span>';
       treeLines.push(`<div style="white-space:pre;line-height:1.7">` +
         `<span style="color:var(--text-muted)">${prefix}${last ? '└─ ' : '├─ '}</span>` +
         `${dot}<code>${esc(String(k.id).slice(0, 8))}</code>` +
@@ -841,7 +841,7 @@ async function renderTopology(panel) {
           // Unassigned edges are visible to instance owners only; saying so beats a blank cell.
           : `<span style="color:var(--text-muted);font-style:italic">${esc(t('servers.unassigned'))}</span>`}</td>
         <td style="${TD}">
-          <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${colour};margin-right:6px"></span>${esc(word)}</td>
+          <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${colour};margin-inline-end:6px"></span>${esc(word)}</td>
         <td style="${TD}">${esc(e.peerVersion || '—')}
           ${skew ? `<span class="corp-chip corp-chip-hq">${esc(t('servers.skew'))}</span>` : ''}</td>
         <td style="${TD};font-size:12px">${esc((e.grant || []).join(', ') || t('servers.nothing'))}</td>
@@ -964,7 +964,7 @@ function renderMintPanel(host, caps) {
           <label style="display:block;margin-bottom:6px;font-size:13px">
             <input type="checkbox" value="${id}" ${i === 0 ? 'checked' : ''}>
             <strong>${esc(t(summary))}</strong>
-            ${warn ? `<div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t(warn))}</div>` : ''}
+            ${warn ? `<div style="margin-inline-start:22px;color:var(--text-muted);font-size:11px">${esc(t(warn))}</div>` : ''}
           </label>`).join('')}
         <!-- Scale-out C2 (docs/scale-out.md). A ROLE this server takes on, not data it receives, so
              it sits apart from the grant list: only meaningful with the copy above, and only DOES
@@ -972,14 +972,14 @@ function renderMintPanel(host, caps) {
         <label id="terminatesPlayers" style="display:block;margin:10px 0 0 22px;font-size:13px;opacity:.55">
           <input type="checkbox" value="terminates-players" disabled>
           <strong>${esc(t('servers.role_players'))}</strong>
-          <div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.role_players_hint'))}</div>
+          <div style="margin-inline-start:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.role_players_hint'))}</div>
         </label>
         <!-- Scale-out C3 (docs/scale-out.md). Disk this server agrees to spend; the authority for the
              data is the copy above. -->
         <label id="cachesContent" style="display:block;margin:6px 0 0 22px;font-size:13px;opacity:.55">
           <input type="checkbox" value="caches-content" disabled>
           <strong>${esc(t('servers.role_cache'))}</strong>
-          <div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.role_cache_hint'))}</div>
+          <div style="margin-inline-start:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.role_cache_hint'))}</div>
         </label>
       </div>
       <button class="btn btn-primary btn-sm" id="mintBtn">${esc(t('servers.mint_btn'))}</button>
@@ -999,12 +999,12 @@ function renderMintPanel(host, caps) {
       <label style="display:block;margin:10px 0 0;font-size:13px">
         <input type="checkbox" id="joinCache" checked>
         <strong>${esc(t('servers.join_cache'))}</strong>
-        <div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.join_cache_hint'))}</div>
+        <div style="margin-inline-start:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.join_cache_hint'))}</div>
       </label>
       <label style="display:block;margin:6px 0 0;font-size:13px">
         <input type="checkbox" id="joinPlayers">
         <strong>${esc(t('servers.role_players'))}</strong>
-        <div style="margin-left:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.join_players_hint'))}</div>
+        <div style="margin-inline-start:22px;color:var(--text-muted);font-size:11px">${esc(t('servers.join_players_hint'))}</div>
       </label>
       <button class="btn btn-secondary btn-sm" id="joinBtn" style="margin-top:12px">${esc(t('servers.join_btn'))}</button>
       <div id="joinOut" style="margin-top:8px"></div>
@@ -1095,7 +1095,7 @@ async function renderScopeBox(panel) {
       <label style="display:block;margin-bottom:8px;font-size:13px">
         <input type="checkbox" id="shareAll">
         ${esc(t('servers.scope_all'))}
-        <div style="margin-left:22px;color:var(--text-muted);font-size:11px">
+        <div style="margin-inline-start:22px;color:var(--text-muted);font-size:11px">
           ⚠️ ${esc(t('servers.scope_all_hint'))}
         </div>
       </label>` : `
@@ -1184,7 +1184,7 @@ function writeGrantBlock(u, caps) {
           ${esc(t('servers.wg.budget_label'))}
           <input class="input" type="number" min="1" step="1" data-wbudget
                  value="${hasBudget ? Math.max(1, Math.round(u.writeBytesBudget / (1024 ** 3))) : ''}"
-                 placeholder="${esc(t('servers.wg.budget_ph'))}" style="max-width:120px;margin-left:8px"> GB
+                 placeholder="${esc(t('servers.wg.budget_ph'))}" style="max-width:120px;margin-inline-start:8px"> GB
         </label>
         <!-- ⚠️ Says why the number is compulsory. An operator asked only "whose screens" answers
              "how much of my disk" by default, and the default would be all of it. -->

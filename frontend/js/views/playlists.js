@@ -305,12 +305,12 @@ function drawPlaylistCards(box, filtered, h) {
             ${/* #714: admin-only playlist — a content manager can see it but not change it. */ ''}
             ${p.admin_locked ? `<span title="${esc(t('playlist.admin_lock.tip'))}" style="font-size:10px;padding:2px 6px;border-radius:4px;background:#3f2d1e;color:#fbbf24">🔒 ${esc(t('playlist.admin_lock.badge'))}</span>` : ''}
           </div>
-          <div style="font-size:12px;color:var(--text-muted);white-space:nowrap;margin-left:12px">${p.smart_rules ? t('smart.by_rules') : tn('playlist.item_count', p.item_count)}</div>
+          <div style="font-size:12px;color:var(--text-muted);white-space:nowrap;margin-inline-start:12px">${p.smart_rules ? esc(t('smart.by_rules')) : esc(tn('playlist.item_count', Number(p.item_count) || 0))}</div>
         </div>
         ${p.description ? `<div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;line-height:1.4">${esc(p.description)}</div>` : ''}
         <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted)">
           <span>${t('playlist.created_at', { date: formatDate(p.created_at) })}</span>
-          ${p.display_count ? `<span>${tn('playlist.display_count', p.display_count)}</span>` : ''}
+          ${p.display_count ? `<span>${esc(tn('playlist.display_count', Number(p.display_count) || 0))}</span>` : ''}
           ${/* ⚠️ "Paused", not "Not used": head office's playlist plays where this one would, and the
                 store must not delete it thinking nothing needs it (critique R13). */ ''}
           ${!p.display_count && p.paused_count ? `<span title="${esc(t('corp.tip.paused'))}" style="color:var(--warning)">${esc(tn('corp.badge.paused', p.paused_count))}</span>` : ''}
@@ -627,7 +627,7 @@ function renderDetailContent(container, playlist) {
             <span class="playlist-source-description">${esc(t('playlist.generated_from_slides'))}</span>
             ${isPageHiddenNow('slides') ? '' : `<a class="btn btn-secondary btn-sm" href="#/slides?deck=${esc(encodeURIComponent(playlist.source_deck_id))}">${esc(t('playlist.go_to_slides'))}</a>`}
           </aside>` : ''}
-          ${playlist.display_count ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px">${tn('playlist.assigned_to', playlist.display_count)}</div>` : ''}
+          ${playlist.display_count ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px">${esc(tn('playlist.assigned_to', Number(playlist.display_count) || 0))}</div>` : ''}
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -635,7 +635,7 @@ function renderDetailContent(container, playlist) {
              above; publishing removes the banner and this row moves up into its place, so whatever
              is rightmost here ends up under the cursor that just clicked Publish. A quick double
              click used to land on Delete. Keep the destructive button at the other end. -->
-        <button class="btn btn-secondary" id="deletePlaylistBtn" style="color:var(--danger);margin-right:8px">${t('playlist.delete_playlist')}</button>
+        <button class="btn btn-secondary" id="deletePlaylistBtn" style="color:var(--danger);margin-inline-end:8px">${t('playlist.delete_playlist')}</button>
         <button class="btn btn-secondary" id="previewPlaylistBtn">${t('widget.preview')}</button>
         ${/* #714: only a workspace admin sees the lock toggle. */ ''}
         ${adminCanLock ? `<button class="btn btn-secondary" id="adminLockBtn" title="${esc(t('playlist.admin_lock.tip'))}">${playlist.admin_locked ? '🔒 ' + esc(t('playlist.admin_lock.unlock')) : '🔓 ' + esc(t('playlist.admin_lock.lock'))}</button>` : ''}
@@ -1116,7 +1116,7 @@ async function editConditionModal(ids, parsed) {
       if (q.length < 2) { geoResults.innerHTML = ''; return; }
       try {
         const rows = await api.get(`/devices/geocode?q=${encodeURIComponent(q)}`);
-        geoResults.innerHTML = rows.map((r, i) => `<button type="button" class="btn btn-secondary btn-sm" data-geo-i="${i}" style="text-align:left">${esc([r.name, r.region, r.country].filter(Boolean).join(', '))}</button>`).join('');
+        geoResults.innerHTML = rows.map((r, i) => `<button type="button" class="btn btn-secondary btn-sm" data-geo-i="${i}" style="text-align:start">${esc([r.name, r.region, r.country].filter(Boolean).join(', '))}</button>`).join('');
         geoResults.querySelectorAll('[data-geo-i]').forEach((b) => b.addEventListener('click', () => {
           const r = rows[Number(b.dataset.geoI)];
           geoPoint = { lat: r.latitude, lon: r.longitude, label: [r.name, r.region, r.country].filter(Boolean).join(', ') };

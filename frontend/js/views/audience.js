@@ -125,7 +125,7 @@ async function loadScreens() {
     <tr style="border-bottom:1px solid var(--border)">
       <td style="padding:8px;min-width:96px;overflow-wrap:break-word">${esc(x.name || x.id)}</td>
       <td style="padding:8px;color:var(--text-muted);font-size:12px">${extra}</td>
-      <td style="padding:8px;text-align:right;white-space:nowrap">
+      <td style="padding:8px;text-align:end;white-space:nowrap">
         <label style="display:inline-flex;gap:6px;align-items:center;font-size:13px">
           <input type="checkbox" data-aud-kind="${kind}" data-aud-id="${esc(x.id)}" ${x.enabled ? 'checked' : ''} ${manage && !off ? '' : 'disabled'}>
           ${t('audience.count_here')}
@@ -180,7 +180,7 @@ async function loadReport() {
   if (!r.overall.observed_minutes && !r.overall.arrivals) { box.innerHTML = `<div class="empty-state"><p>${t('audience.no_data')}</p></div>`; return; }
   const o = r.overall;
   const th = (txt, right) => `<th style="padding:8px;text-align:${right ? 'right' : 'left'};color:var(--text-muted)">${txt}</th>`;
-  const td = (txt, right) => `<td style="padding:8px${right ? ';text-align:right' : ''}">${txt}</td>`;
+  const td = (txt, right) => `<td style="padding:8px${right ? ';text-align:end' : ''}">${txt}</td>`;
   box.innerHTML = `
     <div class="info-grid" style="margin-bottom:16px">
       <div class="info-card"><div class="info-card-label">${t('audience.impressions')}</div><div class="info-card-value">${fmtNum(o.impressions)}</div></div>

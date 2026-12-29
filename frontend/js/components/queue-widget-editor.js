@@ -29,7 +29,7 @@ export async function mountQueueEditor(box, config = {}, { get }) {
       <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
         <span style="font-size:13px">${esc(t('queue.widget.volume'))}</span>
         <input type="range" id="wQueueVol" min="0" max="100" step="5" value="${esc(vol)}" style="flex:1">
-        <span id="wQueueVolOut" style="font-size:13px;width:44px;text-align:right">${esc(vol)}%</span>
+        <span id="wQueueVolOut" style="font-size:13px;width:44px;text-align:end">${esc(vol)}%</span>
       </div>
       <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${esc(t('queue.widget.chime_hint'))}</div>
     </div>`;

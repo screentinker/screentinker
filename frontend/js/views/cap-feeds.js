@@ -64,7 +64,7 @@ function scopeSummary(f) {
 function feedCard(f) {
   const live = f.live_count > 0;
   return `
-  <div class="corp-card" data-id="${esc(f.id)}" style="margin-bottom:12px;padding:16px;border-left:4px solid ${live ? '#dc2626' : (f.last_error ? '#ca8a04' : 'var(--border)')}">
+  <div class="corp-card" data-id="${esc(f.id)}" style="margin-bottom:12px;padding:16px;border-inline-start:4px solid ${live ? '#dc2626' : (f.last_error ? '#ca8a04' : 'var(--border)')}">
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
       <div style="min-width:0">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">

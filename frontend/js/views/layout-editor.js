@@ -122,7 +122,7 @@ function renderLayoutCard(layout, isTemplate) {
           ? `<button class="btn btn-primary btn-sm" ${canWrite() ? '' : 'hidden'} data-use-template="${layout.id}">${t('layout.use_template')}</button>`
           : `<button class="btn btn-secondary btn-sm" data-edit-layout="${layout.id}">${t('common.edit')}</button>`
         }
-        <button class="btn btn-danger btn-sm" ${canWrite() ? '' : 'hidden'} data-delete-layout="${layout.id}" data-layout-name="${esc(layout.name)}" style="margin-left:4px">${t('common.delete')}</button>
+        <button class="btn btn-danger btn-sm" ${canWrite() ? '' : 'hidden'} data-delete-layout="${layout.id}" data-layout-name="${esc(layout.name)}" style="margin-inline-start:4px">${t('common.delete')}</button>
       </div>
     </div>
   `;

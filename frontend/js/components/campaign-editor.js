@@ -58,7 +58,7 @@ export function campaignBannerHtml(playlist) {
   if (!screens) return '';
   const simple = screens.filter((s) => !s.full);
   return `
-    <div id="campaignBanner" style="background:var(--bg-card);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--radius);padding:10px 14px;margin-bottom:12px;font-size:13px">
+    <div id="campaignBanner" style="background:var(--bg-card);border:1px solid var(--border);border-inline-start:3px solid var(--accent);border-radius:var(--radius);padding:10px 14px;margin-bottom:12px;font-size:13px">
       <div style="font-weight:600;margin-bottom:2px">${esc(t('campaign.banner_title'))}</div>
       <div style="color:var(--text-muted)">${esc(screens.length ? tn('campaign.banner_screens', screens.length) : t('campaign.banner_no_screens'))}</div>
       ${simple.length ? `<div style="color:var(--warning);margin-top:4px">${esc(tn('campaign.banner_simple', simple.length))} ${esc(simple.slice(0, 6).map((s) => s.name).join(', '))}${simple.length > 6 ? '…' : ''}</div>

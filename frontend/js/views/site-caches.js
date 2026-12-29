@@ -56,7 +56,7 @@ function stat(label, value) {
 function card(c) {
   const s = status(c);
   const hitRate = c.hit_rate == null ? '—' : `${Math.round(c.hit_rate * 100)}%`;
-  return `<div class="corp-card" data-id="${esc(c.id)}" style="padding:16px;border-left:4px solid ${s.color}">
+  return `<div class="corp-card" data-id="${esc(c.id)}" style="padding:16px;border-inline-start:4px solid ${s.color}">
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
       <div style="min-width:0">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><strong>${esc(c.name)}</strong>

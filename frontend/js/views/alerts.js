@@ -36,7 +36,7 @@ function target(c) {
 }
 
 function card(c) {
-  return `<div class="corp-card" data-id="${esc(c.id)}" style="margin-bottom:12px;padding:16px;border-left:4px solid ${c.last_error ? '#ca8a04' : 'var(--border)'}">
+  return `<div class="corp-card" data-id="${esc(c.id)}" style="margin-bottom:12px;padding:16px;border-inline-start:4px solid ${c.last_error ? '#ca8a04' : 'var(--border)'}">
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
       <div style="min-width:0">
         <div style="display:flex;gap:8px;align-items:center"><strong>${esc(c.name)}</strong>
@@ -65,7 +65,7 @@ async function mountEmergencyCard(host) {
   if (!host.isConnected) return;
   const live = st && Array.isArray(st.live) ? st.live : [];
   const admin = !!(st && st.can_raise) && canWrite('admin');
-  host.innerHTML = `<div class="corp-card" style="margin-bottom:16px;padding:16px;border-left:4px solid #b91c1c">
+  host.innerHTML = `<div class="corp-card" style="margin-bottom:16px;padding:16px;border-inline-start:4px solid #b91c1c">
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
       <div style="min-width:0;flex:1">
         <strong>${esc(t('emergency_now.card_title'))}</strong>

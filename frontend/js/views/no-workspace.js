@@ -25,7 +25,7 @@ export function render(container) {
         </svg>
         <h1 style="font-size:20px;font-weight:700;margin-bottom:8px">${t('noworkspace.title')}</h1>
         <p id="noWsBody" style="color:var(--text-secondary);font-size:14px;line-height:1.6;margin-bottom:24px">${t('noworkspace.body')}</p>
-        <div id="noWsInvites" style="text-align:left"></div>
+        <div id="noWsInvites" style="text-align:start"></div>
         <div id="noWsOwn" style="display:none;margin-bottom:16px">
           <button class="btn btn-secondary" id="noWsCreateOwn" style="padding:8px 16px">${t('noworkspace.create_own')}</button>
         </div>
