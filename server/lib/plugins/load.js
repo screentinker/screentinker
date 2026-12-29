@@ -446,7 +446,9 @@ function boot(app, { requireAuth, resolveTenancy } = {}, opts = {}) {
   if (requireAuth && resolveTenancy) {
     for (const { pluginId, router } of registry.listRouters()) {
       try {
-        app.use(`/api/plugins/${pluginId}`, requireAuth, resolveTenancy, router);
+        // #1192: plugin code can read any table, so a person limited to some folders and playlists
+        // (lib/resource-scope.js) is refused every plugin router, reads included.
+        app.use(`/api/plugins/${pluginId}`, requireAuth, resolveTenancy, require('../resource-scope').scopeGate('/api/plugins'), router);
       } catch (e) {
         console.warn(`[plugins] router mount failed for ${pluginId}:`, e.message);
       }

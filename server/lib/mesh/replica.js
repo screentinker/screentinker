@@ -104,6 +104,37 @@ function deleteRow(db, table, rowId) {
  * copied. The copy is read-only, so a dangling reference is a missing name, not corruption.
  */
 function applyBatch(db, changes, originNodeId) {
+  const out = applyBatchInner(db, changes, originNodeId);
+  // #1192 scoped roles: a copied member group, its members or scope, or a membership or role, may
+  // limit someone whose dashboard is open on THIS node. Re-apply the scopes to its live sockets.
+  for (const ws of scopeWorkspacesOf(db, changes, originNodeId)) require('../resource-scope').scopesChangedIn(ws);
+  return out;
+}
+
+const SCOPE_TABLES = new Set(['member_groups', 'member_group_members', 'member_group_scopes', 'workspace_members', 'organization_members', 'users']);
+/*
+ * The copied workspaces whose scopes a batch may have changed. A change names its workspace (the
+ * change feed) or its row does (workspace_id, or a group's); when neither does (a user's role, an
+ * organization membership, a snapshot page of group members), every workspace copied from this
+ * primary. Fail closed: re-applying scopes where nothing changed costs a re-read of /me.
+ */
+function scopeWorkspacesOf(db, changes, originNodeId) {
+  const out = new Set();
+  let all = false;
+  for (const ch of changes || []) {
+    if (!ch || !SCOPE_TABLES.has(ch.table)) continue;
+    let ws = ch.workspace_id || (ch.row && ch.row.workspace_id) || null;
+    if (!ws && ch.row && ch.row.group_id) {
+      const g = db.prepare('SELECT workspace_id FROM member_groups WHERE id = ?').get(ch.row.group_id);
+      ws = g ? g.workspace_id : null;
+    }
+    if (ws) out.add(ws); else all = true;
+  }
+  if (all) for (const w of db.prepare('SELECT id FROM workspaces WHERE origin_node_id = ?').all(originNodeId)) out.add(w.id);
+  return out;
+}
+
+function applyBatchInner(db, changes, originNodeId) {
   const fk = db.pragma('foreign_keys', { simple: true });
   if (fk) db.pragma('foreign_keys = OFF');
   const skipped = [];
@@ -324,6 +355,6 @@ function createReplica(db, { readFrom, isConnected = null, logger = console, pol
 }
 
 module.exports = {
-  createReplica, isReplicaEdge, replicaEdges, upsertRow, deleteRow, applyBatch, applyDeviceSummary,
+  createReplica, isReplicaEdge, replicaEdges, upsertRow, deleteRow, applyBatch, applyDeviceSummary, scopeWorkspacesOf,
   copiedWorkspaces, POLL_MS,
 };

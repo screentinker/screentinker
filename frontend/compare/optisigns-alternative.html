@@ -42,7 +42,7 @@
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
         <a href="/pricing">Pricing</a>
-        <a href="/#compare">Compare</a>
+        <a href="/compare/">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
       </div>
@@ -53,47 +53,48 @@
     <nav class="breadcrumb" aria-label="Breadcrumb">
       <a href="/">Home</a>
       <span>/</span>
-      <a href="/#compare">Compare</a>
+      <a href="/compare/">Compare</a>
       <span>/</span>
       <span>OptiSigns Alternative</span>
     </nav>
 
-    <h1>Best OptiSigns Alternative (2026): ScreenTinker vs OptiSigns</h1>
-    <p class="lead">OptiSigns has built a strong reputation in restaurants, retail, and small business signage. Here is an honest comparison with ScreenTinker covering features, pricing, and where each fits best.</p>
+    <h1>OptiSigns Alternative (2026): ScreenTinker vs OptiSigns</h1>
+    <p class="lead">OptiSigns™ has built a strong reputation in restaurants, retail, and small business signage. Here is an honest comparison with ScreenTinker covering features, pricing, and where each fits.</p>
 
     <h2>The short answer</h2>
     <p><strong>OptiSigns</strong> is a well-marketed cloud signage product with a deep template library and good documentation. It targets non-technical buyers and works particularly well for restaurants and retail menus.</p>
-    <p><strong>ScreenTinker</strong> is open source (MIT licensed), self-hostable, runs on hardware you already own with no lock-in, and is meaningfully cheaper at higher screen counts. It is a better fit if you have any technical capacity, you care about data sovereignty, or you operate at a scale where per-screen pricing hurts.</p>
+    <p><strong>ScreenTinker</strong> is open source (MIT licensed), self-hostable, runs on hardware you may already own, and can cost less at higher screen counts. It is a better fit if you have some technical capacity, you want to self-host without an enterprise contract, or per-screen pricing adds up at your scale. It is also a much younger product (public since April 2026) than OptiSigns.</p>
 
     <h2>Quick comparison</h2>
-    <div class="compare-table-wrap">
+    <div class="compare-table-wrap" style="overflow-x:auto">
       <table class="compare-table">
         <thead>
           <tr><th>Feature</th><th>ScreenTinker</th><th>OptiSigns</th></tr>
         </thead>
         <tbody>
           <tr><td>Open source</td><td class="yes">Yes (MIT)</td><td class="no">No</td></tr>
-          <tr><td>Self-host option</td><td class="yes">Yes</td><td class="no">No (cloud only)</td></tr>
-          <tr><td>Free plan</td><td class="yes">{{plan:free.screens}} device, {{plan:free.storage}}</td><td class="yes">Free plan, 3 screens</td></tr>
+          <tr><td>Self-host option</td><td class="yes">Yes, on any plan</td><td class="partial">On-premise or private cloud on Enterprise (minimum 25 screens)</td></tr>
+          <tr><td>Free plan</td><td class="yes">{{plan:free.screens}} device, {{plan:free.storage}}</td><td class="yes">Free plan, 3 screens (OptiSigns logo shown, some device types only)</td></tr>
           <tr><td>Android TV / Fire TV</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-          <tr><td>Raspberry Pi</td><td class="yes">Native player, free</td><td class="partial">Limited support<!-- VERIFY: OptiSigns markets 10+ platforms incl. Pi; exact Pi support level not confirmed --></td></tr>
+          <tr><td>Raspberry Pi</td><td class="yes">Native player, free</td><td class="yes">Yes (official app; Pi 3B+ or newer recommended)</td></tr>
           <tr><td>Windows / ChromeOS</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-          <tr><td>Web browser player</td><td class="yes">Yes</td><td class="partial">Limited</td></tr>
-          <tr><td>Video walls</td><td class="yes">Yes (with sync)</td><td class="partial">Paid add-on</td></tr>
+          <tr><td>Web browser player</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+          <tr><td>Video walls</td><td class="yes">Yes (with sync), on ordinary players</td><td class="paid">Paid Video Wall add-on on OptiSigns Pro or ProMax players, or Sync Play on Pro Plus and up</td></tr>
           <tr><td>Multi-zone layouts</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-          <!-- Live data / templates: read off optisigns.com/pricing on 2026-09-30 (Google Sheets app, OptiSync data integration and API on Pro Plus, $13.50 annual / $15 monthly per screen; templates on Standard and up). -->
-          <tr><td>Live data (Google Sheets, REST APIs)</td><td class="yes">Every plan, including Free</td><td class="paid">Pro Plus plan and up ($13.50&ndash;15/screen)</td></tr>
+          <!-- Re-read off optisigns.com/pricing on 2026-12-21: productivity apps (Google Slides, Sheets, Excel) from Standard; dashboards, OptiSync and GraphQL API from Pro Plus. -->
+          <tr><td>Google Sheets and documents</td><td class="yes">Every plan, including Free</td><td class="yes">Standard plan and up</td></tr>
+          <tr><td>Dashboards, data sync and API</td><td class="yes">Every plan, including Free</td><td class="paid">Pro Plus plan and up (the top of the {{rival:optisigns.rate}} range)</td></tr>
           <tr><td>Template library</td><td class="yes">Signed catalog + import your own</td><td class="yes">Large library</td></tr>
-          <tr><td>Live remote control*</td><td class="yes">Yes</td><td class="partial">Limited</td></tr>
-          <tr><td>White-label / reseller</td><td class="yes">Yes</td><td class="paid">Paid tier</td></tr>
+          <tr><td>Live remote control*</td><td class="yes">Yes</td><td class="yes">Pro Plus plan and up</td></tr>
+          <tr><td>Branding and white-label</td><td class="yes">Yes</td><td class="paid">Branded portal and custom domain on Pro Plus and up</td></tr>
           <tr><td>Pricing for {{plan:pro.screens}} devices</td><td>{{plan:pro.monthly}}/mo Pro</td><td>{{rival:optisigns.month@pro}}/mo ({{rival:optisigns.rate}} a screen)</td></tr>
-          <tr><td>Self-host cost</td><td>Free (your server)</td><td>Not available</td></tr>
+          <tr><td>Self-host cost</td><td>Free (your server)</td><td>Enterprise plan</td></tr>
         </tbody>
       </table>
     </div>
     <p style="font-size:12px;color:var(--dim);line-height:1.6;margin-top:12px">
       * Live remote control is Android only and requires granting the on-device accessibility permission.<br>
-      Comparison as of June 2026, based on each vendor's publicly listed pricing and documentation. Spot an error? <a href="https://github.com/screentinker/screentinker/issues" target="_blank" rel="noopener">Open an issue on GitHub</a> and we'll fix it.
+      OptiSigns features re-checked on 21 December 2026 against <a href="https://www.optisigns.com/pricing" target="_blank" rel="noopener">optisigns.com/pricing</a> and the OptiSigns help centre. OptiSigns prices are as listed on its pricing page on 21 December 2026. Spot an error? <a href="https://github.com/screentinker/screentinker/issues" target="_blank" rel="noopener">Open an issue on GitHub</a> and we'll fix it.
     </p>
 
     <h2>New in ScreenTinker</h2>
@@ -102,25 +103,38 @@
       <li><strong>Single sign-on</strong> over SAML 2.0 or OIDC per organization, with DNS-verified domains and an option to require it. <a href="/solutions/enterprise-digital-signage.html">Enterprise features</a></li>
       <li><strong>Microsoft 365 and Google documents</strong>: SharePoint and OneDrive folder sync, and PowerPoint, Word, Excel, Slides, Docs and Sheets through each provider&rsquo;s viewer. <a href="/integrations/microsoft-365-digital-signage.html">Microsoft 365</a></li>
       <li><strong>BI dashboards</strong> from <a href="/integrations/power-bi-digital-signage.html">Power BI</a>, <a href="/integrations/tableau-digital-signage.html">Tableau</a> and <a href="/integrations/grafana-digital-signage.html">Grafana</a>, with your own credentials kept on the server.</li>
-      <li><strong>Emergency alerts</strong> from CAP feeds, Alertus and Singlewire InformaCast, cutting in at once on every player. <a href="/solutions/emergency-alert-digital-signage.html">Emergency alerts</a></li>
+      <li><strong>Emergency alerts</strong> from CAP feeds, Alertus and Singlewire InformaCast, cutting in at once on your screens. <a href="/solutions/emergency-alert-digital-signage.html">Emergency alerts</a></li>
       <li><strong>Meeting room displays</strong> with booking from the panel, <a href="/solutions/social-media-wall.html">moderated social walls</a>, <a href="/solutions/digital-menu-boards.html">menu boards</a> and <a href="/solutions/audience-analytics.html">privacy-first audience counting</a>.</li>
     </ul>
 
+    <h2>Single sign-on, roles and audit history</h2>
+    <p>What OptiSigns documents, read on 21 December 2026 from its <a href="https://www.optisigns.com/pricing" target="_blank" rel="noopener">pricing page</a> and help centre:</p>
+    <ul>
+      <li><strong>SAML 2.0 single sign-on</strong> is on Pro Plus, Engage and Enterprise, with a <a href="https://support.optisigns.com/hc/en-us/articles/4407252213395" target="_blank" rel="noopener">Microsoft Entra ID guide</a> and guides for Okta, OneLogin and Google Workspace. SSO comes with the plan; we found no separate SSO fee.</li>
+      <li><strong>Requiring Google Workspace or Microsoft sign-in</strong> for everyone is also Pro Plus and up. Generic OpenID Connect is not documented.</li>
+      <li><strong>Roles</strong> (seven defaults plus custom permissions and team workspaces) and the <strong>audit log</strong> (2 years or 200,000 records) are Pro Plus and up.</li>
+      <li><strong>Approvals:</strong> an in-app workflow uses Content Proposal and Content Approval roles. Separately, <a href="https://www.optisigns.com/lp/revue" target="_blank" rel="noopener">Revue</a> is a contributor portal where people propose content against preset requirements; it is included with Enterprise, which has a 25-screen minimum.</li>
+      <li><strong>API:</strong> the GraphQL API is Pro Plus and up. <strong>Two-factor authentication</strong> with an authenticator app is on every plan.</li>
+      <li>We did not find content version history documented.</li>
+    </ul>
+    <p><strong>ScreenTinker</strong> includes SAML 2.0 and OpenID Connect single sign-on, a setting that requires SSO, DNS-verified email domains, SCIM provisioning, roles (workspace Admin, Editor and Viewer; organization owner and admin), member groups that hide pages or make them view only, two-factor authentication with recovery codes, passkeys, approval before publishing, version history with compare and restore, and an activity log kept for 90 days. All of these are on every hosted plan, Free included, and on a self-hosted server (self-hosted SAML and passkeys need HTTPS). Active Directory and LDAP sign-in work against your own directory. Custom permission roles are not offered. There is no SSO fee: the plan you need is set by screen count and storage (Pro, for example, covers up to {{plan:pro.screens}} screens and {{plan:pro.storage}} for {{plan:pro.monthly}}/mo). Sign-in has been tested against simulated Microsoft Entra ID, Okta and Google responses, not a live tenant; ADFS, JumpCloud, OneLogin and PingFederate use the same protocols but are untested. See <a href="/solutions/enterprise-digital-signage.html#security-by-plan">security by plan</a> and <a href="/pricing">pricing</a>. This is not a claim that every feature matches the vendor's feature for feature; test with your own identity provider.</p>
+    <p><strong>Costs outside the signage subscription</strong>, whichever product you choose: your identity provider's own licensing (for example Microsoft Entra ID or Okta), player hardware, and, if you self-host ScreenTinker, the server and your time to run it.</p>
+
     <h2>Where OptiSigns does well</h2>
     <ul>
-      <li><strong>Templates.</strong> Hundreds of pre-built templates for menus, real estate listings, gym schedules, and more. Best-in-class for non-designers who need to ship fast.</li>
-      <li><strong>Niche features.</strong> POS integrations for restaurants, MLS feeds for real estate, fitness class schedule integrations.</li>
-      <li><strong>Documentation and support.</strong> Extensive tutorial library, responsive support team.</li>
+      <li><strong>Templates.</strong> A large library of pre-built templates, useful for non-designers who need to ship fast.</li>
+      <li><strong>Its own hardware.</strong> OptiSigns sells players, including Pro and ProMax models for video walls, so one vendor covers software and devices.</li>
+      <li><strong>Documentation.</strong> An extensive help centre and tutorial library.</li>
+      <li><strong>Track record.</strong> A longer history and a larger customer base than ScreenTinker, which has been public since April 2026.</li>
     </ul>
 
-    <h2>Where ScreenTinker is the better choice</h2>
+    <h2>Where ScreenTinker fits better</h2>
     <ul>
       <li><strong>Cost at scale.</strong> OptiSigns is {{rival:optisigns.rate}} a screen a month on annual billing. At {{plan:pro.screens}} devices that is {{rival:optisigns.month@pro}} a month; ScreenTinker Pro is {{plan:pro.monthly}}. The gap widens as you add screens.</li>
-      <li><strong>Self-hosting.</strong> If you cannot or will not put your signage data in a third-party cloud, ScreenTinker is one of the few real options. OptiSigns does not offer this.</li>
+      <li><strong>Self-hosting at any size.</strong> OptiSigns offers on-premise or private cloud deployment on its Enterprise plan, which has a 25-screen minimum. ScreenTinker can be self-hosted for free with one screen or hundreds.</li>
       <li><strong>Source access.</strong> MIT licensed on <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>. Read the code, modify it, fork it.</li>
-      <li><strong>Live data on every plan.</strong> OptiSigns keeps its Google Sheets app and OptiSync data integration for Pro Plus and up. ScreenTinker connects Google Sheets, any REST API, CSV files and RSS feeds on every plan, including Free.</li>
-      <li><strong>Live remote control.</strong> Stream a live view of any display and inject taps or key events. Most cloud signage tools only show occasional screenshots.</li>
-      <li><strong>Runs on hardware you already own.</strong> Native Android APK, native Raspberry Pi and Windows players, and a web player for any browser, macOS included - no proprietary player to buy.</li>
+      <li><strong>Data and API on every plan.</strong> OptiSigns keeps dashboards, OptiSync and its API for Pro Plus and up. ScreenTinker connects Google Sheets, any REST API, CSV files and RSS feeds, and offers its REST API, on every plan, including Free.</li>
+      <li><strong>Runs on hardware you already own.</strong> Native Android APK, native Raspberry Pi and Windows players, and a web player for other devices with a modern browser. Video walls work across ordinary players rather than a specific model. See <a href="/certified-hardware">certified hardware</a>.</li>
     </ul>
 
     <h2>Pricing example: {{plan:pro.screens}} devices for one year</h2>
@@ -131,13 +145,17 @@
       <li><strong>More screens, or on-prem with support:</strong> <a href="/#enterprise-contact">talk to us about an enterprise agreement</a></li>
     </ul>
 
+    <h2>Moving from OptiSigns</h2>
+    <p>ScreenTinker&rsquo;s import wizard cannot read OptiSigns directly: the OptiSigns API documents no way to download your files, so playlists would arrive empty. Instead, download your files from OptiSigns and use the wizard&rsquo;s zip import (<strong>Switch to ScreenTinker</strong> in the dashboard), with one folder per playlist or a <code>playlists.csv</code>. Schedules, layouts and widgets are set up again in ScreenTinker.</p>
+
     <div class="related">
       <h2>Related guides</h2>
       <ul>
         <li><a href="/guides/raspberry-pi-digital-signage.html">How to set up digital signage on a Raspberry Pi</a></li>
         <li><a href="/guides/digital-signage-android-tv.html">Free digital signage for Android TV and Fire TV</a></li>
         <li><a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage: complete guide</a></li>
-        <li><a href="/compare/yodeck-alternative.html">Compare: ScreenTinker vs Yodeck</a></li>
+        <li><a href="/compare/">All comparisons</a></li>
+        <li><a href="/compare/yodeck-alternative.html">Compare: ScreenTinker vs Yodeck™</a></li>
         <li><a href="/compare/screencloud-alternative.html">Compare: ScreenTinker vs ScreenCloud</a></li>
       </ul>
     </div>
@@ -148,10 +166,11 @@
       <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start Free Trial</a>
       <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">View on GitHub</a>
     </div>
+      <p class="tm-notice">Yodeck™ and OptiSigns™ are trademarks of their respective owners. Other product names are trademarks of their respective owners. ScreenTinker is not affiliated with or endorsed by them.</p>
   </main>
 
   <footer>
-    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
     <div class="links">
       <a href="/solutions/">Solutions</a>
       <a href="/integrations/">Integrations</a>
@@ -170,10 +189,11 @@
     "@type": "BreadcrumbList",
     "itemListElement": [
       { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://screentinker.com/" },
-      { "@type": "ListItem", "position": 2, "name": "Compare", "item": "https://screentinker.com/#compare" },
+      { "@type": "ListItem", "position": 2, "name": "Compare", "item": "https://screentinker.com/compare/" },
       { "@type": "ListItem", "position": 3, "name": "OptiSigns Alternative", "item": "https://screentinker.com/compare/optisigns-alternative.html" }
     ]
   }
   </script>
+  <script src="/js/attribution.js" defer></script>
 </body>
 </html>

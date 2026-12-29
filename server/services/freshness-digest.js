@@ -78,7 +78,10 @@ function workspacesFor(db, userId) {
       LEFT JOIN freshness_settings fs ON fs.workspace_id = w.id
      WHERE wm.user_id = ? AND wm.role IN ('workspace_admin', 'workspace_editor') AND ${LOCAL_ROWS_SQL('wm')}
        AND COALESCE(fs.digest_enabled, 1) = 1
-     ORDER BY w.name`).all(userId);
+     ORDER BY w.name`).all(userId)
+    // #1192: the digest names screens and items of the whole workspace; not for a person limited to
+    // some folders and playlists there.
+    .filter((w) => !require('../lib/resource-scope').scopeForUserId(db, userId, w.id));
 }
 
 function hasNews(r) {

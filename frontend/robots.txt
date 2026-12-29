@@ -35,5 +35,7 @@ Disallow: /unsubscribe
 
 # Machine-readable descriptions of this site, for agents that would rather not parse HTML.
 # Every published page is also available as Markdown: append .md to its path (/ is /index.md).
+# An index of the site for language models: https://screentinker.com/llms.txt, and the core pages
+# (what it is, pricing, self-hosting, hardware, comparisons) in full: https://screentinker.com/llms-full.txt
 Sitemap: https://screentinker.com/sitemap.xml
 Agentmap: https://screentinker.com/.well-known/ai-catalog.json

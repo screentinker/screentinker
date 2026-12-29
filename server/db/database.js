@@ -6187,6 +6187,9 @@ migrationStep('h264 copies for screens without AV1/VP9/HEVC (#1174)', () => {
   // The per-screen setting "Play AV1/VP9/HEVC videos from an H.264 copy" (off by default), and what
   // the player itself reports it cannot decode (a JSON array from av1/vp9/hevc; NULL = says nothing).
   try { db.prepare('ALTER TABLE devices ADD COLUMN h264_copies INTEGER NOT NULL DEFAULT 0').run(); console.log('[migrate] devices.h264_copies added'); } catch (_) { /* present */ }
+  // #1281: the native Windows player shows full-screen web items (YouTube, bundles, web pages) in
+  // Microsoft Edge WebView2 instead of QtWebEngine. Opt-in per screen, off by default.
+  try { db.prepare('ALTER TABLE devices ADD COLUMN webview2 INTEGER NOT NULL DEFAULT 0').run(); console.log('[migrate] devices.webview2 added'); } catch (_) { /* present */ }
   try { db.prepare('ALTER TABLE devices ADD COLUMN missing_video_codecs TEXT').run(); } catch (_) { /* present */ }
 });
 
@@ -6415,6 +6418,28 @@ migrationStep('OS update snooze and risk acceptance', () => {
 migrationStep('#1153 view-only areas', () => {
   // lib/page-access.js: the core pages a member group makes view only (a JSON list of nav ids).
   try { db.prepare("ALTER TABLE member_groups ADD COLUMN readonly_pages TEXT NOT NULL DEFAULT '[]'").run(); console.log('[migrate] member_groups.readonly_pages added'); } catch (_) { /* present */ }
+});
+
+migrationStep('#1192 scoped roles', () => {
+  /*
+   * lib/resource-scope.js (docs/scoped-roles.md): a member group limited to some content folders and
+   * playlists. 'all' (the default, every existing group) changes nothing. A 'limited' group reaches
+   * only its member_group_scopes rows, and none at all when it has none: the rows have no foreign key
+   * to the folder or playlist on purpose, so deleting the last grant never lifts the limit.
+   */
+  try { db.prepare("ALTER TABLE member_groups ADD COLUMN scope_mode TEXT NOT NULL DEFAULT 'all'").run(); console.log('[migrate] member_groups.scope_mode added'); } catch (_) { /* present */ }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS member_group_scopes (
+      group_id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('content_folder', 'playlist')),
+      resource_id TEXT NOT NULL,
+      added_by TEXT,
+      added_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      PRIMARY KEY (group_id, kind, resource_id),
+      FOREIGN KEY (group_id) REFERENCES member_groups(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_member_group_scopes_resource ON member_group_scopes(kind, resource_id);
+  `);
 });
 
 /*

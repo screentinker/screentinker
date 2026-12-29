@@ -259,7 +259,10 @@ router.post('/register', (req, res) => {
     VALUES (?, ?, ?, ?, 'local', ?, ?, ?, ?, ?, 0)
   `).run(id, email.toLowerCase(), name || email.split('@')[0], passwordHash, role, plan, trialStarted, trialStarted ? 'pro' : null, emailVerified);
   if (isFirstUser) setupCode.consume();
-  require('../lib/conversion-events').record(db, { userId: id, event: 'signup', meta: { method: 'password', ...(signupSrc ? { src: signupSrc } : {}) } });
+  // First- and last-touch source (lib/referral-source.js): hostnames, a landing path and UTM values
+  // only, cleaned and classified here; anything malformed is dropped. Hosted only (record() no-ops).
+  const touch = require('../lib/referral-source').signupMeta(req.body.attribution, { ownHost: (() => { try { return new URL(process.env.APP_URL || '').hostname; } catch (e) { return 'screentinker.com'; } })() });
+  require('../lib/conversion-events').record(db, { userId: id, event: 'signup', meta: { method: 'password', ...(signupSrc ? { src: signupSrc } : {}), ...touch } });
 
   const user = db.prepare('SELECT id, email, name, role, auth_provider, avatar_url, plan_id, stripe_customer_id, stripe_subscription_id, subscription_status, subscription_ends, email_verified FROM users WHERE id = ?').get(id);
   // #12: org-on-create. Per-request createOrg overrides the deployment default
@@ -1142,10 +1145,17 @@ router.get('/me', requireAuth, resolveTenancy, (req, res) => {
     // Plus the core pages this person's member groups hide in the active workspace (lib/page-access.js).
     // Hidden plugin pages are left out of GET /api/plugin-pages instead.
     // #1153 step 3: readonly_pages, the core pages they may see but not change (never one hidden).
+    // #1192: a person limited to some folders and playlists (lib/resource-scope.js) gets `scope` (the
+    // folders and playlists they reach) and every page but Content and Playlists hidden: the other
+    // pages' APIs answer them 403 scope_restricted.
     ...(() => {
-      const access = require('../lib/page-access').accessForReq(db, req);
-      const hidden = [...new Set([...hiddenPages(), ...access.core])];
-      return { hidden_pages: hidden, readonly_pages: [...access.readonly].filter((p) => !hidden.includes(p)) };
+      const pa = require('../lib/page-access');
+      const rscope = require('../lib/resource-scope');
+      const access = pa.accessForReq(db, req);
+      const scope = req.workspaceId ? rscope.describeScope(db, req, req.workspaceId) : null;
+      const byScope = scope ? rscope.pagesHiddenByScope(Object.keys(pa.CORE_PAGES)) : [];
+      const hidden = [...new Set([...hiddenPages(), ...access.core, ...byScope])];
+      return { hidden_pages: hidden, readonly_pages: [...access.readonly].filter((p) => !hidden.includes(p)), scope };
     })(),
     // 3.0: everything the app shell needs to pick a menu, a first-run route and a trial banner,
     // without a second request. See accountSummary().
@@ -1908,6 +1918,7 @@ router.post('/accept-invite/:inviteId', requireAuth, (req, res) => {
     db.prepare("UPDATE users SET onboarded_at = COALESCE(onboarded_at, strftime('%s','now')) WHERE id = ?").run(req.user.id);
   });
   txn();
+  require('../lib/resource-scope').membershipChanged(req.user.id);   // #1192: a new membership may be limited by a group
 
   // Stamp workspaceId so activityLogger captures tenant attribution.
   req.workspaceId = ws.id;
@@ -2813,6 +2824,7 @@ function addSsoMember(orgId, user, tag) {
       console.warn(`[${tag}] org ${orgId} has no workspace; ${personRef(user.id, user.email)} has no place to land`);
     }
   })();
+  require('../lib/resource-scope').membershipChanged(user.id);   // #1192
 }
 
 /** Does this organization take its members from SCIM provisioning? */

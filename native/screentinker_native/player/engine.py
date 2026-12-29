@@ -37,6 +37,7 @@ from ..logic import wall_zones as wz
 from ..logic import display_name
 from ..logic import preload as PRE
 from ..logic import zone_health as ZH
+from ..logic import web_engine as WE
 from . import slide_cache as SC
 from . import video_poster as VP
 from . import transitions
@@ -151,6 +152,54 @@ class BundleCache:
             os.unlink(q)
 
 
+def webview2_spec(engine, it, d, surface):
+    """#1281: what to hand the WebView2 host (ui/webview2_host.py) for this item, or None to keep it in
+    QtWebEngine: the switch is on, the host works and the item may go there
+    (logic/web_engine.routable). The Surface then gets an empty "external" slot and the host draws
+    the page above it."""
+    host = getattr(getattr(engine, "app", None), "webview2", None)
+    if host is None or str(d.get("source") or "").startswith(SC.LOCAL_ORIGIN):   # only QtWebEngine reads that
+        return None
+    if not host.usable:
+        if getattr(host, "wanted", False):
+            _log_route(engine, it, surface, "WebView2 is %s" % getattr(host, "state", "not ready"))
+        return None
+    if it.key in getattr(engine, "_wv2_refused", ()):
+        _log_route(engine, it, surface, "its page failed in WebView2 since the last playlist")
+        return None
+    controller = getattr(engine, "controller", None)
+    why = WE.why_not(d.get("kind"), youtube=it.mime_type == "video/youtube", bundle=it.is_bundle,
+                     widget_type=str((it.raw or {}).get("widget_type") or ""),
+                     slide=bool(it.is_widget and SC.is_slide(it.raw)), surface=surface,
+                     mode=getattr(engine, "mode", "single"), wall=bool(getattr(engine, "wall", None)),
+                     group=bool(getattr(engine, "group_id", None)),
+                     follower=bool(getattr(controller, "wall_follower", False)),
+                     rotation=getattr(engine.stage, "rotation", 0), pip=bool(getattr(engine.stage, "pips", None)))
+    _log_route(engine, it, surface, why)
+    if why is not None:
+        return None
+    return {"kind": d.get("kind"), "html": d.get("html"), "baseUrl": d.get("baseUrl"),
+            "source": d.get("source"), "muted": bool(d.get("muted"))}
+
+
+def _log_route(engine, it, surface, why):
+    """One line each time an item's WebView2 verdict changes (not on every re-show of a lone item),
+    so a test on a real screen can tell "not routed, because ..." from "routed, but not shown"."""
+    if surface != "main":
+        return
+    seen = getattr(engine, "_wv2_route_log", None)
+    if not isinstance(seen, dict):
+        return
+    if seen.get(it.key) == why:
+        return
+    seen[it.key] = why
+    name = it.filename or it.widget_id or it.content_id or "item"
+    if why is None:
+        log.info("WebView2: showing %s", name)
+    else:
+        log.info("WebView2: %s stays in QtWebEngine (%s)", name, why)
+
+
 class ZoneRunner:
     """One zone's rotation (Android ZoneManager.showZoneItem): its own index, a duration timer for
     images/widgets (max(1, duration || 10) s, the web player's rule), video advancing on end, a lone
@@ -244,6 +293,17 @@ class ZoneRunner:
             self.timer.start(30_000)       # a daypart may open
             self.index = -1
             return
+        waiting = getattr(self.e, "page_waiting", lambda _it: False)
+        if waiting(self.items[idx]):
+            # Signing (trust/): not checked yet, or refused. Another item if there is one; else the
+            # zone keeps what it has, and starts when the page arrives (on_page_checked) or in 3 s.
+            n = len(self.items)
+            idx = next((j for j in ((idx + k) % n for k in range(1, n))
+                        if self.e.allows(self.items[j]) and not waiting(self.items[j])), -1)
+            if idx < 0:
+                self.index = -1
+                self.timer.start(3000)
+                return
         prev, self.index = self.index, idx
         it = self.items[idx]
         if self.on_show is not None:
@@ -457,6 +517,9 @@ class PlaybackEngine:
         self.wz_timer.timeout.connect(self._wz_tick)
         # 3.0 campaigns: whole layouts switching with full-screen items (player/campaign.py).
         self.campaign_player = CampaignPlayer(self)
+        # #1281: keys of items whose page failed in WebView2 this payload: QtWebEngine shows them.
+        self._wv2_refused = set()
+        self._wv2_route_log = {}           # item key -> the last WebView2 verdict logged (_log_route)
 
     # ------------------------------------------------------------------ helpers
     def allows(self, item):
@@ -492,7 +555,7 @@ class PlaybackEngine:
     def _held_interactive_slide(self, it):
         """An interactive slide (server ws/deviceSocket.js asInteractiveSlides: a slide sent as an
         interactive webpage) whose page and fonts are on disk (#969)."""
-        pages = getattr(self.app, "slide_pages", None)
+        pages = getattr(getattr(self, "app", None), "slide_pages", None)
         raw = it.raw if isinstance(it.raw, dict) else {}
         return bool(it.is_widget and raw.get("interactive_slide") is True and pages is not None
                     and SC.safe_id(it.widget_id) and SC.holds_page(raw) and pages.is_ready(self.slide_key(it)))
@@ -517,6 +580,8 @@ class PlaybackEngine:
         cfg = kiosk_logic.parse(it.widget_type, it.raw.get("widget_config"))
         if cfg is None:
             return None
+        if it.raw.get("interactive_slide") is True and self._must_check(it) and (self.app.trust.enforce or self.app.trust.locked):
+            return None                        # the kiosk would load the page itself, unchecked: it plays as a slide
         if self.mode != "single" or self.wall or self.group_id or self.controller.wall_follower:
             return None
         return cfg
@@ -562,6 +627,11 @@ class PlaybackEngine:
         self.controller.set_timezone(self.timezone)
         self.stage.set("background", p.get("background_color") or "black")
         self.preload_stage = PRE.from_payload(p)   # absent = Standard, never "off"
+        # #1281: the per-screen web engine switch (the environment and admin config override it).
+        self._wv2_refused.clear()
+        want = getattr(self.app, "set_web_engine_wanted", None)
+        if want is not None:
+            want(p)
         if not PRE.warms_images(self._preload_effective()):
             self.stage.prepareItem.emit("main", {})  # drop anything prepared
             if self.controller.covered:
@@ -710,13 +780,42 @@ class PlaybackEngine:
         prune = bool(assignments or campaign_items)
         self.app.ensure_downloads(want, prune=prune)
         if hasattr(self.app, "ensure_slide_pages"):
-            self.app.ensure_slide_pages({self.slide_key(Item.parse(a)) for a in slides if SC.safe_id(a.get("widget_id"))},
-                                        prune=prune)
+            keys = {self.slide_key(Item.parse(a)) for a in slides if SC.safe_id(a.get("widget_id"))}
+            for a in assignments + campaign_items + trigger_assignments:
+                it = Item.parse(a) if a.get("widget_id") or a.get("mime_type") == BUNDLE_MIME else None
+                if it is not None and self._must_check(it):
+                    keys.add(self.slide_key(it))
+            self.app.ensure_slide_pages(keys, prune=prune)
 
     # ------------------------------------------------------------------ slides (#969)
     @staticmethod
     def slide_key(it):
-        return SC.PageKey(it.widget_id, it.widget_rev, bool(it.transparent_bg))
+        if it.is_bundle:
+            return SC.PageKey(it.content_id, int(it.content_rev or 0), bool(it.transparent_bg), wide=True, bundle=True)
+        return SC.PageKey(it.widget_id, it.widget_rev, bool(it.transparent_bg), wide=not SC.holds_page(it.raw))
+
+    def _must_check(self, it):
+        """Signing (trust/): this server signs its widget pages, so this one is fetched and checked before it is shown."""
+        t = getattr(getattr(self, "app", None), "trust", None)
+        return bool(t is not None and (SC.safe_id(it.widget_id) if it.is_widget else it.is_bundle and SC.safe_id(it.content_id))
+                    and (t.signs or t.enforce or t.locked))
+
+    def page_waiting(self, it):
+        """Blocking is on and there is no checked page for this widget, not even an earlier one."""
+        pages = getattr(getattr(self, "app", None), "slide_pages", None)
+        return bool(pages is not None and self._must_check(it) and (self.app.trust.enforce or self.app.trust.locked)
+                    and pages.best(self.slide_key(it)) is None)
+
+    def on_page_checked(self):
+        """A page has just arrived: whatever was waiting for one can start."""
+        if self.suspension:
+            return
+        if self.playing and self.mode == "single":
+            self.controller.start_if_needed()
+        elif self.mode == "zones":
+            for r in self.zone_runners.values():
+                if r.index < 0:
+                    r.show(0)
 
     def slide_media_file(self, entry):
         """The cached file of a slide's media entry at the revision the payload lists, or None."""
@@ -886,6 +985,17 @@ class PlaybackEngine:
             # content cache too (anything not held yet goes to the server, as before).
             d.update(kind="web", source=SC.local_url(self.slide_key(it)))
             return d
+        if it.is_widget and pages is not None and self._must_check(it):
+            key = pages.best(self.slide_key(it))
+            if key is not None:
+                src = SC.local_url(key, self.config.device_id)
+                panel = (it.raw or {}).get("widget_panel")
+                frag = ["panel=" + urllib.parse.quote(panel, safe="")] if isinstance(panel, str) and panel else []
+                frag += ["st-end=%d" % ends_at] if ends_at else []
+                d.update(kind="web", source=src + ("#" + "&".join(frag) if frag else ""))
+                return d
+            if self.app.trust.enforce or self.app.trust.locked:
+                return None                    # not checked yet, or refused: nothing the server could swap is shown
         if it.is_widget:
             q = ("?device=" + urllib.parse.quote(self.config.device_id)) if self.config.device_id else "?d="
             src = "%s/api/widgets/%s/render%s&rev=%d%s" % (server, it.widget_id, q, it.widget_rev, TB.param(it.transparent_bg))
@@ -899,7 +1009,13 @@ class PlaybackEngine:
             d.update(kind="web", source=src)
             return d
         if it.is_bundle:
-            html = self.bundles.get(it.content_id, it.content_rev)
+            # Signing (trust/): a bundle's page is code like a widget's, checked the same way. Blocking on: that page or nothing.
+            must = pages is not None and self._must_check(it)
+            html = pages.page_text(self.slide_key(it)) if must else None
+            if html is None:
+                if must and (self.app.trust.enforce or self.app.trust.locked):
+                    return None
+                html = self.bundles.get(it.content_id, it.content_rev)
             if html is None:
                 self.app.fetch_bundle(it.content_id, it.content_rev)
                 d.update(kind="web", source="%s/api/content/%s/bundle?rev=%d%s" % (server, it.content_id, it.content_rev, TB.param(it.transparent_bg)))
@@ -964,12 +1080,69 @@ class PlaybackEngine:
         if tr:
             d["transition"] = tr
         self.surface_token[surface] = tok
+        spec = webview2_spec(self, it, d, surface)
+        if spec is not None:
+            # The empty slot first, so a page that is ready at once (the same page again) finds it.
+            self.stage.showItem.emit(surface, {"kind": "external", "token": tok, "source": d.get("source") or "",
+                                               "muted": d.get("muted", False), "fit": d.get("fit"),
+                                               "loop": False, "live": False})
+            if self.app.webview2.load(tok, spec, self._external_ready, self._external_event, self._external_failed):
+                return tok
+            # Not taken after all (WebView2 failed just now): the same token in QtWebEngine.
         self._attach_fisheye(surface, it, d)
         if it.is_live and rtsp_tls.is_rtsps(it.remote_url):
             self._relay_camera_then_show(surface, tok, d, it)
             return tok
         self.stage.showItem.emit(surface, d)
         return tok
+
+    # ------------------------------------------------------------------ #1281 WebView2 (opt-in)
+    def _external_ready(self, tok):
+        sid = self.tokens.get(tok, ("main", None))[0]
+        self.stage.externalReady.emit(sid, tok)
+
+    def _external_event(self, tok, event, detail):
+        sid = self.tokens.get(tok, ("main", None))[0]
+        self.on_slot_event(sid, tok, event, detail)
+
+    def handover_to_webview2(self):
+        """WebView2 just became usable (ui/webview2_host.py READY: at start, or the switch turned on
+        by a payload): the item on screen, if WebView2 may show it and QtWebEngine has it now, is
+        rendered again so WebView2 takes it. The mirror of _external_failed. Without this a lone item
+        rendered before WebView2 was ready stayed in QtWebEngine (black for a live stream) until
+        something rendered it again. True when it was handed over."""
+        host = getattr(self.app, "webview2", None)
+        it, tok = self.main_item, self.main_token
+        if host is None or not host.usable or it is None or tok is None or self.mode != "single":
+            return False
+        if host.is_current(tok):
+            return False
+        d = self.item_dict(it, loop=False, play_to_end=self.controller.plays_to_end(it),
+                           ends_at=self.controller.current_ends_at)
+        if d is None or webview2_spec(self, it, d, "main") is None:
+            return False
+        new = self.render(it, "main", loop=False, play_to_end=self.controller.plays_to_end(it),
+                          ends_at=self.controller.current_ends_at)
+        if new is None:
+            return False
+        self.main_token = new
+        log.info("WebView2: handed the item on screen over (%s)", it.filename or it.widget_id or "item")
+        return True
+
+    def _external_failed(self, tok, why, refuse=True):
+        """The WebView2 page of `tok` cannot be shown (it failed, or WebView2 went away): if it is still
+        the main item, show it again in QtWebEngine, as it would have been without the switch.
+        `refuse`: this page failed in WebView2, so it is not handed back until the next playlist."""
+        it = self.main_item
+        if tok != self.main_token or it is None or self.mode != "single":
+            return
+        if refuse:
+            self._wv2_refused.add(it.key)
+        self.app.log_remote("warn", "Player", "WebView2: %s; %s plays in the built-in engine" % (why, it.filename or it.widget_id or "item"))
+        new = self.render(it, "main", loop=False, play_to_end=self.controller.plays_to_end(it),
+                          ends_at=self.controller.current_ends_at)
+        if new is not None:
+            self.main_token = new
 
     def _attach_chime(self, tok, it, d):
         """A widget page gets window.STQueueChime (logic/queue_chime.py): Slot.qml runs `chimeJs` in
@@ -1178,6 +1351,10 @@ class PlaybackEngine:
             self.stage.clearSurface.emit(sid)
 
     def on_slot_event(self, surface, token, event, detail):
+        if surface == "main" and event == "shown":
+            host = getattr(self.app, "webview2", None)
+            if host is not None:
+                host.on_main_shown(token)     # #1281: ours shows, anything else hides the WebView2 page
         if event == "fisheye_touch":
             self.on_fisheye_touch(surface, detail)
             return
@@ -1640,6 +1817,9 @@ class PlaybackEngine:
             zs.key = None
             return
         zs.want_dl = False
+        if self.page_waiting(it):
+            zs.key = None                  # Signing (trust/): the same for a page that is not checked yet
+            return
         if self._wz_render(zs, it) is None:
             self._wz_release(zs)           # nothing this player can draw: the zone's background
             return

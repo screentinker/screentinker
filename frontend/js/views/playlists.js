@@ -1468,6 +1468,14 @@ async function renderSmart(playlist) {
       <div style="font-size:13px;color:#c7d2fe;font-weight:600;margin-bottom:4px">✦ ${t('smart.panel_title')}</div>
       <div style="font-size:13px;color:var(--text-primary);margin-bottom:4px">${esc(rulesSummary(smart.rules, folders))}</div>
       <div style="font-size:12px;color:var(--text-muted)">${t('smart.panel_hint')}</div>`;
+    // #1192: a workspace with limited member groups. A rule set with no "in folder" rule picks content
+    // from every folder, so a limited editor can add, change or delete nothing it would pick up.
+    if (smart.limited_groups && smart.rules && !smart.rules.rules.some((r) => r.field === 'folder' && r.op === 'in')) {
+      const warn = document.createElement('div');
+      warn.style.cssText = 'font-size:12px;color:var(--warning, #f59e0b);margin-top:6px';
+      warn.textContent = t('smart.limited_warning');
+      panel.appendChild(warn);
+    }
     // #1004: which day and zone an "On this day" playlist is showing. Text only: the zone name is
     // data from a screen's own report.
     for (const line of onThisDayNotes(smart.on_this_day)) {

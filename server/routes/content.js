@@ -43,6 +43,9 @@ const storageLocations = require('../lib/storage/locations');
 const storageServe = require('../lib/storage/serve');
 const revisionsLib = require('../lib/revisions');
 const libraryLib = require('../lib/content-library');
+// #1192 scoped roles: a person limited to some folders and playlists sees and changes only content in
+// those folders (and below). Every list, search and by-id check in this file asks lib/resource-scope.
+const rscope = require('../lib/resource-scope');
 const audioTracks = require('../lib/content-audio-tracks');
 // IPTV/HLS: the URL gates (server-fetched vs player-opened) and the live mime live
 // in one place so the route, the PUT boundary and the tests share one definition.
@@ -89,6 +92,10 @@ router.get('/', (req, res) => {
   const folderId = req.query.folder_id;
   let sql = ' FROM content c WHERE (c.workspace_id = ? OR c.workspace_id IS NULL)';
   const params = [req.workspaceId];
+  // #1192: a scoped person's library, search and paging are over their folders only.
+  const inScope = rscope.contentSql(rscope.scopeFor(db, req, req.workspaceId), 'c');
+  sql += inScope.sql;
+  params.push(...inScope.params);
   // #157: by default hide expired/deactivated content (the "live" set). ?include_expired=1
   // returns everything so the library's "Show expired" view can surface + restore them.
   // The library's status filter (lib/content-library.js STATUS_SQL) decides liveness itself.
@@ -197,7 +204,7 @@ router.get('/', (req, res) => {
 // The counts beside the library's navigation (All content, Recently added, Unused).
 router.get('/library-summary', (req, res) => {
   if (!req.workspaceId) return res.json({ all: 0, recent: 0, unused: 0, recent_days: libraryLib.RECENT_DAYS });
-  res.json(libraryLib.summary(db, req.workspaceId));
+  res.json(libraryLib.summary(db, req.workspaceId, rscope.scopeFor(db, req, req.workspaceId)));
 });
 
 /*
@@ -211,6 +218,8 @@ router.get('/library-summary', (req, res) => {
 router.post('/:id/bundle-preview', async (req, res) => {
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
   if (!content) return res.status(404).json({ error: 'Content not found' });
+  // #1192: outside the caller's scope reads exactly like an unknown id.
+  if (!rscope.contentAllowed(db, req, content)) return res.status(404).json({ error: 'Content not found' });
   if (content.workspace_id && content.workspace_id !== req.workspaceId) {
     // Another tenant's id answers like an unknown one; 403 only for a workspace the caller can reach.
     if (!workspaceReachable(req, content.workspace_id)) return res.status(404).json({ error: 'Content not found' });
@@ -238,9 +247,11 @@ router.post('/:id/bundle-preview', async (req, res) => {
 // Get folders list for the caller's current workspace.
 router.get('/folders', (req, res) => {
   if (!req.workspaceId) return res.json([]);
+  const inScope = rscope.contentSql(rscope.scopeFor(db, req, req.workspaceId), 'c');
+  // security-ok(sql-dynamic): the only addition is lib/resource-scope's fixed fragment, its value bound.
   const folders = db.prepare(
-    'SELECT folder, COUNT(*) as count FROM content WHERE folder IS NOT NULL AND (workspace_id = ? OR workspace_id IS NULL) GROUP BY folder ORDER BY folder'
-  ).all(req.workspaceId);
+    'SELECT c.folder AS folder, COUNT(*) as count FROM content c WHERE c.folder IS NOT NULL AND (c.workspace_id = ? OR c.workspace_id IS NULL)' + inScope.sql + ' GROUP BY c.folder ORDER BY c.folder'
+  ).all(req.workspaceId, ...inScope.params);
   res.json(folders);
 });
 
@@ -344,6 +355,8 @@ router.post('/', checkStorageLimit, uploadPreflight, uploadContentFilesGuarded, 
         return res.status(400).json({ error: 'Invalid folder_id for this workspace' });
       }
     }
+    // #1192: a scoped person uploads into one of their folders, never the root or another folder.
+    if (scopedFolderRefused(req, res, folderId)) { discardUploads(req); return; }
 
     /*
      * ⚠️ SNIFF THE WHOLE BATCH BEFORE INGESTING ANY OF IT. The loop used to stop at the first
@@ -385,6 +398,12 @@ router.post('/', checkStorageLimit, uploadPreflight, uploadContentFilesGuarded, 
         }
         throw err;
       }
+    }
+
+    // #1192: nothing a smart playlist outside a scoped person's reach would pick up.
+    if (scopedCreateRefused(req, req.workspaceId, files.map((f) => uploadRowOf(f, folderId)))) {
+      discardUploads(req);
+      return res.status(403).json(rscope.smartPlaylistBody());
     }
 
     // gaps-6: the batch as a whole must fit the allowance (checkStorageLimit only saw usage before it).
@@ -497,6 +516,7 @@ router.post('/uploads', checkStorageLimit, (req, res) => {
       return res.status(400).json({ error: 'Invalid folder_id for this workspace' });
     }
   }
+  if (scopedFolderRefused(req, res, folderId || null)) return;
 
   const session = uploadSession.create({
     workspaceId: req.workspaceId, userId: req.user.id,
@@ -627,6 +647,14 @@ router.post('/uploads/:id/finalize', async (req, res) => {
     });
   }
 
+  // #1192: the scope may have changed since the session opened; the folder must still be reachable.
+  if (scopedFolderRefused(req, res, session.folder_id || null)) { uploadSession.discard(session); return; }
+  // #1192: nor anything a smart playlist outside their reach would pick up (the bytes decide the type).
+  if (scopedCreateRefused(req, session.workspace_id, [uploadRowOf({ path: uploadSession.partPath(session), originalname: session.filename }, session.folder_id)])) {
+    uploadSession.discard(session);
+    return res.status(403).json(rscope.smartPlaylistBody());
+  }
+
   try {
     const content = await ingestUploadedFile({
       file: uploadSession.stageForIngest(session),
@@ -677,8 +705,20 @@ router.delete('/uploads/:id', (req, res) => {
 // The library's destination for a no-bytes item (remote URL, YouTube, live stream, HDMI input, hold):
 // a folder of THIS workspace, or the root. Same rule as an upload's folder_id. Returns
 // { ok, folderId } or sends the 400 itself.
+/*
+ * #1192: whether a scoped person may add content to this folder of the request's workspace (null =
+ * the root). Sends 403 scope_folder_required and returns true when not. Everyone else: false.
+ */
+function scopedFolderRefused(req, res, folderId) {
+  const scope = rscope.scopeFor(db, req, req.workspaceId);
+  if (!scope || (folderId && scope.folders.has(String(folderId)))) return false;
+  res.status(403).json(rscope.folderRequiredBody());
+  return true;
+}
+
 function bodyFolder(req, res) {
   const folderId = (req.body && req.body.folder_id) || null;
+  if (scopedFolderRefused(req, res, folderId)) return { ok: false };
   if (!folderId) return { ok: true, folderId: null };
   const target = db.prepare('SELECT workspace_id FROM content_folders WHERE id = ?').get(String(folderId));
   if (!target || target.workspace_id !== req.workspaceId) {
@@ -702,6 +742,9 @@ router.post('/remote', checkRemoteUrl, (req, res) => {
     const id = uuidv4();
     const filename = name || url.split('/').pop()?.split('?')[0] || 'remote_content';
     const mimeType = mime_type || (url.match(/\.(mp4|webm|mkv|avi|mov)/i) ? 'video/mp4' : 'image/jpeg');
+    if (scopedCreateRefused(req, req.workspaceId, [{ filename: safeFilename(filename), mime_type: mimeType, folder_id: dest.folderId }])) {
+      return res.status(403).json(rscope.smartPlaylistBody());
+    }
 
     db.prepare(`
       INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, remote_url, folder_id)
@@ -749,6 +792,9 @@ router.post('/youtube', async (req, res) => {
       }
     } catch {}
     if (!filename) filename = `YouTube: ${videoId}`;
+    if (scopedCreateRefused(req, req.workspaceId, [{ filename: safeFilename(filename), mime_type: 'video/youtube', folder_id: dest.folderId }])) {
+      return res.status(403).json(rscope.smartPlaylistBody());
+    }
 
     const id = uuidv4();
     const embedUrl = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&loop=1&playlist=${videoId}&enablejsapi=1${isVertical ? '&st_aspect=vertical' : ''}`;
@@ -807,6 +853,9 @@ router.post('/hls', (req, res) => {
 
     const id = uuidv4();
     const filename = name || defaultStreamName(url);
+    if (scopedCreateRefused(req, req.workspaceId, [{ filename: safeFilename(filename), mime_type: kind.mime, folder_id: dest.folderId }])) {
+      return res.status(403).json(rscope.smartPlaylistBody());
+    }
     // filepath '' + file_size 0 like YouTube: no bytes stored, no storage counted.
     // duration_sec on the CONTENT stays null (unknown / infinite) — DWELL is set per
     // playlist item.
@@ -838,6 +887,9 @@ router.post('/hold', (req, res) => {
     if (!HOLD_MODES.includes(mode)) return res.status(400).json({ error: `mode must be one of: ${HOLD_MODES.join(', ')}` });
     if (require('../lib/api-errors').notTextField(req.body, ['name'])) return res.status(400).json({ error: 'name must be text', field: 'name' });
     const name = (req.body && req.body.name && String(req.body.name).trim()) || (mode === 'freeze' ? 'Hold (freeze frame)' : 'Hold (blank)');
+    if (scopedCreateRefused(req, req.workspaceId, [{ filename: safeFilename(name), mime_type: HOLD_MIME, folder_id: dest.folderId }])) {
+      return res.status(403).json(rscope.smartPlaylistBody());
+    }
     const id = uuidv4();
     db.prepare(`
       INSERT INTO content (id, user_id, workspace_id, filename, filepath, mime_type, file_size, remote_url, folder_id)
@@ -879,6 +931,7 @@ function contentNotFound(res) {
 
 // Can the caller see this row at all? A platform template is visible to everyone.
 function contentVisible(req, content) {
+  if (!rscope.contentAllowed(db, req, content)) return false;   // #1192: outside the scope = not found
   return !content.workspace_id || workspaceReachable(req, content.workspace_id);
 }
 
@@ -890,6 +943,7 @@ function checkContentRead(req, res) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(content.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) return contentNotFound(res);
+  if (!rscope.contentAllowed(db, req, content)) return contentNotFound(res);   // #1192
   return content;
 }
 
@@ -906,6 +960,7 @@ function checkContentWrite(req, res) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(content.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) return contentNotFound(res);
+  if (!rscope.contentAllowed(db, req, content)) return contentNotFound(res);   // #1192
   // Workspace_viewer is read-only; acting-as (platform_admin or org owner/admin) and editor/admin pass.
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') {
     res.status(403).json({ error: 'Read-only access' }); return null;
@@ -931,6 +986,7 @@ function contentWritable(req, content) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(content.workspace_id);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) return false;
+  if (!rscope.contentAllowed(db, req, content)) return false;   // #1192
   if (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer') return false;
   // CORPORATE: same rule as checkContentWrite (batch delete / move of head office's media).
   try { require('../lib/corporate/guard').assertMediaWritable(req, 'content', content.id); } catch (e) {
@@ -1102,6 +1158,8 @@ router.post('/batch/delete', (req, res) => {
     if (refusal) return res.status(403).json({ error: refusal, code: 'review_required', id });
     rows.push(content);
   }
+  // #1192: refused as a whole, before anything is deleted.
+  if (scopedDeleteRefused(req, rows)) return res.status(409).json(contentInUseBody());
 
   const affected = new Set();
   db.transaction(() => {
@@ -1138,6 +1196,14 @@ router.post('/batch/move', (req, res) => {
       }
     }
   }
+  // #1192: a scoped person moves only into one of their folders, never to the root or elsewhere.
+  for (const content of rows) {
+    const scope = content.workspace_id && rscope.scopeFor(db, req, content.workspace_id);
+    if (scope && !(folderId && scope.folders.has(String(folderId)))) return res.status(403).json(rscope.folderRequiredBody());
+  }
+  if (scopedSmartChangeRefused(req, rows.map((c) => ({ row: c, live: { folder_id: folderId } })))) {
+    return res.status(403).json(rscope.smartPlaylistBody());
+  }
 
   db.transaction(() => {
     const stmt = db.prepare('UPDATE content SET folder_id = ? WHERE id = ?');
@@ -1154,6 +1220,77 @@ router.post('/batch/move', (req, res) => {
  * smartPlaylistsUsingTags: the workspace's smart playlists with a tag rule naming one of `tags`, in
  * the rules being edited or the released ones.
  */
+/*
+ * #1192: an edit of an item's details (PUT /:id, batch tags, batch move) by a scoped person is refused
+ * (403 scope_smart_playlist) when it would put the item into, or take it out of, a smart playlist of
+ * the item's workspace that is not granted to them, now or later (expiry and activation count), in
+ * the live row or in the row as its pending draft would make it (lib/smart-playlist.js
+ * ungrantedContentChange judges both). New content and deletion have their own checks below
+ * (scopedCreateRefused, scopedDeleteRefused); docs/scoped-roles.md.
+ * `changes` is [{ row, live: fields written now, draft: fields written to the draft }].
+ */
+function scopedSmartChangeRefused(req, changes) {
+  const sp = require('../lib/smart-playlist');
+  const byWs = new Map();
+  for (const ch of changes) {
+    const ws = ch.row && ch.row.workspace_id;
+    if (!ws) continue;
+    if (!byWs.has(ws)) byWs.set(ws, []);
+    byWs.get(ws).push(ch);
+  }
+  for (const [ws, list] of byWs) {
+    if (sp.ungrantedContentChange(db, rscope.scopeFor(db, req, ws), list)) return true;
+  }
+  return false;
+}
+
+/*
+ * #1192: new content a scoped person adds (upload, resumable finalize, remote, YouTube, live stream,
+ * hold) is refused (403 scope_smart_playlist) when a smart playlist they cannot reach would pick it up.
+ * Checked before anything is kept. `rows` are the new rows' fields (filename, mime_type, folder_id...).
+ */
+function scopedCreateRefused(req, workspaceId, rows) {
+  const scope = workspaceId && rscope.scopeFor(db, req, workspaceId);
+  if (!scope) return false;
+  const base = { workspace_id: workspaceId, tags: '[]', meta: '{}', taken_at: '', is_active: 1, expires_at: null, bundle_entry: null };
+  return require('../lib/smart-playlist').ungrantedContentChange(db, scope, rows.map((r) => ({ row: null, live: { ...base, ...r } })));
+}
+function uploadRowOf(file, folderId) {
+  let mime = null;
+  try { mime = sniffMime(readUploadHead(file.path)); } catch (_) { mime = null; }
+  const bundle = mime === 'application/zip';
+  return { filename: safeFilename(file.originalname), mime_type: bundle ? htmlBundle.BUNDLE_MIME : mime, bundle_entry: bundle ? 'index.html' : null, folder_id: folderId || null };
+}
+
+/*
+ * #1192: a scoped person may not delete content that a playlist they cannot reach plays: an item of
+ * it, its published version (which holds what nested and smart playlists put there), or its smart
+ * rules. 409 scope_content_in_use, naming no playlist. Content used only by granted playlists goes.
+ */
+function scopedDeleteRefused(req, rows) {
+  const byWs = new Map();
+  for (const c of rows) {
+    if (!c.workspace_id) continue;
+    if (!byWs.has(c.workspace_id)) byWs.set(c.workspace_id, []);
+    byWs.get(c.workspace_id).push(c);
+  }
+  for (const [ws, list] of byWs) {
+    if (rscope.contentUsedOutside(db, rscope.scopeFor(db, req, ws), list)) return true;
+  }
+  return false;
+}
+function contentInUseBody() {
+  return { error: 'A playlist outside the folders and playlists you can reach uses this. Ask a workspace admin to delete it.', code: 'scope_content_in_use' };
+}
+
+// #1192: the playlists of a list a scoped person may see named (their own); everyone else sees all.
+// A scoped person's tag removal never reaches a smart playlist outside their scope (it is refused by
+// scopedSmartChangeRefused first), so this leaves out nothing that their change affected.
+function visiblePlaylists(req, list) {
+  const scope = rscope.scopeFor(db, req, req.workspaceId);
+  return scope ? list.filter((p) => scope.playlists.has(p.id)) : list;
+}
+
 function smartPlaylistsUsingTags(workspaceId, tags) {
   const want = new Set(tags);
   const out = [];
@@ -1180,7 +1317,7 @@ router.get('/tags/usage', (req, res) => {
   const raw = req.query.tag === undefined ? [] : [].concat(req.query.tag).slice(0, 50);
   const tags = normalizeTags(raw.map(String));
   if (tags === false) return res.status(400).json({ error: 'tag must be one or more labels' });
-  res.json({ smart_playlists: smartPlaylistsUsingTags(req.workspaceId, tags) });
+  res.json({ smart_playlists: visiblePlaylists(req, smartPlaylistsUsingTags(req.workspaceId, tags)) });
 });
 
 /*
@@ -1197,6 +1334,8 @@ router.post('/tags/rename', (req, res) => {
   if (!from || !from.length || !to || !to.length) return res.status(400).json({ error: 'from and to must each be a tag label' });
   const [a, b] = [from[0], to[0]];
   if (a === b) return res.status(400).json({ error: 'The new name is the same as the old one' });
+  // #1192: a rename changes every item with the tag and the smart rules of the whole workspace.
+  if (rscope.isScoped(db, req, req.workspaceId)) return res.status(403).json(rscope.refusedBody());
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(req.workspaceId);
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) return res.status(404).json({ error: 'Workspace not found' });
@@ -1250,7 +1389,15 @@ router.post('/tags/rename', (req, res) => {
 router.get('/:id/usage', (req, res) => {
   const content = checkContentRead(req, res);
   if (!content) return;
-  res.json(libraryLib.usageDetail(db, content));
+  const usage = libraryLib.usageDetail(db, content);
+  // #1192: a scoped person sees the names of their own playlists only; the counts stay whole.
+  const scope = content.workspace_id && rscope.scopeFor(db, req, content.workspace_id);
+  if (scope) {
+    const hidden = usage.playlists.filter((p) => !scope.playlists.has(p.id)).length;
+    usage.playlists = usage.playlists.filter((p) => scope.playlists.has(p.id));
+    usage.elsewhere = { ...usage.elsewhere, other_playlists: hidden };
+  }
+  res.json(usage);
 });
 
 // Batch tag: add and/or remove labels on many items. Tags are live metadata (never a draft) and
@@ -1282,6 +1429,9 @@ router.post('/batch/tags', (req, res) => {
     if (n === false || n.length !== merged.length) return res.status(400).json({ error: `Too many tags on ${content.filename}` });
     next.set(content.id, n);
   }
+  if (scopedSmartChangeRefused(req, rows.map((c) => ({ row: c, live: { tags: JSON.stringify(next.get(c.id)) } })))) {
+    return res.status(403).json(rscope.smartPlaylistBody());
+  }
   const actor = require('../lib/releases').actorOf(req);
   db.transaction(() => {
     const stmt = db.prepare('UPDATE content SET tags = ? WHERE id = ?');
@@ -1292,7 +1442,7 @@ router.post('/batch/tags', (req, res) => {
   }
   // QA pass 9: say which smart playlists choose by a removed tag (the library asks before, this is
   // for every other caller of the API).
-  const smart = remove.length ? smartPlaylistsUsingTags(req.workspaceId, remove).map((p) => ({ id: p.id, name: p.name, tags: p.tags })) : [];
+  const smart = remove.length ? visiblePlaylists(req, smartPlaylistsUsingTags(req.workspaceId, remove)).map((p) => ({ id: p.id, name: p.name, tags: p.tags })) : [];
   res.json({ success: true, updated: rows.length, ...(smart.length ? { smart_playlists_using_removed: smart } : {}) });
 });
 
@@ -1455,6 +1605,9 @@ router.put('/:id', (req, res) => {
         return res.status(403).json({ error: 'Cannot move content to a folder in another workspace' });
       }
     }
+    // #1192: a scoped person keeps content inside their folders.
+    const scope = content.workspace_id && rscope.scopeFor(db, req, content.workspace_id);
+    if (scope && !(folder_id && scope.folders.has(String(folder_id)))) return res.status(403).json(rscope.folderRequiredBody());
     updates.push('folder_id = ?');
     values.push(folder_id || null);
   }
@@ -1524,6 +1677,24 @@ router.put('/:id', (req, res) => {
     if (v !== Number(content.video_prerotated || 0)) { updates.push('video_prerotated = ?'); values.push(v); prerotatedChanged = true; }
   }
 
+  /*
+   * #1192: compared against the smart playlists the person cannot reach, in both views of the item:
+   * the live row with the fields written now, and, where a draft is pending or this edit writes one
+   * (a playback field under review, published later by an admin), the row as that draft would make it
+   * with the same fields (lib/smart-playlist.js ungrantedContentChange). lib/releases.js
+   * releaseContentDraft publishes only drafts that passed this, so it does not judge them again.
+   */
+  if (updates.length > 0 || Object.keys(draftPatch).length) {
+    const live = {};
+    let vi = 0;
+    for (const u of updates) {
+      const [col, rhs] = u.split(' = ').map((x) => x.trim());
+      if (rhs === '?') live[col] = values[vi++];
+      else if (/^-?\d+$/.test(rhs)) live[col] = Number(rhs);   // a literal, e.g. is_active = 1
+      else live[col] = undefined;
+    }
+    if (scopedSmartChangeRefused(req, [{ row: content, live, draft: draftPatch }])) return res.status(403).json(rscope.smartPlaylistBody());
+  }
   if (updates.length > 0) {
     values.push(req.params.id);
     db.prepare(`UPDATE content SET ${updates.join(', ')} WHERE id = ?`).run(...values);
@@ -1713,6 +1884,7 @@ router.delete('/:id', (req, res) => {
   if (!UUID_RE.test(req.params.id)) return res.status(400).json({ error: 'Invalid content ID format' });
   const refusal = liveDeleteRefusal(req, content);
   if (refusal) return res.status(403).json({ error: refusal, code: 'review_required' });
+  if (scopedDeleteRefused(req, [content])) return res.status(409).json(contentInUseBody());
 
   // #213: shared teardown (file removal + snapshot scrub + row delete). Returns the affected
   // device ids so we can push a refresh.

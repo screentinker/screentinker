@@ -92,6 +92,13 @@ const PUBLIC_ROUTERS = [
    * whole point — this server has no route to the customer's 192.168.x.x. See routes/device-endpoints.js.
    */
   { path: '/api/device-endpoints', mod: './routes/device-endpoints' },
+  /*
+   * #1194 zero-touch enrollment keys. Public (token-reachable) because the whole point is a rollout
+   * script or MDM that provisions hundreds of screens; every method still needs scope `full` and a
+   * workspace admin behind the token (routes/enrollment-keys.js). The player's own door, POST
+   * /api/enroll, is mounted separately in server.js: it is authenticated by the key, not a token.
+   */
+  { path: '/api/enrollment-keys', mod: './routes/enrollment-keys' },
 ];
 
 const JWT_ONLY_ROUTERS = [

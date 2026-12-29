@@ -208,6 +208,25 @@ and the helper restarts them all on the new version.
 `ST_INSTANCE` and `ST_DISPLAY` are the environment-variable forms. The same options work on the
 macOS and Linux desktop players.
 
+## Web video: no H.264 in the web engine (#1281)
+
+Web pages, HTML bundles, slides and YouTube items play in the QtWebEngine of the PySide6 wheels
+(`PySide6-Addons==6.8.3`), which Qt builds without proprietary codecs. `canPlayType` and
+`MediaSource.isTypeSupported` both refuse `video/mp4; codecs="avc1.42E01E"`. Ordinary YouTube videos
+still play (YouTube also serves VP9), but a YouTube **live stream** is offered only as H.264 and stays
+a black box. Uploaded videos are not affected (QtMultimedia plays them), and slide clips get a WebM
+copy (`playback.slide_video_webm`, [tv-safe-video.md](tv-safe-video.md)).
+
+The codec probe (`ui/codec_probe.py`) runs once at start; when both answers are no, the player
+declares `playback.web_no_h264`, and the device page shows "This player's web engine cannot play
+H.264 video (YouTube live streams)" with a link to the workarounds in the Windows guide
+(`/guides/windows-digital-signage.html#youtube-live`): the web player in Chrome or Edge, or an
+Android or Pi player, or the opt-in WebView2 view: the device page's "Show web content in Microsoft
+Edge WebView2" (`devices.webview2`, payload `web_engine`), or `"web_engine": "webview2"` in the
+admin config, or `ST_WEB_ENGINE=webview2`. Full-screen YouTube, bundle and web page items then play
+in WebView2 and the capability is no longer declared; any failure falls back to QtWebEngine. Details,
+limits, licences and the Windows test script: [windows-webview2.md](windows-webview2.md).
+
 ## Answers to the earlier open questions
 
 1. **Arbitrary installers:** refused unless the admin config sets `allow_package_install: true`

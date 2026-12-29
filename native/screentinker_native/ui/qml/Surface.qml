@@ -107,6 +107,11 @@ Item {
         if (slotB.item && slotB.item.token === token) return slotB
         return null
     }
+    // #1281: an "external" slot is drawn by a WebView2 window above the scene; its page loaded.
+    function externalReady(token) {
+        var s = slotFor(token)
+        if (s && s.kind === "external") s.markReady()
+    }
     function control(cmd) {
         var s = frontSlot()
         if (!s || !s.item) return

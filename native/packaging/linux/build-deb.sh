@@ -23,6 +23,9 @@ REPO=$(cd "$PI/.." && pwd)
 VERSION=${1:-$(tr -d '[:space:]' < "$REPO/VERSION")}
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(~[0-9A-Za-z.]+)?$ ]] || { echo "bad version '$VERSION' (X.Y.Z or X.Y.Z~rcN)" >&2; exit 1; }
 
+# Never stops somebody who builds from source for themselves: only a package with our lab keys is refused.
+if [[ -f "$REPO/ops/check-player-keys.py" ]] && command -v python3 >/dev/null; then python3 "$REPO/ops/check-player-keys.py"; else echo "note: player keys not checked (needs python3 and ops/check-player-keys.py)" >&2; fi
+
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 ROOT="$STAGE/root"

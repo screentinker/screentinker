@@ -42,7 +42,7 @@
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
         <a href="/pricing">Pricing</a>
-        <a href="/#compare">Compare</a>
+        <a href="/compare/">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
       </div>
@@ -53,36 +53,39 @@
     <nav class="breadcrumb" aria-label="Breadcrumb">
       <a href="/">Home</a>
       <span>/</span>
-      <a href="/#compare">Compare</a>
+      <a href="/compare/">Compare</a>
       <span>/</span>
       <span>ScreenCloud Alternative</span>
     </nav>
 
-    <h1>Best ScreenCloud Alternative (2026): ScreenTinker vs ScreenCloud</h1>
-    <p class="lead">ScreenCloud is a polished enterprise digital signage platform - but pricing scales fast. Here is an honest comparison covering features, pricing, and where each fits best.</p>
+    <h1>ScreenCloud Alternative (2026): ScreenTinker vs ScreenCloud</h1>
+    <p class="lead">ScreenCloud is a polished cloud digital signage platform, priced per screen. Here is a comparison covering features, pricing, and where each fits.</p>
 
     <h2>The short answer</h2>
-    <p><strong>ScreenCloud</strong> is a mature, well-designed cloud signage product targeted at mid-market and enterprise customers. It has strong app integrations (Slack, Power BI, Google Drive) and excellent support. It is also one of the most expensive options on the market.</p>
-    <p><strong>ScreenTinker</strong> is open source (MIT licensed), self-hostable, and dramatically cheaper at scale. It is a better fit if you want to keep data on your own infrastructure, you have budget pressure, or your screen count makes ScreenCloud's per-screen pricing untenable.</p>
+    <p><strong>ScreenCloud</strong> is a mature, well-designed cloud signage product targeted at mid-market and enterprise customers. It has a large app catalogue (Slack, Power BI, OneDrive, Google Sheets and Slides, among others). It is priced per screen, at {{rival:screencloud.rate}} a screen a month on annual billing (as listed on 21 December 2026).</p>
+    <p><strong>ScreenTinker</strong> is open source (MIT licensed), self-hostable, and can cost much less at higher screen counts. It is a better fit if you want to keep data on your own infrastructure, you have budget pressure, or your screen count makes per-screen pricing expensive. It is also a much younger product (public since April 2026) than ScreenCloud.</p>
 
     <h2>Quick comparison</h2>
-    <div class="compare-table-wrap">
+    <div class="compare-table-wrap" style="overflow-x:auto">
       <table class="compare-table">
         <thead>
           <tr><th>Feature</th><th>ScreenTinker</th><th>ScreenCloud</th></tr>
         </thead>
         <tbody>
           <tr><td>Open source</td><td class="yes">Yes (MIT)</td><td class="no">No</td></tr>
-          <tr><td>Self-host option</td><td class="yes">Yes</td><td class="no">No (cloud only)</td></tr>
+          <tr><td>Self-host option</td><td class="yes">Yes</td><td class="no">Not offered on its pricing or security pages (cloud-based)</td></tr>
           <tr><td>Free plan</td><td class="yes">{{plan:free.screens}} device, {{plan:free.storage}}</td><td class="no">14-day trial only</td></tr>
           <tr><td>Android TV / Fire TV</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-          <tr><td>Raspberry Pi</td><td class="yes">Free setup script</td><td class="yes">ScreenCloud OS</td></tr>
+          <tr><td>Raspberry Pi</td><td class="yes">Yes (native player or kiosk install)</td><td class="no">Not supported (per ScreenCloud&rsquo;s help centre)</td></tr>
+          <tr><td>Own hardware for sale</td><td>No (see <a href="/certified-hardware">certified hardware</a>)</td><td class="yes">Yes (Station P1 Pro with ScreenCloud OS, PIXI Player)</td></tr>
           <tr><td>Web browser player</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-          <tr><td>Video walls</td><td class="yes">Yes (with sync)</td><td class="yes">Yes</td></tr>
+          <tr><td>Video walls</td><td class="yes">Yes (with sync across players)</td><td class="partial">One Windows player spanning the screens, or a hardware video wall controller</td></tr>
           <tr><td>Multi-zone layouts</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-          <tr><td>App integrations</td><td class="yes">Built-in (Microsoft 365, Power BI, Tableau, Grafana, Canva, Slack/Teams alerts), using your own app keys</td><td class="yes">Built-in (Slack, Power BI, etc.)</td></tr>
-          <tr><td>Live remote control*</td><td class="yes">Yes</td><td class="partial">Limited</td></tr>
-          <tr><td>White-label / reseller</td><td class="yes">Yes</td><td class="partial">Enterprise only</td></tr>
+          <tr><td>App integrations</td><td class="yes">Built-in (Microsoft 365, Power BI, Tableau, Grafana, Canva, Slack/Teams alerts), using your own app keys</td><td class="yes">80+ apps (Slack, Power BI, OneDrive, Google Sheets and more)</td></tr>
+          <tr><td>Live remote control*</td><td class="yes">Yes</td><td>Not verified</td></tr>
+          <tr><td>SAML single sign-on</td><td class="yes">Yes (also OIDC and LDAP)</td><td class="partial">Enterprise, or Pro with 35+ screens; paid add-on otherwise</td></tr>
+          <tr><td>SOC 2</td><td class="no">No certification</td><td class="yes">SOC 2 Type 2, audited yearly</td></tr>
+          <tr><td>White-label / reseller</td><td class="yes">Yes</td><td>Not verified</td></tr>
           <tr><td>Pricing for {{plan:starter.screens}} devices</td><td>{{plan:starter.monthly}}/mo Starter</td><td>{{rival:screencloud.month@starter}}/mo</td></tr>
           <tr><td>Pricing for {{plan:pro.screens}} devices</td><td>{{plan:pro.monthly}}/mo Pro</td><td>{{rival:screencloud.month@pro}}/mo</td></tr>
           <tr><td>Self-host cost</td><td>Free (your server)</td><td>Not available</td></tr>
@@ -91,7 +94,7 @@
     </div>
     <p style="font-size:12px;color:var(--dim);line-height:1.6;margin-top:12px">
       * Live remote control is Android only and requires granting the on-device accessibility permission.<br>
-      Comparison as of June 2026, based on each vendor's publicly listed pricing and documentation. Spot an error? <a href="https://github.com/screentinker/screentinker/issues" target="_blank" rel="noopener">Open an issue on GitHub</a> and we'll fix it.
+      ScreenCloud features re-checked on 21 December 2026 against <a href="https://screencloud.com/pricing" target="_blank" rel="noopener">screencloud.com/pricing</a>, its <a href="https://screencloud.com/security" target="_blank" rel="noopener">security page</a> and help centre. ScreenCloud prices are as listed on its pricing page on 21 December 2026. "Not verified" means we could not confirm it either way. Spot an error? <a href="https://github.com/screentinker/screentinker/issues" target="_blank" rel="noopener">Open an issue on GitHub</a> and we'll fix it.
     </p>
 
     <h2>New in ScreenTinker</h2>
@@ -100,32 +103,50 @@
       <li><strong>Single sign-on</strong> over SAML 2.0 or OIDC per organization, with DNS-verified domains and an option to require it. <a href="/solutions/enterprise-digital-signage.html">Enterprise features</a></li>
       <li><strong>Microsoft 365 and Google documents</strong>: SharePoint and OneDrive folder sync, and PowerPoint, Word, Excel, Slides, Docs and Sheets through each provider&rsquo;s viewer. <a href="/integrations/microsoft-365-digital-signage.html">Microsoft 365</a></li>
       <li><strong>BI dashboards</strong> from <a href="/integrations/power-bi-digital-signage.html">Power BI</a>, <a href="/integrations/tableau-digital-signage.html">Tableau</a> and <a href="/integrations/grafana-digital-signage.html">Grafana</a>, with your own credentials kept on the server.</li>
-      <li><strong>Emergency alerts</strong> from CAP feeds, Alertus and Singlewire InformaCast, cutting in at once on every player. <a href="/solutions/emergency-alert-digital-signage.html">Emergency alerts</a></li>
+      <li><strong>Emergency alerts</strong> from CAP feeds, Alertus and Singlewire InformaCast, cutting in at once on your screens. <a href="/solutions/emergency-alert-digital-signage.html">Emergency alerts</a></li>
       <li><strong>Meeting room displays</strong> with booking from the panel, <a href="/solutions/social-media-wall.html">moderated social walls</a>, <a href="/solutions/digital-menu-boards.html">menu boards</a> and <a href="/solutions/audience-analytics.html">privacy-first audience counting</a>.</li>
     </ul>
 
+    <h2>Single sign-on, roles and audit history</h2>
+    <p>What ScreenCloud documents, read on 21 December 2026 from its <a href="https://screencloud.com/pricing" target="_blank" rel="noopener">pricing page</a> and <a href="https://help.screencloud.com/en/articles/10119903" target="_blank" rel="noopener">help centre</a>:</p>
+    <ul>
+      <li><strong>SAML 2.0 single sign-on</strong> is included on Enterprise and on Pro with 35 or more screen licences, and is a paid add-on on Core or on Pro below 35 licences (ScreenCloud does not publish the add-on price). Microsoft Entra ID is named; SCIM provisioning is Enterprise only. Forcing SSO for everyone is switched on by ScreenCloud support.</li>
+      <li><strong>OpenID Connect</strong> is not documented.</li>
+      <li><strong>Roles:</strong> five preset roles on Core; custom roles on Pro and Enterprise.</li>
+      <li><strong>Audit log</strong> on every plan, with 90 days of history below Pro and up to a year on Pro and Enterprise.</li>
+      <li><strong>Approvals:</strong> playlists keep edits as drafts you can compare before publishing, and publishing can be limited by role. We did not find a formal approval queue documented for ScreenCloud Studio.</li>
+      <li><strong>API:</strong> a GraphQL API on every plan.</li>
+    </ul>
+    <p><strong>ScreenTinker</strong> includes SAML 2.0 and OpenID Connect single sign-on, a setting that requires SSO, DNS-verified email domains, SCIM provisioning, roles (workspace Admin, Editor and Viewer; organization owner and admin), member groups that hide pages or make them view only, two-factor authentication with recovery codes, passkeys, approval before publishing, version history with compare and restore, and an activity log kept for 90 days. All of these are on every hosted plan, Free included, and on a self-hosted server (self-hosted SAML and passkeys need HTTPS). Active Directory and LDAP sign-in work against your own directory. Custom permission roles are not offered. There is no SSO fee: the plan you need is set by screen count and storage (Pro, for example, covers up to {{plan:pro.screens}} screens and {{plan:pro.storage}} for {{plan:pro.monthly}}/mo). Sign-in has been tested against simulated Microsoft Entra ID, Okta and Google responses, not a live tenant; ADFS, JumpCloud, OneLogin and PingFederate use the same protocols but are untested. See <a href="/solutions/enterprise-digital-signage.html#security-by-plan">security by plan</a> and <a href="/pricing">pricing</a>. This is not a claim that every feature matches the vendor's feature for feature; test with your own identity provider.</p>
+    <p><strong>Costs outside the signage subscription</strong>, whichever product you choose: your identity provider's own licensing (for example Microsoft Entra ID or Okta), player hardware, and, if you self-host ScreenTinker, the server and your time to run it.</p>
+
     <h2>Where ScreenCloud does well</h2>
     <ul>
-      <li><strong>Native app integrations.</strong> Slack channels, Power BI dashboards, Google Drive, OneDrive, and dozens of others ship as built-in apps. If your displays show live business dashboards, this matters.</li>
-      <li><strong>Enterprise polish.</strong> SOC 2 audited, dedicated account management, mature SAML/SSO support.</li>
-      <li><strong>Studio (their content designer).</strong> Best-in-class WYSIWYG editor for non-designers.</li>
+      <li><strong>App catalogue.</strong> Slack, Power BI, OneDrive, Google Sheets and Slides, and more than 80 integrations in all. If your displays show live business dashboards, this matters.</li>
+      <li><strong>Security assurance.</strong> ScreenCloud says it is independently audited each year for SOC 2 Type 2. ScreenTinker holds no compliance certifications.</li>
+      <li><strong>Hardware from one vendor.</strong> ScreenCloud sells its own players, so software and devices come from one supplier.</li>
+      <li><strong>Track record.</strong> A longer history and a larger customer base than ScreenTinker, which has been public since April 2026.</li>
     </ul>
 
-    <h2>Where ScreenTinker is the better choice</h2>
+    <h2>Where ScreenTinker fits better</h2>
     <ul>
       <li><strong>Cost.</strong> At {{plan:pro.screens}} screens ScreenCloud runs {{rival:screencloud.month@pro}} a month depending on plan; ScreenTinker Pro is {{plan:pro.monthly}}.</li>
-      <li><strong>Self-hosting.</strong> ScreenCloud is cloud-only with no on-prem path. If your security team or compliance posture won't allow a third-party cloud, ScreenTinker is one of the few real options.</li>
+      <li><strong>Self-hosting.</strong> ScreenCloud describes itself as cloud-based, and we found no on-premise option on its pricing or security pages. If your security team won't allow a third-party cloud, ScreenTinker can run on your own servers. See the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a>.</li>
       <li><strong>Source access.</strong> MIT licensed on <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a>. Audit, extend, fork - all permitted.</li>
-      <li><strong>No hardware lock-in.</strong> ScreenCloud sells "ScreenCloud OS" hardware; ScreenTinker runs on whatever you have - Pi, Android TV, Fire Stick, kiosk PC, browser.</li>
+      <li><strong>Raspberry Pi and existing hardware.</strong> ScreenCloud supports many devices but not the Raspberry Pi. ScreenTinker runs on Raspberry Pi as well as Android TV, Fire TV, LG webOS, Windows and browsers.</li>
       <li><strong>Live remote control.</strong> Stream a live view of any display and inject taps or key events from the dashboard. Useful for remote troubleshooting without a site visit.</li>
     </ul>
 
     <h2>Pricing example: {{plan:pro.screens}} devices over 12 months</h2>
     <ul>
-      <li><strong>ScreenCloud:</strong> {{rival:screencloud.year@pro}} a year</li>
+      <li><strong>ScreenCloud:</strong> {{rival:screencloud.year@pro}} a year (prices as listed on 21 December 2026)</li>
+      <li><strong>ScreenCloud hardware offer:</strong> new customers on an annual Core or Pro plan can take a free device instead of the annual discount; the offer does not apply to renewals or added screens (ScreenCloud pricing FAQ).</li>
       <li><strong>ScreenTinker (Pro plan):</strong> {{plan:pro.yearly}} a year</li>
-      <li><strong>ScreenTinker (self-hosted):</strong> Server cost only, typically $5-50/month for a small VPS</li>
+      <li><strong>ScreenTinker (self-hosted):</strong> the cost of your own server (the <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> covers sizing)</li>
     </ul>
+
+    <h2>Moving from ScreenCloud</h2>
+    <p>ScreenTinker&rsquo;s import wizard (<strong>Switch to ScreenTinker</strong> in the dashboard) connects to ScreenCloud with a read-only API token. It brings over your files, published playlists, channels (as layouts with zones), screen groups and tags (as groups) and screens (as placeholders). Schedules do not come across: ScreenCloud keeps time rules on items inside a channel, so those items arrive without their rules and each affected channel is listed for you to schedule again. Web pages, apps and other widgets are listed rather than imported.</p>
 
     <div class="related">
       <h2>Related guides</h2>
@@ -133,8 +154,9 @@
         <li><a href="/guides/self-hosted-digital-signage.html">Self-hosted digital signage: complete guide</a></li>
         <li><a href="/guides/raspberry-pi-digital-signage.html">How to set up digital signage on a Raspberry Pi</a></li>
         <li><a href="/guides/digital-signage-android-tv.html">Free digital signage for Android TV and Fire TV</a></li>
-        <li><a href="/compare/yodeck-alternative.html">Compare: ScreenTinker vs Yodeck</a></li>
-        <li><a href="/compare/optisigns-alternative.html">Compare: ScreenTinker vs OptiSigns</a></li>
+        <li><a href="/compare/">All comparisons</a></li>
+        <li><a href="/compare/yodeck-alternative.html">Compare: ScreenTinker vs Yodeck™</a></li>
+        <li><a href="/compare/optisigns-alternative.html">Compare: ScreenTinker vs OptiSigns™</a></li>
       </ul>
     </div>
 
@@ -144,10 +166,11 @@
       <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start Free Trial</a>
       <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">View on GitHub</a>
     </div>
+      <p class="tm-notice">Yodeck™ and OptiSigns™ are trademarks of their respective owners. Other product names are trademarks of their respective owners. ScreenTinker is not affiliated with or endorsed by them.</p>
   </main>
 
   <footer>
-    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
     <div class="links">
       <a href="/solutions/">Solutions</a>
       <a href="/integrations/">Integrations</a>
@@ -166,10 +189,11 @@
     "@type": "BreadcrumbList",
     "itemListElement": [
       { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://screentinker.com/" },
-      { "@type": "ListItem", "position": 2, "name": "Compare", "item": "https://screentinker.com/#compare" },
+      { "@type": "ListItem", "position": 2, "name": "Compare", "item": "https://screentinker.com/compare/" },
       { "@type": "ListItem", "position": 3, "name": "ScreenCloud Alternative", "item": "https://screentinker.com/compare/screencloud-alternative.html" }
     ]
   }
   </script>
+  <script src="/js/attribution.js" defer></script>
 </body>
 </html>

@@ -87,7 +87,7 @@ async def block_uninstall(block):
 
 
 async def install_package(path):
-    return await privileged.run("install", path, timeout=120)
+    return await privileged.run("install", path, os.path.join(default_state_dir(), "state.json"), timeout=120)
 
 
 def screen_timeout_supported():

@@ -15,6 +15,13 @@ There are two ways to make a browser into a display.
 | Identity is kept in | the browser's storage | the link itself (and the browser's storage, if it has one) |
 | Use it when | the browser keeps its storage | the browser loses its storage (vMix, kiosk shells that wipe on restart), or you want to set the URL up before the device is installed |
 
+A third way, for rollouts: **zero-touch enrollment** (`/player#enroll=<key>`). An enrollment key from
+Settings, Zero-touch enrollment, makes each browser that opens it a NEW screen in the key's workspace
+on first boot, with no code to type. Unlike a display link it does not name one display, and it is
+used once: the player stores the identity it gets and drops the key. A browser that loses its storage
+would enroll again as another screen, so use a display link there. See
+[`zero-touch-enrollment.md`](zero-touch-enrollment.md).
+
 ## Display links (`/player?k=…`)
 
 A display link names one display. The `k` value is a long random key (a credential: treat the

@@ -42,7 +42,7 @@ test('every template builds with its samples in both shapes, inside the stage, u
       const { slide, errors } = signs.buildSign(t.id, {}, { aspect, samples: true });
       assert.deepEqual(errors, [], `${t.id} ${aspect}`);
       const els = slide.template.elements;
-      assert.ok(els.length > 2 && els.length <= slideRender.MAX_ELEMENTS, `${t.id} ${aspect}: ${els.length} elements`);
+      assert.ok(els.length > 2 && els.length <= require('../lib/slide-limits').BASE.elements, `${t.id} ${aspect}: ${els.length} elements`);
       assert.equal(slide.template.aspect, aspect);
       for (const e of els) {
         if (!['head', 'body', 'stat', 'countdown', 'clock', 'qr'].includes(e.kind)) continue;

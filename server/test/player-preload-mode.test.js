@@ -142,7 +142,7 @@ test('\'all\' does not warm on a wall, in group sync, on Vega, or where video pl
 });
 
 test('the payload: absent or unknown is Standard, never "off"; leaving \'all\' drops a warmed clip', () => {
-  assert.match(PLAYER, /preloadMode = \(data\.preload_mode === 'off' \|\| data\.preload_mode === 'images' \|\| data\.preload_mode === 'all'\) \? data\.preload_mode : null;\r?\n\s*if \(preloadStage\(\) !== 'all'\) releaseVideoWarm\(\);/);
+  assert.match(PLAYER, /preloadMode = \(data\.preload_mode === 'off' \|\| data\.preload_mode === 'images' \|\| data\.preload_mode === 'all'\) \? data\.preload_mode : null;\r?\n\s*if \(preloadStage\(\) !== 'all' && !videoLookaheadAllowed\(\)\) releaseVideoWarm\(\);[^\n]*/);
   assert.match(PLAYER, /imgPreloadCache = \{\};[^\n]*\n\s*releaseVideoWarm\(\);/, 'a playlist change drops it too');
 });
 
@@ -173,6 +173,66 @@ test('device_info carries it, and a change is re-sent once the payload is applie
   const info = src.slice(src.indexOf('function buildDeviceInfo()'), src.indexOf('function buildDeviceInfo()') + 1500);
   assert.match(info, /try \{ info\.preload_effective = preloadEffective\(\); reportedPreload = info\.preload_effective; \} catch \(e\) \{\}/,
     'carried, and never a reason for device_info to throw');
-  assert.match(src, /if \(preloadStage\(\) !== 'all'\) releaseVideoWarm\(\);\s*setTimeout\(maybeReportPreload, 0\);/);
+  assert.match(src, /if \(preloadStage\(\) !== 'all' && !videoLookaheadAllowed\(\)\) releaseVideoWarm\(\);[^\n]*\s*setTimeout\(maybeReportPreload, 0\);/);
   assert.ok(src.indexOf('let reportedPreload') < src.indexOf('function buildDeviceInfo()'), 'declared before its first use (boot TDZ)');
+});
+
+/*
+ * #1240: on Standard, a change that wipes into a clip used to load that clip only at the change, so
+ * the outgoing clip's last frame stood still for the load before the wipe. The next clip now loads
+ * near the end of the current one, for that change only, where the browser says it has the memory.
+ */
+function lookahead({ mode = null, memory = 8, next = { id: 'v', mime_type: 'video/mp4', transition: { effects: [{ shader: 'Crossfade' }] } }, wall = null } = {}) {
+  const h = { appended: [], listeners: {} };
+  const video = {
+    loop: false, duration: 10, currentTime: 0,
+    addEventListener(t, f) { (h.listeners[t] = h.listeners[t] || []).push(f); },
+    removeEventListener(t, f) { h.listeners[t] = (h.listeners[t] || []).filter((x) => x !== f); },
+  };
+  const env = {
+    playlist: [{ id: 'a', mime_type: 'video/mp4' }, next],
+    currentIndex: 0,
+    commitNextIndex: () => 1,
+    wallConfig: wall, groupSync: null, onVega: () => false, window: {}, BS: null,
+    navigator: memory === 'absent' ? {} : { deviceMemory: memory },
+    transitionRuntimeReady: () => true,
+    warmNextVideo: (it) => h.appended.push(it.id),
+  };
+  const names = Object.keys(env);
+  const body = `let preloadMode = ${JSON.stringify(mode)}; let currentVideoEl = arguments[arguments.length - 1];` +
+    ['videoWarmBlocked', 'nearEndWarmS', 'videoLookaheadAllowed', 'itemWantsWipe', 'isPlainVideoItem', 'onNearVideoEnd', 'armNearEndVideoWarm'].map(extract).join(';') +
+    '; return { videoLookaheadAllowed, armNearEndVideoWarm };';
+  const api = new Function(...names, 'cur', body)(...names.map((k) => env[k]), video);
+  const play = (t) => { video.currentTime = t; (h.listeners.timeupdate || []).slice().forEach((f) => f()); };
+  return { api, h, video, play };
+}
+
+test('#1240 Standard: the clip a wipe goes into loads in the last seconds of the one before, once', () => {
+  const { api, h, video, play } = lookahead();
+  api.armNearEndVideoWarm(video);
+  play(2); play(6.9);
+  assert.deepEqual(h.appended, [], 'not early: one decoder until the last seconds');
+  play(7.1); play(8); play(9.5);
+  assert.deepEqual(h.appended, ['v'], 'warmed once, near the end');
+});
+
+test('#1240 Standard: not without a transition, not into an image, not on a small or silent device, not on a wall', () => {
+  const cases = [
+    { next: { id: 'v', mime_type: 'video/mp4' } },
+    { next: { id: 'i', mime_type: 'image/png', transition: { effects: [{}] } } },
+    { next: { id: 'h', mime_type: 'video/hls', transition: { effects: [{}] } } },
+    { memory: 2 },
+    { memory: 'absent' },
+    { mode: 'images' },
+    { mode: 'off' },
+    { wall: { is_leader: true } },
+  ];
+  for (const c of cases) {
+    const { api, h, video, play } = lookahead(c);
+    api.armNearEndVideoWarm(video);
+    play(9);
+    assert.deepEqual(h.appended, [], JSON.stringify(c));
+  }
+  const all = lookahead({ mode: 'all', memory: 1 });
+  assert.equal(all.api.videoLookaheadAllowed(), true, '"Images and videos" was chosen: memory is not asked');
 });

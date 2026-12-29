@@ -222,6 +222,21 @@ function rssFeedCredentialsError(type, config) {
 }
 
 // Create widget in the caller's current workspace.
+/*
+ * #1277: a slide widget written through this API is held to the server's per-slide limit
+ * (SLIDE_MAX_ELEMENTS, lib/slide-limits.js), like a deck save. Refused with 422, never cut down:
+ * the renderer bounds a slide only at the much larger ceiling, so storing it as sent and drawing
+ * fewer elements would be the silent loss #1277 is about.
+ */
+function oversizedSlide(res, widgetType, config) {
+  if (widgetType !== 'slide' || !config || typeof config !== 'object' || Array.isArray(config)) return false;
+  const limits = require('../lib/slide-limits');
+  const problem = limits.checkSlide(config.template, config.fields);
+  if (!problem) return false;
+  res.status(422).json(limits.errorBody(problem));
+  return true;
+}
+
 router.post('/', (req, res) => {
   if (!req.workspaceId) return res.status(403).json({ error: 'No workspace context. Switch to a workspace before creating widgets.' });
   if (denyReadOnly(req, res)) return;   // a read-only member cannot create (PUT/DELETE use checkWidgetWrite)
@@ -247,6 +262,7 @@ router.post('/', (req, res) => {
   if (widget_type === 'cap_alert') {
     return res.status(400).json({ error: 'Create emergency alert cards from Emergency feeds' });
   }
+  if (oversizedSlide(res, widget_type, config)) return;
   const tzErr = validateTimezone(config);
   if (tzErr) return res.status(400).json({ error: tzErr });
   const feedErr = rssFeedCredentialsError(widget_type, config);
@@ -449,6 +465,7 @@ router.put('/:id', (req, res) => {
       return res.status(e.status || 400).json({ error: e.message, param: e.param });
     }
   }
+  if (config && oversizedSlide(res, widget.widget_type, config)) return;
   const tzErr = validateTimezone(config);
   if (tzErr) return res.status(400).json({ error: tzErr });
   const feedErr = rssFeedCredentialsError(widget.widget_type, config);
@@ -1083,7 +1100,29 @@ router.get('/:id/render', (req, res) => {
    * so it renders nothing a caller controls and says nothing about any screen. No script runs.
    */
   const pausedCard = require('../lib/paused-card');
-  if (pausedCard.isPausedCardId(req.params.id)) {
+  const paused = pausedCard.isPausedCardId(req.params.id);
+  const widget = paused ? null : db.prepare('SELECT * FROM widgets WHERE id = ?').get(req.params.id);
+  if (!widget && !paused) return res.status(404).send('Widget not found');
+  // Signing (lib/content-signing.js): a screen that checks signatures asks for the page with its proof. Everybody else is
+  // answered as always. First in line, so what is signed is the finished page.
+  if (process.env.SIGNER_SOCKET && req.get('x-st-look') === require('../lib/content-signing').LOOK) {   // asked by ourselves, for the browser check
+    const send = res.send.bind(res), host = String(req.get('x-st-look-host') || req.get('host') || '').toLowerCase();
+    res.send = (body) => { if (typeof body !== 'string' || res.statusCode !== 200) return send(body); res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' }); return send(JSON.stringify({ html: require('../lib/widget-inline').inlineOwnScripts(body, `${req.protocol}://${host}`), self: host })); };
+  } else if (req.query.proof === '1' && process.env.SIGNER_SOCKET) {
+    const send = res.send.bind(res);
+    res.send = (body) => {
+      if (typeof body !== 'string' || res.statusCode !== 200) return send(body);
+      const html = require('../lib/widget-inline').inlineOwnScripts(body, `${req.protocol}://${req.get('host')}`), csp = String(res.getHeader('Content-Security-Policy') || '');
+      require('../lib/content-signing').signPage(widget || { id: req.params.id, workspace_id: null }, req.query, html, csp).then((out) => {
+        if (!out) return send(body);
+        // security-ok(security-header-off): the answer is JSON, not a page; the page's policy travels inside the signed text and the player applies it
+        res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.removeHeader('Content-Security-Policy');
+        send(JSON.stringify(out));
+      }).catch(() => send(body));
+      return res;
+    };
+  }
+  if (paused) {
     const html = pausedCard.renderHtml(req.params.id);
     if (!html) return res.status(404).send('Widget not found');
     // security-ok(security-header-off): framed by the player's sandboxed iframe like every render; fixed text, CSP default-src 'none'
@@ -1092,8 +1131,6 @@ router.get('/:id/render', (req, res) => {
     res.set('Cache-Control', 'no-cache');
     return res.type('html').send(html);
   }
-  const widget = db.prepare('SELECT * FROM widgets WHERE id = ?').get(req.params.id);
-  if (!widget) return res.status(404).send('Widget not found');
   // A weather, clock or radar widget set to follow the screen takes its place from the screen that
   // asked (?device=, sent by every player); see lib/widget-location.js.
   const widgetLocation = require('../lib/widget-location');

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Enterprise Digital Signage with SAML SSO and Roles | ScreenTinker</title>
-  <meta name="description" content="Digital signage your IT team can approve: SAML and OIDC single sign-on, roles, approvals, an activity log, and the choice to self-host on your own servers.">
+  <meta name="description" content="Digital signage your IT team can approve: SAML and OIDC single sign-on on every plan, Free included, plus roles, approvals, an activity log and self-hosting.">
   <meta name="keywords" content="enterprise digital signage, saml sso digital signage, digital signage for it, digital signage single sign-on, okta digital signage, entra id digital signage, self-hosted enterprise signage, digital signage audit log">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://screentinker.com/solutions/enterprise-digital-signage.html">
@@ -13,13 +13,13 @@
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://screentinker.com/solutions/enterprise-digital-signage.html">
   <meta property="og:title" content="Enterprise digital signage: SSO, roles, approvals and your own infrastructure">
-  <meta property="og:description" content="Digital signage your IT team can approve: SAML and OIDC single sign-on, roles, approvals, an activity log, and the choice to self-host on your own servers.">
+  <meta property="og:description" content="Digital signage your IT team can approve: SAML and OIDC single sign-on on every plan, Free included, plus roles, approvals, an activity log and self-hosting.">
   <meta property="og:image" content="https://screentinker.com/assets/social-card.png">
   <meta property="og:site_name" content="ScreenTinker">
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Enterprise digital signage: SSO, roles, approvals and your own infrastructure">
-  <meta name="twitter:description" content="Digital signage your IT team can approve: SAML and OIDC single sign-on, roles, approvals, an activity log, and the choice to self-host on your own servers.">
+  <meta name="twitter:description" content="Digital signage your IT team can approve: SAML and OIDC single sign-on on every plan, Free included, plus roles, approvals, an activity log and self-hosting.">
   <meta name="twitter:image" content="https://screentinker.com/assets/social-card.png">
 
   <meta name="theme-color" content="#07070d">
@@ -42,7 +42,7 @@
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
         <a href="/pricing">Pricing</a>
-        <a href="/#compare">Compare</a>
+        <a href="/compare/">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
       </div>
@@ -61,22 +61,52 @@
     <h1>Enterprise digital signage your IT team can sign off</h1>
     <p class="lead">Screens across many sites, many teams publishing to them, and an IT department that has to answer for all of it. ScreenTinker gives you single sign-on with your own identity provider, roles that match how you work, approvals before anything goes live, and a full activity log. Run it on our hosted service, or on your own servers with the same software, because it is open source.</p>
 
-    <h2>Single sign-on with your identity provider</h2>
+    <h2 id="security-by-plan">Security controls on every plan, Free included</h2>
+    <p>Single sign-on, two-factor, roles, approvals, version history and the activity log are not sold as an upgrade. The server checks a person's role, never the plan, before it lets them use them. So a one-screen account on the Free plan ({{plan:free.screens_noun}}) gets the same identity and governance controls as a large organization. What changes between plans is capacity: screens, storage and support.</p>
+    <div class="compare-table-wrap" style="overflow-x:auto">
+      <table class="compare-table">
+        <thead><tr><th>Control</th><th>Free and every hosted plan</th><th>Self-hosted</th><th>Who sets it up</th></tr></thead>
+        <tbody>
+          <tr><td>SAML 2.0 single sign-on</td><td>Included</td><td>Included (needs HTTPS)</td><td>Organization owner or admin</td></tr>
+          <tr><td>OpenID Connect single sign-on</td><td>Included</td><td>Included</td><td>Organization owner or admin</td></tr>
+          <tr><td>Active Directory or LDAP sign-in</td><td>Included; your directory must be reachable over LDAPS</td><td>Included</td><td>Organization owner or admin</td></tr>
+          <tr><td>Require single sign-on</td><td>Included</td><td>Included</td><td>Organization owner or admin</td></tr>
+          <tr><td>DNS domain verification</td><td>Included</td><td>Included</td><td>Organization owner or admin</td></tr>
+          <tr><td>SCIM 2.0 user provisioning</td><td>Included</td><td>Included</td><td>Organization owner or admin</td></tr>
+          <tr><td>Two-factor (TOTP) and recovery codes</td><td>Included</td><td>Included</td><td>Each person</td></tr>
+          <tr><td>Passkeys</td><td>Included</td><td>Included (needs HTTPS and <code>APP_URL</code>)</td><td>Each person</td></tr>
+          <tr><td>Roles: workspace Admin, Editor, Viewer; organization owner and admin</td><td>Included</td><td>Included</td><td>Workspace or organization admin</td></tr>
+          <tr><td>Member groups (hide pages or make them view only)</td><td>Included</td><td>Included</td><td>Workspace admin</td></tr>
+          <tr><td>Approval before publishing</td><td>Included</td><td>Included</td><td>Workspace admin</td></tr>
+          <tr><td>Version history, compare and restore</td><td>Included</td><td>Included</td><td>Always on</td></tr>
+          <tr><td>Activity log</td><td>Included</td><td>Included</td><td>Always on</td></tr>
+          <tr><td>White-label branding</td><td>Enterprise plan only</td><td>Included</td><td>Workspace admin</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Screen limits, storage, remote URL content and priority support depend on the plan; the current figures are on the <a href="/pricing">pricing page</a>.</p>
+
+    <h2 id="sso">Single sign-on with your identity provider</h2>
     <ul>
-      <li><strong>SAML 2.0 and OpenID Connect, per organization.</strong> Okta, Microsoft Entra ID, ADFS, Google Workspace, OneLogin, PingFederate, JumpCloud and others. An organization admin sets it up in <strong>Settings &rarr; Single sign-on</strong>, with no restart and no help from us.</li>
+      <li><strong>SAML 2.0 and OpenID Connect, per organization.</strong> Okta, Microsoft Entra ID, ADFS, Google Workspace, OneLogin, PingFederate, JumpCloud and others. An organization admin sets it up in <strong>Settings &rarr; Single sign-on</strong>, with no restart and no help from us. The setup guide has provider-specific steps for Microsoft Entra ID, Okta and Google; ADFS, OneLogin, PingFederate and JumpCloud connect through the standard protocols and have no provider-specific test in the project.</li>
+      <li><strong>SAML or OpenID Connect?</strong> Use whichever your identity provider supports best. OIDC is the simpler setup when your provider offers it (an issuer, a client ID and a secret). SAML suits providers such as ADFS that are built around it: paste the IdP metadata XML and give the IdP the entity ID and ACS URL Settings shows you.</li>
+      <li><strong>Active Directory or LDAP</strong> directly, for organizations without an identity provider in front of their directory. The server binds over TLS and never stores the directory password; on the hosted service your directory must be reachable over LDAPS, so most organizations should prefer OIDC or SAML there.</li>
       <li><strong>DNS-verified domains.</strong> You prove each email domain with a TXT record. Your provider can only sign in addresses at domains you have verified, and a domain belongs to one organization.</li>
       <li><strong>Require SSO.</strong> Turn it on and passwords and other sign-in methods are refused for everyone at your domains. Turning it off needs a platform administrator to approve it, so one compromised admin can&rsquo;t quietly reopen password sign-in.</li>
       <li><strong>Strict SAML checks.</strong> Every assertion must be signed, answer a sign-in we started in the same browser, come from your IdP, be addressed to us and be used only once.</li>
-      <li><strong>Two-factor authentication</strong> (TOTP, with recovery codes) for anyone not on SSO.</li>
+      <li><strong>Two-factor authentication</strong> (TOTP, with recovery codes) for password and directory sign-in, and <strong>passkeys</strong>. People who sign in through OIDC or SAML get multi-factor from their identity provider.</li>
+      <li><strong>User provisioning (SCIM 2.0).</strong> Okta, Entra ID and other providers can create, update and remove people, and give them workspace roles from their groups.</li>
+      <li><strong>Sessions.</strong> Anyone can sign out all their other sessions from Settings. There is no administrator-set session timeout.</li>
     </ul>
 
-    <h2>Roles, workspaces and head office control</h2>
+    <h2 id="governance">Roles, workspaces and head office control</h2>
     <ul>
       <li><strong>Organizations and workspaces.</strong> One organization can hold a workspace per site, region, client or department. Organization owners and admins run the organization; inside each workspace, people are admins, editors or viewers.</li>
       <li><strong>Head office playlists.</strong> Head office publishes playlists that stores can&rsquo;t change, decides where they play, and leaves local slots for each store&rsquo;s own content. It can also run emergency alerts across the estate. All of it is enforced on the server.</li>
       <li><strong>Approval before release.</strong> Turn on approvals for a workspace and nothing goes live until a reviewer approves the exact version. No self-approval.</li>
       <li><strong>Version history.</strong> Every meaningful save of content, playlists, layouts, slides and widgets is kept, can be compared, and can be restored.</li>
-      <li><strong>Activity log.</strong> Who changed what, and when, including sign-ins, support sessions, room bookings and automation calls.</li>
+      <li><strong>Activity log.</strong> Who changed what, and when, including sign-ins, support sessions, room bookings and automation calls. Workspace admins see every entry for their workspace; other members see their own. Entries are kept for 90 days.</li>
+      <li><strong>Member groups.</strong> Hide pages people do not need, or make them view only, per group of members. Permissions still come from the fixed roles; fully custom roles are not available yet.</li>
       <li><strong>Consent-gated support access.</strong> Our support can only look inside a self-hosted instance after an admin generates a single-use request code, for a limited window, and every step lands in your activity log.</li>
     </ul>
 
@@ -94,6 +124,18 @@
       <li><strong>Your own storage.</strong> Keep media in Amazon S3, an S3-compatible store (MinIO, Ceph, R2, B2, Wasabi and others) or Azure Blob, per organization or per workspace, and move existing media across while screens keep playing.</li>
       <li><strong>Scale-out replicas</strong> (self-hosted). Add read replicas near your operators and screens. Writes still go to one primary, and a replica is not a backup.</li>
       <li><strong>Node mesh.</strong> One screen on a site downloads a video once and shares it with its neighbours over the LAN.</li>
+    </ul>
+
+    <h2 id="third-party-costs">Third-party costs to plan for</h2>
+    <p>ScreenTinker does not charge extra for any integration, but some of them need a product of your own:</p>
+    <ul>
+      <li><strong>Identity:</strong> your identity provider (Entra ID, Okta, Google Workspace and so on) or your own directory. SSO itself costs nothing on our side.</li>
+      <li><strong>Power BI:</strong> secure embedding through a service principal needs a Power BI Embedded (A), Fabric (F) or Premium capacity. A <em>Publish to web</em> link needs none, but it is public.</li>
+      <li><strong>Tableau:</strong> a Tableau Cloud or Tableau Server licence with a connected app. The hosted service connects to Tableau Cloud; Tableau Server needs a self-hosted ScreenTinker.</li>
+      <li><strong>Microsoft 365 and Google Drive folder sync:</strong> a Microsoft 365 tenant with an app registration, or a Google Cloud service account.</li>
+      <li><strong>Grafana:</strong> your Grafana with the Image Renderer, reachable from the ScreenTinker server.</li>
+      <li><strong>Zapier:</strong> a Zapier account; the ScreenTinker app is a private app you push to it. n8n and Make work through hooks and the REST API, with no dedicated connector.</li>
+      <li><strong>Alerting:</strong> Slack, Microsoft Teams or PagerDuty accounts for offline alerts; an Alertus or InformaCast system for mass notification.</li>
     </ul>
 
     <h2>Set it up</h2>
@@ -122,6 +164,21 @@
 
     <h3>Does ScreenTinker support SAML single sign-on?</h3>
     <p>Yes. Each organization can add its own SAML 2.0 or OpenID Connect provider, such as Okta, Entra ID, ADFS, Google Workspace or OneLogin, and verify its email domains with a DNS TXT record.</p>
+
+    <h3>Is single sign-on free?</h3>
+    <p>Yes. SAML 2.0, OpenID Connect and Active Directory or LDAP sign-in are part of every hosted plan, Free included, and of the self-hosted server, with no SSO surcharge. You need an organization owner or admin with a verified email address, and a company email domain you can prove with a DNS TXT record.</p>
+
+    <h3>Should we use SAML or OpenID Connect?</h3>
+    <p>Use whichever your identity provider supports best. OpenID Connect is usually the quicker setup when it is offered. SAML suits providers built around it, such as ADFS. Both are configured in Settings by an organization admin, and both can be required for your domains.</p>
+
+    <h3>Does it work with Microsoft Entra ID?</h3>
+    <p>Yes, over OpenID Connect or SAML, with SCIM provisioning as well. The setup guides include Entra ID steps, and the project's tests cover Entra ID's OIDC issuer and SCIM payloads using simulated responses.</p>
+
+    <h3>Which plan do we need for approvals and audit history?</h3>
+    <p>Any plan, Free included. Approval before publishing, version history with compare and restore, and the activity log are available on every hosted plan and on a self-hosted server. Plans differ in screens, storage and support, not in these controls.</p>
+
+    <h3>What third-party costs should we plan for?</h3>
+    <p>None for ScreenTinker's own security controls. Some integrations need your own products: an identity provider or directory for SSO, a Power BI capacity for secure Power BI embedding, a Tableau licence, a Microsoft 365 tenant or Google Cloud service account for folder sync, and a Zapier account for the Zapier app.</p>
 
     <h3>Can we force everyone to sign in with SSO?</h3>
     <p>Yes. Require single sign-on refuses passwords and other providers for everyone at your verified domains. Turning it off needs a platform administrator to approve it.</p>
@@ -153,14 +210,14 @@
 
     <div class="cta">
       <h2>Prove it out before you roll it out</h2>
-      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, every feature, no credit card. Connect your identity provider on day one.</p>
+      <p>Start a 14-day Pro trial on hosted ScreenTinker: up to {{plan:pro.screens}} screens, no credit card. Connect your identity provider on day one; single sign-on stays included if you move to the Free plan afterwards.</p>
       <p><a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a></p>
       <p class="cta-alt">Or host it yourself, free and open source: <a href="/guides/self-hosted-digital-signage.html">self-hosting guide</a> &middot; <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub</a></p>
     </div>
   </main>
 
   <footer>
-    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
     <div class="links">
       <a href="/solutions/">Solutions</a>
       <a href="/integrations/">Integrations</a>
@@ -214,6 +271,46 @@
     },
     {
       "@type": "Question",
+      "name": "Is single sign-on free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. SAML 2.0, OpenID Connect and Active Directory or LDAP sign-in are part of every hosted plan, Free included, and of the self-hosted server, with no SSO surcharge. You need an organization owner or admin with a verified email address, and a company email domain you can prove with a DNS TXT record."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Should we use SAML or OpenID Connect?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Use whichever your identity provider supports best. OpenID Connect is usually the quicker setup when it is offered. SAML suits providers built around it, such as ADFS. Both are configured in Settings by an organization admin, and both can be required for your domains."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it work with Microsoft Entra ID?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, over OpenID Connect or SAML, with SCIM provisioning as well. The setup guides include Entra ID steps, and the project's tests cover Entra ID's OIDC issuer and SCIM payloads using simulated responses."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which plan do we need for approvals and audit history?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Any plan, Free included. Approval before publishing, version history with compare and restore, and the activity log are available on every hosted plan and on a self-hosted server. Plans differ in screens, storage and support, not in these controls."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What third-party costs should we plan for?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "None for ScreenTinker's own security controls. Some integrations need your own products: an identity provider or directory for SSO, a Power BI capacity for secure Power BI embedding, a Tableau licence, a Microsoft 365 tenant or Google Cloud service account for folder sync, and a Zapier account for the Zapier app."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "Can we force everyone to sign in with SSO?",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -255,5 +352,6 @@
   ]
 }
   </script>
+  <script src="/js/attribution.js" defer></script>
 </body>
 </html>

@@ -49,6 +49,8 @@ const EXPORTED = {
   // member groups that hide dashboard pages (lib/page-access.js)
   member_groups: { category: 'members', scope: ws() },
   member_group_members: { category: 'members', scope: via('group_id', 'member_groups') },
+  // #1192: the folders and playlists a limited group reaches (lib/resource-scope.js)
+  member_group_scopes: { category: 'members', scope: via('group_id', 'member_groups') },
   org_sso_providers: { category: 'members', scope: org() },
   org_sso_domains: { category: 'members', scope: org() },
   org_sso_only_requests: { category: 'members', scope: org() },
@@ -161,6 +163,9 @@ const EXPORTED = {
   automation_overrides: { category: 'automation', scope: ws() },
   api_tokens: { category: 'automation', scope: ws() },
   api_token_targets: { category: 'automation', scope: via('token_id', 'api_tokens') },
+  // #1194 zero-touch enrollment keys: name, limits, defaults and use count. The key itself is never
+  // stored (key_hash is dropped like every secret-named column), so an export cannot carry one.
+  enrollment_keys: { category: 'devices', scope: ws() },
   // organization-level integrations (credentials redacted)
   org_m365_apps: { category: 'integrations', scope: org() },
   org_google_drive: { category: 'integrations', scope: org() },

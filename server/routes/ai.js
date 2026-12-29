@@ -602,8 +602,8 @@ function normalizeSlideSpec(raw) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const KINDS = SLIDE_KINDS;
   const anims = SLIDE_ANIMATIONS;
-  // 20, not the renderer's 40: one element per data value needs more than the old 8, and 20 keeps a
-  // runaway answer legible. lib/slide-render MAX_ELEMENTS (40) still bounds what is rendered.
+  // 20, not the slide limit (40 by default): one element per data value needs more than the old 8,
+  // and 20 keeps a runaway answer legible. lib/slide-limits.js still bounds what is saved and rendered.
   const els = Array.isArray(src.elements) ? src.elements.slice(0, 20) : [];
   const fieldsIn = (src.fields && typeof src.fields === 'object' && !Array.isArray(src.fields)) ? src.fields : {};
 

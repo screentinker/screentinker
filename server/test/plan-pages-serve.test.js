@@ -65,7 +65,8 @@ describe('plan pages, homepage on', () => {
       assert.equal(r.status, 200);
       const html = await r.text();
       assert.ok(!html.includes('{{plan:') && !html.includes('{{cards:') && !html.includes('{{rival:'), 'no raw token reaches the visitor');
-      assert.match(html, /\$\d/, 'a real price is on the page');
+      // /pricing shows prices; the homepage shows the Pro trial's screen count from the same rows.
+      assert.match(html, /\$\d|up to \d+ screens/, 'a real plan figure is on the page');
     });
   }
 

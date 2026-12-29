@@ -18,6 +18,11 @@ import { dismissable } from './transient-overlay.js';
  * every write to its API with 403 area_read_only) or Hidden. Hidden wins when a page is in both
  * lists. Plugin pages keep show/hide only: view only does not cover them yet.
  *
+ * #1192 scope: "What they can reach" limits the group's members to some content folders (and the
+ * folders below them) and playlists (server lib/resource-scope.js, docs/scoped-roles.md). Out-of-scope
+ * items answer like ones that do not exist, and every page but Content and Playlists is hidden for them.
+ * Workspace admins in the group are not limited; the editor names them.
+ *
  * Every server value reaches the page through esc() or textContent.
  */
 
@@ -62,7 +67,7 @@ export async function renderMemberGroups(el) {
     const ro = (g.readonly_pages || []).filter((p) => !(g.hidden_pages || []).includes(p));
     const who = g.everyone ? t('member_groups.everyone') : tn('member_groups.n_members', (g.members || []).filter((id) => byId.has(id)).length);
     return `<tr>
-      <td><strong>${esc(g.name)}</strong>${g.description ? `<div style="font-size:12px;color:var(--text-muted)">${esc(g.description)}</div>` : ''}</td>
+      <td><strong>${esc(g.name)}</strong>${g.description ? `<div style="font-size:12px;color:var(--text-muted)">${esc(g.description)}</div>` : ''}${g.scope && g.scope.mode === 'limited' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.scope.summary', { folders: tn('member_groups.scope.n_folders', (g.scope.content_folders || []).length), playlists: tn('member_groups.scope.n_playlists', (g.scope.playlists || []).length) }))}</div>` : ''}</td>
       <td>${esc(who)}</td>
       <td>${ro.length ? esc(tn('member_groups.n_hidden', ro.length)) : ''}</td>
       <td>${esc(tn('member_groups.n_hidden', g.hidden_pages.filter((p) => !p.startsWith('plugin:')).length))}${g.hidden_pages.some((p) => p.startsWith('plugin:')) ? `<div style="font-size:12px;color:var(--text-muted)">${esc(tn('member_groups.n_plugin_rules', g.hidden_pages.filter((p) => p.startsWith('plugin:')).length))}</div>` : ''}${g.plugin_pages_default === 'hide' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.plus_unlisted_plugins'))}</div>` : ''}</td>
@@ -108,7 +113,44 @@ function pluginState(g, id) {
 }
 
 function openEditor(data, group, onSaved) {
-  const g = group || { name: '', description: '', everyone: false, hidden_pages: [], readonly_pages: [], plugin_pages_default: 'show', plugin_pages_shown: [], members: [] };
+  const g = group || { name: '', description: '', everyone: false, hidden_pages: [], readonly_pages: [], plugin_pages_default: 'show', plugin_pages_shown: [], members: [], scope: { mode: 'all', content_folders: [], playlists: [] } };
+  const scope = g.scope || { mode: 'all', content_folders: [], playlists: [] };
+  const opts = data.scope_options || { content_folders: [], playlists: [] };
+  const grantedFolders = new Set((scope.content_folders || []).map((f) => f.id));
+  const grantedPlaylists = new Set((scope.playlists || []).map((p) => p.id));
+  // Folders as a tree (each indented under its parent), so "a folder includes the ones below it" reads.
+  const kids = new Map();
+  for (const f of opts.content_folders || []) {
+    const k = f.parent_id || '';
+    if (!kids.has(k)) kids.set(k, []);
+    kids.get(k).push(f);
+  }
+  const folderRows = [];
+  const seenFolder = new Set();
+  (function walk(parent, depth) {
+    for (const f of kids.get(parent) || []) {
+      if (seenFolder.has(f.id) || depth > 20) continue;
+      seenFolder.add(f.id);
+      folderRows.push(`<label style="display:flex;gap:6px;align-items:center;font-weight:normal;margin:2px 0 2px ${depth * 18}px">
+        <input type="checkbox" data-mg-scope-folder="${esc(f.id)}" ${grantedFolders.has(f.id) ? 'checked' : ''}><span>${esc(f.name)}</span></label>`);
+      walk(f.id, depth + 1);
+    }
+  })('', 0);
+  const notLimited = (scope.not_limited || []).map((id) => (data.members || []).find((m) => m.id === id)).filter(Boolean);
+  const scopePart = `
+    <div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.scope.hint'))}</div>
+    <label style="display:flex;gap:6px;align-items:center;font-weight:normal;margin-top:6px"><input type="radio" name="mgScope" value="all" ${scope.mode !== 'limited' ? 'checked' : ''}> ${esc(t('member_groups.scope.all'))}</label>
+    <label style="display:flex;gap:6px;align-items:center;font-weight:normal"><input type="radio" name="mgScope" value="limited" ${scope.mode === 'limited' ? 'checked' : ''}> ${esc(t('member_groups.scope.limited'))}</label>
+    <div id="mgScopeLists" style="margin:6px 0 0 22px">
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${esc(t('member_groups.scope.limited_hint'))}</div>
+      <div style="font-weight:600;font-size:12px;color:var(--text-muted);margin:6px 0 2px">${esc(t('member_groups.scope.folders'))}</div>
+      <div style="max-height:180px;overflow:auto">${folderRows.join('') || `<span style="color:var(--text-muted)">${esc(t('member_groups.scope.no_folders'))}</span>`}</div>
+      <div style="font-weight:600;font-size:12px;color:var(--text-muted);margin:8px 0 2px">${esc(t('member_groups.scope.playlists'))}</div>
+      <div style="max-height:180px;overflow:auto">${(opts.playlists || []).map((p) => `<label style="display:flex;gap:6px;align-items:center;font-weight:normal;margin:2px 0">
+        <input type="checkbox" data-mg-scope-playlist="${esc(p.id)}" ${grantedPlaylists.has(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('') || `<span style="color:var(--text-muted)">${esc(t('member_groups.scope.no_playlists'))}</span>`}</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-top:6px">${esc(t('member_groups.scope.review_note'))}</div>
+      ${notLimited.length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:6px">${esc(t('member_groups.scope.not_limited', { names: notLimited.map((m) => m.name || m.email).join(', ') }))}</div>` : ''}
+    </div>`;
   const locked = new Set(data.locked_for_admins || []);
   // Core pages, by sidebar section, in sidebar order.
   const sections = new Map();
@@ -190,6 +232,7 @@ function openEditor(data, group, onSaved) {
           <label style="display:flex;gap:6px;align-items:center;font-weight:normal"><input type="radio" name="mgWho" value="members" ${g.everyone ? '' : 'checked'}> ${esc(t('member_groups.applies_members'))}</label>
           <div id="mgMembers" style="margin:6px 0 0 22px;max-height:160px;overflow:auto">${memberPart || `<span style="color:var(--text-muted)">${esc(t('member_groups.no_members'))}</span>`}</div>
         </div>
+        <div class="form-group"><label>${esc(t('member_groups.scope.title'))}</label>${scopePart}</div>
         <div class="form-group"><label>${esc(t('member_groups.page_access'))}</label>
           <div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.page_access_hint'))}</div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0">
@@ -215,6 +258,10 @@ function openEditor(data, group, onSaved) {
   const syncWho = () => { membersBox.style.opacity = overlay.querySelector('input[name="mgWho"]:checked').value === 'everyone' ? '0.5' : '1'; };
   overlay.querySelectorAll('input[name="mgWho"]').forEach((r) => r.addEventListener('change', syncWho));
   syncWho();
+  const scopeLists = overlay.querySelector('#mgScopeLists');
+  const syncScope = () => { scopeLists.style.display = overlay.querySelector('input[name="mgScope"]:checked').value === 'limited' ? '' : 'none'; };
+  overlay.querySelectorAll('input[name="mgScope"]').forEach((r) => r.addEventListener('change', syncScope));
+  syncScope();
 
   // Presets fill the choices only. The content editor sees four pages, so plugin pages go too.
   overlay.querySelectorAll('[data-mg-preset]').forEach((b) => b.addEventListener('click', () => {
@@ -265,6 +312,14 @@ function openEditor(data, group, onSaved) {
       plugin_pages_shown: shown,
       member_ids: [...overlay.querySelectorAll('[data-mg-member]:checked')].map((c) => c.getAttribute('data-mg-member')),
     };
+    const limited = overlay.querySelector('input[name="mgScope"]:checked').value === 'limited';
+    body.scope = limited
+      ? {
+        mode: 'limited',
+        content_folders: [...overlay.querySelectorAll('[data-mg-scope-folder]:checked')].map((c) => c.getAttribute('data-mg-scope-folder')),
+        playlists: [...overlay.querySelectorAll('[data-mg-scope-playlist]:checked')].map((c) => c.getAttribute('data-mg-scope-playlist')),
+      }
+      : { mode: 'all' };
     if (!body.name) { showToast(t('member_groups.need_name'), 'error'); return; }
     save.disabled = true;
     try {

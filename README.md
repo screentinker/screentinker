@@ -12,11 +12,11 @@
   <a href="https://youtu.be/FW8eVv8GHAw">What's new in 2.1 (video)</a>
 </p>
 
-ScreenTinker is a free, open-source **digital signage CMS** you can self-host on your own server — or run in our managed cloud. Manage TVs, video walls, and kiosks across multiple locations from one dashboard, with remote control, scheduling, playlists, and analytics. Built for retail, QSR menu boards, offices, lobbies, education, and any environment where you need centralized control over remote screens. Multi-tenant, MIT-licensed, single-developer maintained with direct contact access.
+ScreenTinker is a free, open-source **digital signage CMS** you can self-host on your own server — or run in our managed cloud. Manage TVs, video walls, and kiosks across multiple locations from one dashboard, with remote control, scheduling, playlists, and analytics. Built for retail, QSR menu boards, offices, lobbies, education, and any environment where you need centralized control over remote screens. Multi-tenant, MIT-licensed, maintained by its lead developer with code from more than 30 contributors, and direct contact access.
 
 **Runs on any screen** — Android TV, Fire TV, Samsung Tizen, LG webOS, Amazon Vega OS, Roku, Raspberry Pi, Windows, ChromeOS, or any web browser. No per-device player licence, no hardware lock-in.
 
-**Why self-host?** Keep your content and data on your own infrastructure, avoid per-screen SaaS fees, run air-gapped on a private LAN, and read or fork the source. Set `SELF_HOSTED=true` and a $5 VPS drives hundreds of screens.
+**Why self-host?** Keep your content and data on your own infrastructure, avoid per-screen SaaS fees, run on a private network where screens keep playing through internet outages, and read or fork the source. Set `SELF_HOSTED=true`; Node.js and SQLite run on modest hardware. What still needs the internet is listed in the [self-hosting guide](https://screentinker.com/guides/self-hosted-digital-signage.html).
 
 **Hosted version:** [screentinker.com](https://screentinker.com) — free tier available, no credit card required.
 **Guides:** [What is digital signage?](https://screentinker.com/guides/what-is-digital-signage.html) · [Open-source digital signage](https://screentinker.com/guides/open-source-digital-signage.html) · [Self-hosting guide](https://screentinker.com/guides/self-hosted-digital-signage.html)
@@ -27,6 +27,7 @@ ScreenTinker is a free, open-source **digital signage CMS** you can self-host on
 
 - **Playlists** — first-class playlist objects: create, reorder, set per-item duration, share one playlist across multiple displays; draft/publish workflow with revert-to-published
 - **Slides** — a built-in slide editor: build decks of slides with templates, fields, and per-element entrance animations, an optional voiceover per slide and a music bed across the deck, then publish a deck straight to a playlist. (The 2.1 launch [video](https://youtu.be/FW8eVv8GHAw) is itself a ScreenTinker deck.)
+- **Zero-touch enrollment**: screens that add themselves to a workspace on first boot with an enrollment key (use limit, expiry, default group and playlist, revocable, audited), instead of a pairing code read off each screen. Web player and native Raspberry Pi / Debian player today. See [`docs/zero-touch-enrollment.md`](docs/zero-touch-enrollment.md)
 - **Device groups** — organize displays into groups, assign a playlist to an entire group, send bulk commands (reboot, screen on/off, launch, update, shutdown), schedule content group-wide
 - **Multi-zone layouts** — split screens into zones with drag-and-drop editor; 7 built-in templates (fullscreen, split, L-bar, PiP, grid)
 - **Video walls** — combine multiple displays into one screen with bezel compensation, device rotation, and leader-based sync
@@ -221,6 +222,7 @@ Schema migrations run automatically on first boot — no manual migration comman
 | `AI_TIMEOUT_SCALE` | Multiplies the AI timeouts (sign and image generation, Test, model discovery; speech-to-text can only be shortened, never lengthened past 10 minutes) for workspaces that have not chosen an **AI model speed** in Settings > AI. A number, clamped to `0.5`..`6`; `2` or `3` suits a model running on a CPU. Only this variable can go below 1. A reverse proxy's own read timeout still applies. See [AI timeouts](docs/ai-settings.md#timeouts). | `1` |
 | `AI_NODE_ID` | This server's identity for background AI jobs (a restart fails only its own unfinished jobs). Unset: an id generated once into `DATA_DIR/ai-jobs/node-id`. Set a distinct value per process only if several processes share one `DATA_DIR`. See [Background generation](docs/ai-settings.md#background-generation). | _(generated)_ |
 | `AI_JOBS_DIR` | Where background AI jobs keep the Designer's generated pictures (deleted an hour after each job) and the `node-id` file. Use a dedicated folder, not one under the uploads or content folders. Not served by any route. | `DATA_DIR/ai-jobs` |
+| `SLIDE_MAX_ELEMENTS` | Most elements one slide may hold: `40` (safe for every player), `120` (capable players: x86 mini PCs, recent Android boxes, Raspberry Pi 4 and 5) or `400` (very large: only for strong players, test on your slowest screen). Text fields and pictures per slide scale with it. Any other value is logged at boot and counts as `40`. A slide over the limit is refused on save, never cut down. See [Slide limits](docs/slides-editor.md#how-much-a-slide-holds). | `40` |
 | `HIDE_BILLING` | Hide the Subscription nav item + billing view; `#/billing` redirects to the dashboard (UI-only, opt-in) | `false` |
 | `ST_HIDE_MIXER` | Hide the Mixer page and Broadcast view; `/api/mixer` and `/api/stream-out` answer 404 (running outputs keep running). Already hidden without `SELF_HOSTED=true`. With scale-out, set every `ST_HIDE_*` switch on every node. | `false` |
 | `ST_HIDE_WALLS` | Hide the Video walls page and menu entry; `#/walls` redirects home. Walls on screens keep playing. | `false` |
@@ -1140,6 +1142,16 @@ keytool -genkey -v -keystore android/release-key.jks -keyalg RSA -keysize 2048 -
    - **Any browser**: Open `https://your-instance/player` in kiosk/fullscreen mode
 4. Enter the pairing code shown on the device
 
+**Rolling out many screens?** Skip the pairing codes with **zero-touch enrollment**: make an
+enrollment key under **Settings > Zero-touch enrollment** (a name, optionally a use limit, an expiry,
+and a group, playlist and name pattern for the new screens), then start each player with it. A web
+player opens `https://your-instance/player#enroll=<key>`; the native Raspberry Pi / Debian player is
+installed with `--native https://your-instance --enroll <key>` (or `sudo screentinker-pi setup URL
+--enroll <key>`), which also works from a disk image. Each screen adds itself to the workspace on
+first boot. The key is shown once and stored hashed, can be revoked, is rate limited, and every use
+is in the activity log. Android and the packaged TV apps do not take a key yet. See
+[docs/zero-touch-enrollment.md](docs/zero-touch-enrollment.md).
+
 **A browser screen shows an empty setup page, or never shows a pairing code?** Open
 `https://your-instance/player/check` on that screen. It runs on very old browsers and says which
 player this one can run: `/player`, `/player/legacy` (older smart TVs and signage panels), or
@@ -1301,3 +1313,7 @@ GitHub Sponsors integration is also planned. Direct contact: [dan@bytetinker.net
 ## License
 
 [MIT](LICENSE)
+
+## Trademark
+
+ScreenTinker™ is a trademark of Bytetinker LLC.

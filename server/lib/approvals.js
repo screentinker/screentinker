@@ -37,7 +37,10 @@ function eligibleMembers(db, workspaceId) {
 }
 
 function reviewers(db, workspaceId) {
-  const elig = new Map(eligibleMembers(db, workspaceId).map((u) => [u.id, u]));
+  // #1192: a person limited to some folders and playlists here does not review (reviews are phase 2
+  // of scoped roles), so they are not an eligible reviewer while the limit lasts.
+  const rscope = require('./resource-scope');
+  const elig = new Map(eligibleMembers(db, workspaceId).filter((u) => !rscope.scopeForUserId(db, u.id, workspaceId)).map((u) => [u.id, u]));
   return db.prepare(`SELECT r.user_id, r.added_by, r.created_at, u.email, u.name FROM workspace_reviewers r LEFT JOIN users u ON u.id = r.user_id
                       WHERE r.workspace_id = ? ORDER BY u.email`).all(workspaceId)
     .map((r) => ({ ...r, eligible: elig.has(r.user_id), role: elig.get(r.user_id)?.role || null }));
@@ -49,7 +52,8 @@ function isReviewer(db, workspaceId, userId) {
   const row = db.prepare('SELECT 1 FROM workspace_reviewers WHERE workspace_id = ? AND user_id = ?').get(workspaceId, userId);
   if (!row) return false;
   const m = db.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(workspaceId, userId);
-  return !!(m && WRITE_ROLES.has(m.role));
+  if (!(m && WRITE_ROLES.has(m.role))) return false;
+  return !require('./resource-scope').scopeForUserId(db, userId, workspaceId);   // #1192, as reviewers() above
 }
 
 // Why approval could not work here right now: 'single_user' (fewer than two members with edit or

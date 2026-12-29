@@ -158,7 +158,7 @@ module.exports = function setupWebSockets(io) {
           try {
             playerTermination.attach({
               db, readFrom: meshNs.readFrom, writeTo: meshNs.writeTo, logger: console,
-              onReply: (deviceId, event, payload) => { try { deviceNs.to(deviceId).emit(event, payload); } catch (e) { /* */ } },
+              onReply: (deviceId, event, payload) => { try { require('../lib/content-signing').sendSigned(deviceId, event, payload, (p) => deviceNs.to(deviceId).emit(event, p)); } catch (e) { /* */ } },
             });
           } catch (e) { console.warn(`[mesh] player termination not started: ${e && e.message}`); }
           // The parent-side revoke (routes/mesh.js DELETE /nodes/:id) shuts the child's live socket through this.

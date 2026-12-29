@@ -650,6 +650,32 @@ CREATE TABLE IF NOT EXISTS api_token_targets (
 );
 CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
 
+-- #1194: zero-touch enrollment keys (lib/enrollment-keys.js, docs/zero-touch-enrollment.md). A key
+-- lets a player that boots with it add itself to ONE workspace, with no pairing code on screen.
+-- Only the SHA-256 of the key is kept (shown once at creation, like an API token); `prefix` is the
+-- display-only start of it. use_count is bumped in the same transaction that creates the screen, so
+-- max_uses cannot be overrun. Node-local: never replicated (lib/mesh/replication.js TABLES).
+-- Not the same thing as devices.enrol_key (#313), which names ONE existing display.
+CREATE TABLE IF NOT EXISTS enrollment_keys (
+    id                  TEXT PRIMARY KEY,
+    key_hash            TEXT NOT NULL UNIQUE,                 -- SHA-256 hex of the full key
+    prefix              TEXT NOT NULL,                        -- e.g. 'ste_a1b2c3d4' (display only)
+    name                TEXT NOT NULL,
+    workspace_id        TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    created_by          TEXT REFERENCES users(id) ON DELETE SET NULL,
+    default_group_id    TEXT REFERENCES device_groups(id) ON DELETE SET NULL,
+    default_playlist_id TEXT REFERENCES playlists(id) ON DELETE SET NULL,
+    name_prefix         TEXT,                                 -- enrolled screens are named "<prefix> <n>"
+    max_uses            INTEGER,                              -- NULL = no limit
+    use_count           INTEGER NOT NULL DEFAULT 0,
+    expires_at          INTEGER,                              -- unix seconds; NULL = never
+    revoked_at          INTEGER,
+    revoked_by          TEXT,
+    last_used_at        INTEGER,
+    created_at          INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_enrollment_keys_workspace ON enrollment_keys(workspace_id);
+
 -- #73: agency-upload notification queue. The agency endpoint enqueues one row per item added
 -- (only when email is configured); a 15-min flush job groups per token+playlist+action and
 -- sends one digest per group, stamping sent_at ONLY after a successful send (failed -> retry).

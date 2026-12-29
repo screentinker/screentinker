@@ -46,8 +46,8 @@ android {
         targetSdk = 34
         // Env-overridable so device-owner reinstalls (which require an ever-increasing
         // versionCode — downgrades are blocked) don't churn this file each build.
-        versionCode = (System.getenv("VERSION_CODE") ?: findProperty("VERSION_CODE") as String? ?: "199").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: findProperty("VERSION_NAME") as String? ?: "3.4.0"
+        versionCode = (System.getenv("VERSION_CODE") ?: findProperty("VERSION_CODE") as String? ?: "200").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: findProperty("VERSION_NAME") as String? ?: "3.5.0"
     }
 
     signingConfigs {
@@ -240,3 +240,13 @@ tasks.register<Exec>("resignReleaseV1") {
 }
 // AGP registers assembleRelease lazily, so match it when/after it's created.
 tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy("resignReleaseV1") }
+
+// A release may not carry the lab signing keys (ops/check-player-keys.py says the same for the other players). Debug builds may.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val keys = file("src/main/java/com/remotedisplay/player/trust/TrustKeys.kt")
+    doFirst {
+        val lab = listOf("EMGJoRA0icUqa3wRjLbqVizeBkl9y", "E8bkKe0nkmyJZeGtHt/E5jjqiy7R4", "ENGV3FPBNmBQnRnLA4TRCqlOpCUVK")
+        if (System.getenv("ST_LAB_BUILD") != "1" && keys.readText().let { t -> lab.any { it in t } })
+            throw GradleException("TrustKeys.kt still has a LAB key. Put the real public keys in, or set ST_LAB_BUILD=1 for a test build")
+    }
+}

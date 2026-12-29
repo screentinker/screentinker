@@ -17,6 +17,8 @@
  *     administers). That is also who POST /api/auth/switch-workspace lets in, so every workspace
  *     shown here is one the page can switch to. The per-workspace "load more" asks
  *     lib/permissions.js canAccessWorkspace(), the same predicate written for one workspace.
+ *     #1192: minus every workspace where a member group limits the caller to some folders and
+ *     playlists (lib/resource-scope.js); screens are not a scoped kind, so neither route shows them.
  *   - Organizations: those holding a visible workspace, plus (as GET /api/workspaces/target-orgs
  *     does) any the caller owns or administers even while it has no workspace yet; platform staff
  *     see every organization.
@@ -47,6 +49,7 @@ const { db } = require('../db/database');
 const { requireAuth, isPlatformStaff } = require('../middleware/auth');
 const { accessibleWorkspaceIds } = require('../lib/tenancy');
 const { canAccessWorkspace } = require('../lib/permissions');
+const { scopeForUser, scopedWorkspaceIds } = require('../lib/resource-scope');
 
 router.use(require('../lib/backstop-limiter'));
 router.use(requireAuth);
@@ -86,7 +89,11 @@ db.function('st_fold', { deterministic: true }, fold);
  */
 function visibility(user) {
   if (isPlatformStaff(user.role)) return { staff: true, params: [1, '[]'] };
-  return { staff: false, params: [0, JSON.stringify(accessibleWorkspaceIds(user.id, user.role))] };
+  // #1192: not a workspace where a member group limits them to some folders and playlists. Screens
+  // are not a scoped kind, so its screens (and the workspace) are left out, as every refused router does.
+  const scoped = scopedWorkspaceIds(db, user.id, user.role);   // one statement, however many workspaces
+  const ids = accessibleWorkspaceIds(user.id, user.role).filter((id) => !scoped.has(id));
+  return { staff: false, params: [0, JSON.stringify(ids)] };
 }
 /** "Workspace w is visible": takes visibility().params. */
 const VIS = `(? = 1 OR w.id IN (SELECT value FROM json_each(?)))`;
@@ -253,7 +260,7 @@ const AFTER = `(? IS NULL OR d.name COLLATE NOCASE > ? OR (d.name COLLATE NOCASE
 router.get('/workspaces/:id/screens', (req, res) => {
   const ws = db.prepare('SELECT id, organization_id FROM workspaces WHERE id = ?').get(String(req.params.id));
   // Not found and not yours answer the same, so the route does not confirm that an id exists.
-  if (!ws || !canAccessWorkspace(db, req.user, ws)) return res.status(404).json({ error: 'Workspace not found' });
+  if (!ws || !canAccessWorkspace(db, req.user, ws) || scopeForUser(db, req.user.id, req.user.role, ws.id)) return res.status(404).json({ error: 'Workspace not found' });
   const offlineOnly = flag(req.query.offline);
   const limit = int(req.query.limit, MORE_MAX, 1, MORE_MAX);
   const afterName = typeof req.query.after_name === 'string' ? req.query.after_name : null;

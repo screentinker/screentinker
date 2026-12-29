@@ -15,6 +15,7 @@
 
 import { t } from '../i18n.js';
 import { api } from '../api.js';
+import { isScopeLimitedNow } from '../lib/scope-limits.js';
 
 // Pure: given what the account holds, which steps are done and which is next. Separated from the
 // DOM so the logic that decides "you are finished" is testable — a checklist that congratulates
@@ -124,7 +125,9 @@ export const undismiss = () => localStorage.removeItem(DISMISS_KEY);
 // NOT gated on "is this a new account" — someone who has had the product a month and still has no
 // content is exactly who needs it.
 export function shouldShow(state) {
-  return !state.complete && !isDismissed();
+  // #1192: its steps add a screen and send it content, which a person limited to some folders and
+  // playlists is refused (lib/scope-limits.js onboardingAllowed).
+  return !state.complete && !isDismissed() && !isScopeLimitedNow();
 }
 
 export function render(host, state, { onAction, ctaFor } = {}) {
@@ -252,6 +255,8 @@ export async function mount(host, opts = {}) {
   // Put away or finished: no request, on any page. This is the common case forever after the
   // first week of an account, and it must stay free.
   if (isDismissed()) return hide();
+  // #1192: never for a person limited to some folders and playlists, and no requests for it either.
+  if (isScopeLimitedNow()) return hide();
 
   try {
     const [d, c, p, corp] = await Promise.all([

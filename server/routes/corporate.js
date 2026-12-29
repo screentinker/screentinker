@@ -61,10 +61,17 @@ function requireAuthor(req, res, org) {
 }
 
 // Read access to corporate playlists: authors, org admins, and members of the HQ workspace.
+// #1192: not a member limited to some folders and playlists in the HQ workspace (lib/resource-scope.js),
+// whichever workspace X-Workspace-Id names; lib/corporate/actor.js does not count them as authors either.
 function canReadHq(req, org) {
   if (guard.canAuthor(req, org.id) || guard.isOrgAdmin(req, org.id) || req.isPlatformStaff) return true;
   if (!org.hq_workspace_id) return false;
+  if (scopedInHq(req, org)) return false;
   return !!db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(org.hq_workspace_id, req.user.id);
+}
+
+function scopedInHq(req, org) {
+  return !!(org.hq_workspace_id && req.user && require('../lib/resource-scope').scopeForUser(db, req.user.id, req.user.role, org.hq_workspace_id));
 }
 
 function orgWorkspaces(orgId) {
@@ -333,7 +340,8 @@ router.post('/playlists', (req, res) => {
 
 function loadHqPlaylist(req, res, org) {
   const p = db.prepare('SELECT * FROM playlists WHERE id = ?').get(req.params.id);
-  if (!p || !org.hq_workspace_id || p.workspace_id !== org.hq_workspace_id) {
+  // A person scoped in the HQ workspace never reaches this (canReadHq, canAuthor); checked again here.
+  if (!p || !org.hq_workspace_id || p.workspace_id !== org.hq_workspace_id || scopedInHq(req, org)) {
     res.status(404).json({ error: 'Playlist not found in the head office workspace' });
     return null;
   }

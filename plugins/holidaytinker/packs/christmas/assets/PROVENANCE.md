@@ -1,7 +1,7 @@
 # Christmas pack: asset provenance
 
 The Christmas cabin (fireplace and countdown backgrounds, on by default) uses **two bundled
-illustrations**, embedded in the screen page so it works offline:
+illustrations**, embedded in the screen page so it needs no extra request:
 
 | File | What | Origin |
 | --- | --- | --- |
@@ -9,9 +9,10 @@ illustrations**, embedded in the screen page so it works offline:
 | `lib/socks.jpg` (400x200) | Three knitted stockings, used as the texture for every stocking | Same |
 
 The fire, embers, sparks, candlelight, tree lights, snow and the embroidered names are drawn over
-them at run time by `lib/client/cabin.js`. The generator and its terms were not recorded with the
-files; see the release review before distributing them publicly. No logos, signatures or real
-places appear in them.
+them at run time by `lib/client/cabin.js`. The generator was not recorded with the files; on
+2026-12-21, before the 3.5.0 release, the project owner confirmed that they are AI-generated work
+and cleared them for distribution with the plugin. No logos, signatures or real places appear in
+them.
 
 Unticking "Christmas cabin artwork" uses the original drawn art described below.
 

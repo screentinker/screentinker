@@ -173,6 +173,7 @@ class UpdateChecker(private val context: Context) {
      */
     fun checkForUpdate(forced: Boolean = false) {
         if (config.serverUrl.isEmpty()) return
+        if (com.remotedisplay.player.trust.Trust.get(context).locked) return   // Locked, the server is not trusted
 
         Thread {
             if (!checkGate.enter(forced)) {

@@ -200,6 +200,14 @@ app.use(require('./lib/corporate/actor').httpMarker);
 require('./lib/outbound-ledger').install({ db: require('./db/database').db });
 app.use(require('./lib/outbound-ledger').middleware);
 
+// A first-party test server (alpha) or any server with SEO_NOINDEX set is kept out of search results:
+// every response says noindex. From server config only, never from the request (lib/seo-indexing.js).
+const SITE_INDEXING = require('./lib/seo-indexing').policy({ appUrl: process.env.APP_URL, seoNoindex: process.env.SEO_NOINDEX });
+if (SITE_INDEXING.noindex) {
+  console.log(`[seo] search indexing off for this instance: ${SITE_INDEXING.reason}`);
+  app.use((req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); next(); });
+}
+
 app.use(helmet({
   // The dashboard policy, on every response; the middleware below strips it from the render paths
   // that need inline script and set their own (stripped rather than never set, so a new route is
@@ -630,7 +638,7 @@ app.use((req, res, next) => {
   const alias = Object.prototype.hasOwnProperty.call(SEO_ALIASES, req.path) ? SEO_ALIASES[req.path] : null;
   // security-ok(open-redirect): alias is a fixed path from SEO_ALIASES; only the query string is carried over
   if (alias) return res.redirect(301, alias + (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''));
-  if (NOINDEX_PATH.test(req.path)) res.setHeader('X-Robots-Tag', 'noindex');
+  if (NOINDEX_PATH.test(req.path) && !SITE_INDEXING.noindex) res.setHeader('X-Robots-Tag', 'noindex');
   return next();
 });
 
@@ -643,6 +651,39 @@ app.get('/templates.md', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Link', aiSurface.linkHeader(base));
   res.send(mdRendition.toMarkdown(require('./routes/templates-gallery').build(), { url: `${base}/templates`, origin: base }));
+});
+
+/*
+ * /llms-full.txt: the core pages in one plain-text file, for a reader that wants the facts without
+ * crawling. Built from the same HTML files and the same plan figures as the pages, on request, so it
+ * cannot drift from them (a hand-kept copy would). Deliberately a short list: what ScreenTinker is,
+ * what it costs, how to run it, which hardware, and how it compares. llms.txt indexes everything else.
+ */
+const LLMS_FULL_PAGES = [
+  '/', '/pricing', '/guides/open-source-digital-signage.html', '/guides/self-hosted-digital-signage.html',
+  '/cloud-digital-signage.html', '/guides/digital-signage-without-per-screen-fees.html',
+  '/guides/digital-signage-getting-started.html', '/guides/raspberry-pi-digital-signage.html',
+  '/certified-hardware', '/compare/', '/compare/screentinker-vs-anthias-vs-xibo.html',
+  '/guides/switch-from-yodeck.html', '/guides/reuse-yodeck-raspberry-pi.html',
+  '/guides/digital-signage-troubleshooting.html',
+];
+app.get('/llms-full.txt', (req, res) => {
+  if (config.disableHomepage) return res.status(404).type('text/plain').send('not found');
+  const base = aiSurface.origin(req);
+  const plans = planCopy.currentPlans(require('./db/database').db);
+  const parts = [`# ScreenTinker: core pages in full\n\n> Generated from the published pages at ${base} when requested. Every page is also available on its own as Markdown (append .md to its path). The index of all pages is ${base}/llms.txt.\n`];
+  for (const p of LLMS_FULL_PAGES) {
+    const file = aiSurface.markdownSource(config.frontendDir, p.replace(/\.html$/, ''));
+    if (!file) continue;
+    try {
+      parts.push(`\n---\n\nSource: ${base}${encodeURI(p)}\n\n` + mdRendition.toMarkdown(planCopy.fill(fs.readFileSync(file, 'utf8'), plans), { url: base + encodeURI(p), origin: base }));
+    } catch (e) { /* an unreadable page is left out, not fatal */ }
+  }
+  res.type('text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('X-Robots-Tag', 'noindex'); // a digest of other pages, not a page to rank
+  res.setHeader('Link', aiSurface.linkHeader(base));
+  res.send(parts.join('\n'));
 });
 
 app.get(/\.md$/, (req, res, next) => {
@@ -802,6 +843,8 @@ app.get(['/share', '/share/'], (req, res) => {
 // Sitemap and robots — served explicitly so the Content-Type is guaranteed
 // and these endpoints are immune to any future static-middleware reshuffle.
 app.get('/sitemap.xml', (req, res) => {
+  // An instance that asks not to be indexed advertises nothing (the file lists screentinker.com).
+  if (SITE_INDEXING.noindex) return res.status(404).type('text/plain').send('not found');
   res.type('application/xml');
   res.setHeader('Cache-Control', 'public, max-age=3600'); // 1h, sitemap rarely changes
   res.sendFile(path.join(config.frontendDir, 'sitemap.xml'));
@@ -881,6 +924,11 @@ app.get(['/guides', '/guides/'], (req, res) => {
 app.get(['/solutions', '/solutions/'], (req, res) => {
   if (req.path === '/solutions') return res.redirect(301, '/solutions/');
   sendPage(res, path.join(config.frontendDir, 'solutions', 'index.html'));
+});
+// The comparison and migration hub: same shape (before it existed, breadcrumbs pointed at /#compare).
+app.get(['/compare', '/compare/'], (req, res) => {
+  if (req.path === '/compare') return res.redirect(301, '/compare/');
+  sendPage(res, path.join(config.frontendDir, 'compare', 'index.html'));
 });
 
 // Express 5 (send 1.x) ignores dotfile paths by default: certbot webroot needs this mount.
@@ -1177,8 +1225,12 @@ app.get('/api/brightsign/package', async (req, res) => {
   // Same derivation as the download route below — they MUST agree, or the manifest advertises a
   // checksum for bytes the player never receives, which is the OTA loop this module exists to
   // prevent. One helper, called from both.
-  const pkg = await bsPackage.getPackage(bsPackage.packageServerUrl(req));
+  // The signed release file when this server has it: its download address says so, and then it is that very file.
+  const rel = bsPackage.releasePackage();
+  const pkg = rel || await bsPackage.getPackage(bsPackage.packageServerUrl(req));
   res.setHeader('Cache-Control', 'no-cache');
+  // The checked page on a player's card is a file:// page and holds this answer against the release key. Public metadata.
+  res.setHeader('Access-Control-Allow-Origin', '*');
 
   // No package (a deployment without brightsign/, or an unreadable VERSION) is reported as a
   // decision of "skip", not an error. A player that cannot be told about an update must keep
@@ -1201,11 +1253,14 @@ app.get('/api/brightsign/package', async (req, res) => {
     version: pkg.version,
     sha256: pkg.sha256,
     size: pkg.size,
-    url: '/api/brightsign/package/download'
+    url: '/api/brightsign/package/download' + (rel ? '?release=1' : ''),
+    ...(rel ? { signature: rel.signature } : {})
   });
 });
 
 app.get('/api/brightsign/package/download', async (req, res) => {
+  const rel = req.query.release === '1' && bsPackage.releasePackage();
+  if (rel) return res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="autorun.zip"', 'X-Package-Sha256': rel.sha256, 'Cache-Control': 'no-cache' }).sendFile(rel.path);
   const pkg = await bsPackage.getPackage(bsPackage.packageServerUrl(req));
   if (!pkg) return res.status(404).type('text/plain').send('package unavailable');
   res.setHeader('Content-Type', 'application/zip');
@@ -1408,7 +1463,7 @@ if (config.triggerIngress) {
     if (!room || room.size === 0) {
       return res.status(503).type('text/plain').send('device_offline\n');
     }
-    deviceNs.to(target.deviceId).emit('device:trigger-wire', { text, source, sourceIp: ip });
+    require('./lib/content-signing').sendSigned(target.deviceId, 'device:trigger-wire', { text, source, sourceIp: ip }, (p) => deviceNs.to(target.deviceId).emit('device:trigger-wire', p));
     return res.type('text/plain').send('ok\n');
   };
 
@@ -1466,7 +1521,7 @@ if (config.triggerIngress) {
       const deviceNs = app.get('io') && app.get('io').of('/device');
       const room = deviceNs && deviceNs.adapter.rooms.get(target.deviceId);
       if (!room || room.size === 0) return;
-      deviceNs.to(target.deviceId).emit('device:trigger-wire', { text, source: 'udp', sourceIp: ip });
+      require('./lib/content-signing').sendSigned(target.deviceId, 'device:trigger-wire', { text, source: 'udp', sourceIp: ip }, (p) => deviceNs.to(target.deviceId).emit('device:trigger-wire', p));
       console.log('[trigger-ingress] udp fire -> ' + target.deviceId + ' from ' + ip);
      } catch (e) {
       console.warn('[trigger-ingress] udp handler:', e.message);
@@ -1874,6 +1929,9 @@ app.use('/unsubscribe',
 const mcpRoute = require('./routes/mcp');
 app.use('/mcp', rateLimit(60000, 120, mcpRoute.rateLimited), mcpRoute);
 
+// The browser check of a signer (off without one): signs nothing itself, see routes/browser-check.js. Its own limit: the dashboard asks after every save.
+app.use('/api/auth/browser-check/confirm', rateLimit(60000, 20));
+app.use('/api/auth/browser-check', rateLimit(60000, 240), express.json({ limit: '1200kb' }), require('./routes/browser-check'));
 app.use('/api/auth', require('./routes/auth'));
 /*
  * One read-only overview of every organization, workspace and screen the caller can reach
@@ -1915,6 +1973,17 @@ const PAIR_PER_MINUTE = 20;
 // was unthrottled, letting an authed user brute-force pairing codes. /api/provision
 // matches both /api/provision and /api/provision/pair.
 app.use('/api/provision', provisionLimiter());
+/*
+ * #1194 zero-touch enrollment: a player exchanges an enrollment key for a new screen's credentials
+ * (routes/enroll.js). Unauthenticated, so it is limited per client NETWORK here (IPv6 folded to its
+ * /64, like pairing). Generous because a site switching on a rack of screens at once shares one NAT
+ * address, and every player backs off on 429; routes/enroll.js adds a per-key limit and a pause for
+ * a network that keeps presenting wrong keys.
+ */
+{
+  const { netKey: enrollNetKey } = require('./lib/pair-lockout');
+  app.use('/api/enroll', rateLimit(60000, 60, null, (req) => enrollNetKey(getClientIp(req)) || 'net:unknown'), require('./routes/enroll'));
+}
 /*
  * #827: an API token may pair a screen (POST /api/provision/pair only; the bare POST /api/provision
  * router stays JWT-only). A token request skips the PER-IP budget, which an installer pairing a
@@ -2063,7 +2132,7 @@ app.use('/api/stripe', stripeRouter);
 // URL (frontend/js/utils.js hydrateAuthImages), and nothing else ever used the query form — players,
 // mesh children and native apps don't call this route. Do not bring the query parameter back.
 const { resolveSessionUser } = require('./middleware/auth');
-app.get('/api/devices/:id/screenshot', bearerAuth, resolveTenancy, tokenScopeGate, (req, res) => {
+app.get('/api/devices/:id/screenshot', bearerAuth, resolveTenancy, require('./lib/resource-scope').scopeGate('/api/devices'), tokenScopeGate, (req, res) => {
   if (req.sessionKind === 'recovery') return res.status(401).json({ error: 'User not found' });
 
   const { db: sdb } = require('./db/database');
@@ -2111,7 +2180,13 @@ function requesterCanAccessContent(req, content) {
     // An API token bound to this content's workspace (documented for scope `read`). It was
     // handed to the session resolver below, which refused it, so an integration could not read
     // back a file it had just uploaded until the item was put in a playlist.
-    if (m[1].startsWith('st_')) return require('./middleware/apiToken').tokenReadsWorkspace(m[1].trim(), content.workspace_id);
+    // #1192: and, for a person limited to some folders (lib/resource-scope.js), only content in them;
+    // a token answers for the person who minted it.
+    if (m[1].startsWith('st_')) {
+      const holder = require('./middleware/apiToken').tokenReadsWorkspace(m[1].trim(), content.workspace_id);
+      return !!holder && require('./lib/resource-scope').contentInScope(
+        require('./lib/resource-scope').scopeForUser(require('./db/database').db, holder.user_id, 'user', content.workspace_id), content);
+    }
     // Same resolver as requireAuth: a pre-TOTP token, a deleted user or an outstanding
     // forced password change all throw here and fall through to false.
     const session = resolveSessionUser(m[1]);
@@ -2121,8 +2196,9 @@ function requesterCanAccessContent(req, content) {
     // Role from the LIVE users row, not the token claim, so a demotion takes effect at once.
     if (user.role === 'platform_admin') return true;
     const { db } = require('./db/database');
-    return !!db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
-      .get(content.workspace_id, user.id);
+    if (!db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(content.workspace_id, user.id)) return false;
+    const rscope = require('./lib/resource-scope');
+    return rscope.contentInScope(rscope.scopeForUser(db, user.id, user.role, content.workspace_id), content);
   } catch { return false; }
 }
 
@@ -2285,7 +2361,9 @@ app.get('/api/content/:id/bundle-preview/:token', (req, res) => {
 app.get('/api/content/:id/bundle', async (req, res) => {
   const { db } = require('./db/database');
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!contentServable(db, content, req)) return contentNotFound(res);
+  // The browser check looks at a bundle before it is in any playlist: asked by this process itself, which alone knows the word.
+  const looking = !!process.env.SIGNER_SOCKET && req.get('x-st-look') === require('./lib/content-signing').LOOK;
+  if (!content || (!looking && !contentServable(db, content, req))) return contentNotFound(res);
   const htmlBundle = require('./lib/html-bundle');
   if (content.mime_type !== htmlBundle.BUNDLE_MIME || !content.filepath) {
     return res.status(404).json({ error: 'Not an HTML bundle' });
@@ -2321,8 +2399,14 @@ app.get('/api/content/:id/bundle', async (req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (out.skipped.length) res.setHeader('X-Bundle-Skipped', String(out.skipped.length));
     // #660: a playlist item marked "Transparent background" asks for the see-through page.
-    const bg = require('./lib/backgrounds');
-    return res.send(bg.wantsTransparent(req.query) ? bg.forceTransparent(out.html) : out.html);
+    const bg = require('./lib/backgrounds'), page = bg.wantsTransparent(req.query) ? bg.forceTransparent(out.html) : out.html;
+    // Signing (lib/content-signing.js): what a bundle shows is code, like a widget's page, so a screen that checks asks for its proof
+    // and the browser check looks at it. Everybody else is answered as always.
+    const signed = looking ? { html: page, self: String(req.get('x-st-look-host') || req.get('host') || '').toLowerCase() }
+      : req.query.proof === '1' && process.env.SIGNER_SOCKET ? await require('./lib/content-signing').signPage({ id: content.id, workspace_id: content.workspace_id }, req.query, page, BUNDLE_SANDBOX_CSP) : null;
+    // security-ok(security-header-off): JSON, not a page; the player shows the text inside in a closed frame
+    if (signed) { res.removeHeader('Content-Security-Policy'); res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'application/json; charset=utf-8'); return res.send(JSON.stringify(signed)); }
+    return res.send(page);
   } catch (err) {
     if (err && err.status === 413) return res.status(413).json({ error: err.message });
     console.error('[bundle] inline failed for', req.params.id, err && err.message);
@@ -2734,7 +2818,12 @@ const withHiddenGate = (r, ...handlers) => { const g = mountGate(r); return g ? 
 // person's groups make view only (lib/page-access.js writeGate).
 const pageGate = (r) => require('./lib/page-access').mountGate(r.path);
 const writeGate = (r) => require('./lib/page-access').writeGate(r.path);
-const withPageGate = (r, mw) => [mw, pageGate(r), writeGate(r)].filter(Boolean);
+// #1192 scoped roles (lib/resource-scope.js): before both, the scope gate. A person limited to some
+// folders and playlists reaches only the scope-aware routers (content, folders, playlists); every
+// other router answers them 403 scope_restricted, reads included. Mounted on every router, so an
+// unclassified one is refused (test/scoped-roles-classification.test.js).
+const scopeGate = (r) => require('./lib/resource-scope').scopeGate(r.path);
+const withPageGate = (r, mw) => [mw, scopeGate(r), pageGate(r), writeGate(r)].filter(Boolean);
 for (const r of PUBLIC_ROUTERS) {
   // renderBypass routers let the public /:id/render through (req._skipAuth) before bearerAuth.
   const front = r.renderBypass
@@ -2757,7 +2846,7 @@ for (const r of AGENCY_ROUTERS) {
   // #73: capability-restricted token surface. bearerAuth + resolveTenancy + agencyGate
   // (NOT tokenScopeGate). 'agency' is off the read/write/full ladder, so these tokens
   // reach ONLY here; agencyGate enforces the playlist allowlist + bound workspace.
-  app.use(r.path, bearerAuth, resolveTenancy, agencyGate, require(r.mod));
+  app.use(r.path, bearerAuth, resolveTenancy, scopeGate(r), agencyGate, require(r.mod));
 }
 
 /*
@@ -3784,7 +3873,7 @@ function auditTokenCreate(req, action, deviceId, deviceName) {
   } catch (e) { console.warn(`[audit] ${action} for ${deviceId}: ${e && e.message}`); }
 }
 
-app.post('/api/devices/web-player', bearerAuth, resolveTenancy, requireTokenScope('full'), checkDeviceLimit, (req, res) => {
+app.post('/api/devices/web-player', bearerAuth, resolveTenancy, require('./lib/resource-scope').scopeGate('/api/devices'), requireTokenScope('full'), checkDeviceLimit, (req, res) => {
   // ⚠️ A read-only member must not create displays (and mint their enrolment keys) in the
   // workspace. Required inline: only this handler is touched, not the module-scope import.
   if (require('./lib/tenancy').denyReadOnly(req, res)) return;
@@ -3845,7 +3934,7 @@ app.post('/api/devices/web-player', bearerAuth, resolveTenancy, requireTokenScop
   });
 });
 
-app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('full'), pairTokenLimit, checkDeviceLimit, (req, res) => {
+app.post('/api/provision/pair', bearerAuth, resolveTenancy, require('./lib/resource-scope').scopeGate('/api/provision'), requireTokenScope('full'), pairTokenLimit, checkDeviceLimit, (req, res) => {
   // ⚠️ A read-only member must not claim screens into the workspace. Checked before the lockout
   // bookkeeping so a viewer's attempts neither pair nor burn the IP's guess budget.
   if (require('./lib/tenancy').denyReadOnly(req, res)) return;
@@ -4040,6 +4129,7 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, requireTokenScope('f
   const pairedRoom = deviceNs.adapter.rooms.get(device.id);
   if (pairedRoom && pairedRoom.size > 0) {
     deviceNs.to(device.id).emit('device:paired', pairedMsg);
+    require('./lib/content-signing').confirmPin(device.id, settingsPin, (p) => deviceNs.to(device.id).emit('device:settings-pin', p));
     // 3.0.1: the card's preview is the pairing code until somebody asks for a screenshot. Ask once
     // the screen has drawn its content (lib/preview-refresh.js; bounded, never fatal).
     try { require('./lib/preview-refresh').noteChange(device.id); } catch (e) { /* best effort */ }
@@ -4550,6 +4640,14 @@ server.listen(listenPort, '0.0.0.0', () => {
   // the first account needs no setup code: said loudly, before anything else (lib/setup-code.js).
   try { require('./lib/setup-code').warnModeFlags(); } catch (e) { console.error('[setup] could not check SELF_HOSTED:', e && e.message); }
   try { require('./lib/setup-code').prepare(); } catch (e) { console.error('[setup] could not prepare the setup code:', e && e.message); }
+
+  // #1277: SLIDE_MAX_ELEMENTS. A value that is not a preset falls back to 40 and says so; a raised
+  // limit is said once, so an operator can see what is in effect (lib/slide-limits.js).
+  try {
+    const sl = require('./lib/slide-limits').bootMessages();
+    for (const m of sl.warn) console.warn(m);
+    for (const m of sl.info) console.log(m);
+  } catch (e) { console.error('[slides] could not read SLIDE_MAX_ELEMENTS:', e && e.message); }
 
   // Build the BrightSign package now rather than on the first player that asks. It is cached
   // per stamped server URL, so this was never per-request work — but the FIRST request otherwise

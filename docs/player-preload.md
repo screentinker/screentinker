@@ -35,6 +35,29 @@ page until it is shown.
 What a transition does with the clip coming in is in [player-parity.md](player-parity.md) ("Video
 to video changes").
 
+### A transition into a clip, on Standard (#1240)
+
+One case is loaded ahead on Standard too: on the web player, a clip that a transition leads into
+(full screen or in a layout zone) starts loading 3 s before the clip on screen ends, in one hidden
+element, so the transition begins as soon as that clip ends. Before, the outgoing clip's last frame
+stood still while the next clip loaded ("the player waits for the video to end, pauses, runs the
+transition"). Measured in headless Chrome on a desktop with two 5 MB 1080p clips of different
+shapes, from the end of one clip to the start of the transition into the next:
+
+| | before | after |
+|---|---|---|
+| Full screen, Crossfade | 0.20 to 0.23 s | 0.05 to 0.08 s |
+| Layout zone, Crossfade | 0.20 to 0.28 s | 0.08 s (the zone fade starts two frames after the clip is placed) |
+
+It is done only where the browser reports at least 4 GB of memory (`navigator.deviceMemory`). A
+browser that does not report it (Firefox, Safari, older TV engines) or a smaller device keeps loading
+at the change, as Standard always did: there a second decoder in the last seconds of a clip can cost
+the clip on screen. "Images and videos" does it whatever the memory, as chosen. "Off" and "Images
+only" never do. Never on Amazon Vega, a wall, group sync, or where video plays natively (Samsung
+SSSP, BrightSign), the same list as above. A change without a transition is not affected: on
+Standard it still loads the next clip at the change. `preload_effective` still reports Standard as
+`images`.
+
 ## Existing screens do not change
 
 - `devices.preload_mode` is empty (`NULL`) for every screen, and empty is Standard. The migration

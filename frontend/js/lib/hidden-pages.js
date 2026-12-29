@@ -9,6 +9,8 @@
 // nav id -> does this hash belong to that page? The ids are the ones server/lib/page-access.js
 // CORE_PAGES lets a member group hide (a superset of the ST_HIDE_* pages); test/page-access.test.js
 // keeps the two lists equal. Personal pages (password, privacy, delete account) are never here.
+import { scopeRefusesAddress, isScopeLimited } from './scope-limits.js';
+
 const under = (base) => (h) => h === base || h.startsWith(base + '/') || h.startsWith(base + '?');
 const ROUTES = {
   dashboard: (h) => h === '' || h === '#' || h === '#/' || under('#/screens')(h) || h.startsWith('#/device/') || under('#/add-screen')(h),
@@ -102,6 +104,8 @@ export function simpleTaskPage(hash) {
  * page from ROUTES. With `simple`, the home (#/) is never hidden.
  */
 export function hiddenPageForAddress(user, hash, { simple = false } = {}) {
+  // #1192: what a person limited to some folders and playlists is always refused (lib/scope-limits.js).
+  if (scopeRefusesAddress(user, hash)) return 'scope';
   const task = simpleTaskPage(hash);
   if (task) return isPageHidden(user, task) ? task : null;
   const h = String(hash || '');
@@ -115,7 +119,9 @@ export function hiddenPageForAddress(user, hash, { simple = false } = {}) {
  * links were added.
  */
 export function pruneHiddenLinks(root, user) {
-  if (!root || !user || !Array.isArray(user.hidden_pages) || !user.hidden_pages.length) return;
+  if (!root || !user) return;
+  const hasHidden = Array.isArray(user.hidden_pages) && user.hidden_pages.length;
+  if (!hasHidden && !isScopeLimited(user)) return;
   root.querySelectorAll('a[href^="#/"]').forEach((a) => {
     if (!hiddenPageForAddress(user, a.getAttribute('href'), { simple: true })) return;
     if (a.classList.contains('simple-screen')) { a.removeAttribute('href'); a.removeAttribute('title'); return; }
@@ -150,6 +156,7 @@ export function widgetTypeHiddenNow(type) {
 
 /** The hidden page this hash would open, or null. */
 export function hiddenPageForHash(user, hash) {
+  if (scopeRefusesAddress(user, hash)) return 'scope';   // #1192 (lib/scope-limits.js)
   if (!user || !Array.isArray(user.hidden_pages)) return null;
   for (const page of user.hidden_pages) {
     if (ACCOUNT_PART_STAYS.has(page)) continue;

@@ -4,6 +4,7 @@ import { t } from '../i18n.js';
 import { esc, inManagerApp } from '../utils.js';
 import { applyAccent } from '../branding.js';
 import { emailChangeToast } from '../components/email-change.js';
+import { passkeyBind, passkeyProof } from '../lib/browser-key.js';
 import { passkeysUsableHere, conditionalMediationAvailable, getPasskey, isUserCancel } from '../lib/passkeys.js';
 
 
@@ -696,6 +697,22 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     return {};
   }
 
+  /*
+   * Where this visitor first and last arrived from (frontend/js/attribution.js on the marketing
+   * pages): referring hostname, landing path and UTM tags only. Sent with the signup and cleared once
+   * the account exists (a refused attempt keeps them for the retry); the server re-checks every field
+   * (lib/referral-source.js).
+   */
+  function signupAttribution() {
+    try {
+      const read = (k) => { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && typeof v === 'object' ? v : null; };
+      const first = read('st_touch_first');
+      const last = read('st_touch_last');
+      if (first || last) return { attribution: { first, last } };
+    } catch { /* storage blocked or bad value */ }
+    return {};
+  }
+
   // The one-time setup code, when this first-run page asks for one.
   function setupCodeField() {
     const el = document.getElementById('setupCode');
@@ -713,10 +730,11 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, name, ...(isFirstUser ? setupCodeField() : {}), ...signupSource(), ...pendingInviteField() })
+        body: JSON.stringify({ email, password, name, ...(isFirstUser ? setupCodeField() : {}), ...signupSource(), ...signupAttribution(), ...pendingInviteField() })
       });
       const data = await res.json();
       if (!res.ok) { showError(data.error); return; }
+      try { localStorage.removeItem('st_touch_first'); localStorage.removeItem('st_touch_last'); } catch { /* storage blocked */ }
       // Hosted signup requires confirming the email before a session is issued.
       if (data.verification_required) { showVerifyNotice(data.email || email); return; }
       onAuthSuccess(data);
@@ -756,7 +774,8 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     const conditional = !!ctrl;
     if (!conditional) stopConditional();
     try {
-      const opts = await postJson('/api/auth/passkeys/login/options', {});
+      const bind = await passkeyBind();
+      const opts = await postJson('/api/auth/passkeys/login/options', bind ? { browser: bind } : {});
       if (conditional && ctrl.signal.aborted) return;   // the button was pressed meanwhile
       if (!opts.ok) { if (!conditional) showError(opts.data.error || t('passkey.err_signin')); return; }
       let response;
@@ -771,7 +790,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       // This autofill request is finished; clear it now so a refusal below can offer a fresh one.
       if (ctrl && conditionalAbort === ctrl) conditionalAbort = null;
       if (!response) return;
-      const ok = await finishPasskey('/api/auth/passkeys/login/verify', { challenge_id: opts.data.challenge_id, response });
+      const ok = await finishPasskey('/api/auth/passkeys/login/verify', { challenge_id: opts.data.challenge_id, response, browser: (await passkeyProof(opts.data.nonce)) || undefined });
       if (!ok) startConditional();   // offer the autofill again after a refusal
     } catch {
       if (!conditional) showError(t('auth.error_login_failed'));

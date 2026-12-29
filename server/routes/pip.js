@@ -86,7 +86,7 @@ function emitToTargets(req, devices, event, payload) {
   for (const device of devices) {
     const room = deviceNs.adapter.rooms.get(device.id);
     if (room && room.size > 0) {
-      deviceNs.to(device.id).emit(event, payload);
+      require('../lib/content-signing').sendSigned(device.id, event, payload, (p) => deviceNs.to(device.id).emit(event, p));
       results.push({ device_id: device.id, name: device.name, status: 'sent' });
     } else {
       results.push({ device_id: device.id, name: device.name, status: 'offline' });

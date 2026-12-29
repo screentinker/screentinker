@@ -147,12 +147,12 @@ router.post('/', (req, res) => {
     throw e;
   }
   // `token` is returned only here, never again.
-  res.status(201).json({ id, token: secret, prefix: displayPrefix(secret), name, scope, workspace_id: req.workspaceId, target_playlist_ids: targetIds, auto_publish: !!autoPublish, upload_folder_id: uploadFolderId });
+  res.status(201).json({ id, token: secret, prefix: displayPrefix(secret), name, scope, workspace_id: req.workspaceId, target_playlist_ids: targetIds, auto_publish: !!autoPublish, upload_folder_id: uploadFolderId, ...(process.env.SIGNER_SOCKET ? { org: req.workspace.organization_id } : {}) });
 });
 
 // Revoke one of the caller's own tokens (soft delete - takes effect on the next request).
 router.delete('/:id', (req, res) => {
-  const row = db.prepare('SELECT id, revoked_at FROM api_tokens WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  const row = db.prepare('SELECT id, revoked_at, token_hash FROM api_tokens WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!row) return res.status(404).json({ error: 'Token not found' });
   // The REST-hook (Zapier) subscriptions it made go too, on every call: a repeat revoke also sweeps
   // any left by a revoke that predates this cleanup.
@@ -162,18 +162,29 @@ router.delete('/:id', (req, res) => {
     }
     dropTokenSubscriptions(db, [row.id]);
   })();
-  res.json({ success: true });
+  // With a signer: the browser tells it to forget this key as well (js/lib/browser-key.js forgetKey).
+  res.json({ success: true, ...(process.env.SIGNER_SOCKET ? { gone: row.token_hash } : {}) });
 });
 
 // ⚠️ The mint-time viewer check (POST /) is not enough on its own: an owner demoted to
 // workspace_viewer AFTER minting could still re-point their agency token's targets / upload folder.
 // Judge the owner's CURRENT role in the token's BOUND workspace (not the active one), with platform
 // powers stripped exactly as apiTokenAuth strips them at use time. Sends the 403 and returns true.
+//
+// #1192 scoped roles: the same goes for a scope. A person limited to some folders and playlists in
+// the token's BOUND workspace may not re-point it, whatever X-Workspace-Id says (the router's scope
+// gate only sees the header's workspace). Refused before any id in the body is looked at, so the
+// answer never tells which playlist or folder ids exist there.
 function denyReadOnlyTokenOwner(req, res, tok) {
   const ws = db.prepare('SELECT * FROM workspaces WHERE id = ?').get(tok.workspace_id);
   const ctx = ws ? accessContext(req.user.id, 'user', ws) : null;
   if (!ctx || (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer')) {
     res.status(403).json({ error: 'Read-only members cannot change an agency token' });
+    return true;
+  }
+  const rscope = require('../lib/resource-scope');
+  if (rscope.scopeForUser(db, req.user.id, 'user', ws.id)) {
+    res.status(403).json(rscope.refusedBody());
     return true;
   }
   return false;

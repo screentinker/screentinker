@@ -7,6 +7,7 @@ const { db } = require('../db/database');
 const { resourceAccess } = require('../lib/tenancy');
 const deckLib = require('../lib/slide-deck');
 const slideRender = require('../lib/slide-render');
+const slideLimits = require('../lib/slide-limits');
 
 /*
  * Slide decks — the authoring surface for PowerPoint-style slides.
@@ -70,7 +71,23 @@ function present(deck) {
     revision: deck.revision || 0,
     doc,
     warnings: deckLib.deckWarnings(doc, voDurations(doc, deck.workspace_id)),
+    // #1277: how much one slide may hold on this server (SLIDE_MAX_ELEMENTS). The editor reads its
+    // cap from here rather than keeping a copy, so the two can never disagree.
+    limits: slideLimits.forEditor(),
   };
+}
+
+/*
+ * #1277: a slide over this server's limit is REFUSED, never cut down. The renderer and the stored
+ * document are normalized to the much larger ceiling (lib/slide-limits.js), so without this an
+ * over-limit slide would be stored whole; with the old fixed bound it was silently truncated, and
+ * elements, words and pictures vanished on save. Checked on the raw document, before normalizing.
+ */
+function refuseOversized(res, rawDoc) {
+  const problem = slideLimits.checkDeck(rawDoc);
+  if (!problem) return false;
+  res.status(422).json(slideLimits.errorBody(problem));
+  return true;
 }
 
 /*
@@ -155,6 +172,7 @@ router.post('/', (req, res) => {
   const name = String((req.body && req.body.name) || '').trim().slice(0, 120);
   if (!name) return res.status(400).json({ error: 'A deck needs a name.' });
 
+  if (refuseOversized(res, req.body && req.body.doc)) return;
   const id = uuidv4();
   const doc = deckLib.normalizeDeck(req.body && req.body.doc);
   const ts = nowSec();
@@ -238,6 +256,12 @@ router.put('/:id', (req, res) => {
     ? String(req.body.name).trim().slice(0, 120) : deck.name;
   if (!name) return res.status(400).json({ error: 'A deck needs a name.' });
 
+  /*
+   * #1277: a deck already over the limit (saved under a higher SLIDE_MAX_ELEMENTS) is refused here
+   * too, with the slide named, rather than saved cut down: it keeps playing and opening as it is.
+   * A rename alone (no doc) does not touch the slides and is not checked.
+   */
+  if (req.body && req.body.doc !== undefined && refuseOversized(res, req.body.doc)) return;
   const doc = req.body && req.body.doc !== undefined
     ? deckLib.normalizeDeck(req.body.doc) : deckLib.normalizeDeck(parseDoc(deck));
 
@@ -337,6 +361,10 @@ router.post('/:id/publish', (req, res) => {
   // 3.0 accessibility: the opt-in "do not publish with accessibility errors" policy (lib/a11y).
   const gate = require('../lib/a11y').publishGate(db, deck.workspace_id, 'slide_deck', deck.id);
   if (gate) return res.status(gate.status).json({ error: gate.error, code: gate.code, errors: gate.check.errors });
+
+  // #1277: a deck saved under a higher SLIDE_MAX_ELEMENTS does not reach more screens once the
+  // limit is lowered. What is already published keeps playing.
+  if (refuseOversized(res, parseDoc(deck))) return;
 
   let out;
   try {

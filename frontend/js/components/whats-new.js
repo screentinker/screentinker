@@ -73,6 +73,102 @@ function li(text) {
   return el;
 }
 
+/*
+ * THE OPTIONAL PART OF AN ENTRY: title, type, intro, highlights, availability. Most releases have
+ * none of it and render exactly as before; a release that is more than a list of changes (a
+ * security release, a community gift) can say so. The shape and limits are in RELEASING.md and
+ * enforced by test/release-notes.test.js, but this side still checks every field it touches: the
+ * page should survive a hand-edited file rather than trust it. Unknown types and malformed fields
+ * are skipped, never shown raw. Built by createElement and textContent only.
+ */
+const BADGES = {
+  security: { key: 'whatsnew.type_security', css: 'background:var(--danger-dim);color:var(--danger-text)' },
+  'community-gift': { key: 'whatsnew.type_community_gift', css: 'background:var(--success-dim);color:var(--success)' },
+};
+
+const plain = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+
+/**
+ * The link a highlight may carry, or '' when it is not one: https, a path on this server, or a
+ * dashboard route. Same rule as isSafeLink in server/lib/release-notes.js (the test pins the two
+ * together). A backslash is refused because a browser reads "/\host" as "//host".
+ */
+export function safeLink(v) {
+  if (typeof v !== 'string' || v.length > 200) return '';
+  return /^(https:\/\/[^\s<>"'`\\]+|\/(?!\/)[^\s<>"'`\\]*|#\/[^\s<>"'`\\]*)$/.test(v) ? v : '';
+}
+
+/**
+ * The block above the plain notes list, or null when the entry has none of the optional fields.
+ * doc and tr are parameters so the test can build it against a fake document that refuses markup.
+ */
+export function buildSpecial(entry, { doc = document, tr = t, compact = false } = {}) {
+  if (!entry || typeof entry !== 'object') return null;
+  const mk = (tag, css, text) => {
+    const e = doc.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text) e.textContent = text;
+    return e;
+  };
+  const size = compact ? 12 : 13;
+  const badge = Object.prototype.hasOwnProperty.call(BADGES, entry.type) ? BADGES[entry.type] : null;
+  const title = plain(entry.title);
+  const intro = plain(entry.intro);
+  const availability = plain(entry.availability);
+  const highlights = (Array.isArray(entry.highlights) ? entry.highlights : [])
+    .filter((h) => h && typeof h === 'object' && plain(h.name))
+    .slice(0, 4);
+  if (!badge && !title && !intro && !availability && highlights.length === 0) return null;
+
+  const box = mk('div', `margin-bottom:${compact ? 8 : 12}px`);
+
+  if (badge || title) {
+    const head = mk('div', 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px');
+    if (badge) {
+      head.appendChild(mk('span',
+        `${badge.css};font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap`,
+        tr(badge.key)));
+    }
+    if (title) head.appendChild(mk('div', `font-weight:600;font-size:${compact ? 13 : 14}px;color:var(--text-primary)`, title));
+    box.appendChild(head);
+  }
+
+  if (intro) box.appendChild(mk('div', `color:var(--text-secondary);font-size:${size}px;line-height:1.5;margin-bottom:8px`, intro));
+
+  if (highlights.length) {
+    const ul = mk('ul', 'list-style:none;padding:0;margin:0 0 8px 0');
+    for (const h of highlights) {
+      const item = mk('li', `margin-bottom:8px;font-size:${size}px;line-height:1.5`);
+      item.appendChild(mk('div', 'font-weight:600;color:var(--text-primary)', plain(h.name)));
+      const desc = plain(h.description);
+      if (desc) item.appendChild(mk('div', 'color:var(--text-secondary)', desc));
+      const href = safeLink(h.link);
+      if (href) {
+        const a = mk('a', 'color:var(--accent);font-size:12px', tr('whatsnew.learn_more'));
+        a.href = href;
+        if (href.startsWith('https://')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+        item.appendChild(a);
+      }
+      ul.appendChild(item);
+    }
+    box.appendChild(ul);
+  }
+
+  if (availability) {
+    const note = mk('div',
+      `border-left:3px solid var(--accent);background:var(--bg-primary);padding:6px 10px;border-radius:4px;font-size:${compact ? 11 : 12}px;color:var(--text-secondary);line-height:1.5;margin-bottom:8px`);
+    note.appendChild(mk('span', 'font-weight:600;color:var(--text-primary);margin-right:6px', tr('whatsnew.availability')));
+    note.appendChild(mk('span', '', availability));
+    box.appendChild(note);
+  }
+
+  // With highlights carrying the headline, the plain notes below read as the rest of the release.
+  if (highlights.length && Array.isArray(entry.notes) && entry.notes.length) {
+    box.appendChild(mk('div', `font-weight:600;font-size:${compact ? 11 : 12}px;color:var(--text-muted);margin-top:4px`, tr('whatsnew.also_new')));
+  }
+  return box;
+}
+
 /**
  * QA pass 3 (journey-f14): nobody here ever ran an older version, so there is nothing "new": a
  * self-hosted install that was never upgraded (/me install_upgraded false), or an account made on or
@@ -104,12 +200,15 @@ export function render(host, data, { user = null } = {}) {
         <button class="btn btn-sm" id="wnDismiss" aria-label="${t('whatsnew.dismiss')}"
           style="color:var(--text-muted);flex:0 0 auto">&#10005;</button>
       </div>
+      <div id="wnSpecial"></div>
       <ul id="wnList" style="color:var(--text-secondary);font-size:13px;padding-left:20px;margin:0"></ul>
       <div style="margin-top:12px">
         <a href="#/settings" id="wnFull" style="color:var(--accent);font-size:12px">${t('whatsnew.full_notes')} &rarr;</a>
       </div>
     </div>`;
 
+  const special = buildSpecial(data.current);
+  if (special) host.querySelector('#wnSpecial')?.appendChild(special);
   const list = host.querySelector('#wnList');
   for (const note of data.current.notes) list.appendChild(li(note));
 
@@ -144,6 +243,9 @@ export function renderHistory(host, data) {
       ? t('whatsnew.version_current', { version: rel.version, date: rel.date || '' })
       : t('whatsnew.version_line', { version: rel.version, date: rel.date || '' });
     block.appendChild(head);
+
+    const special = buildSpecial(rel, { compact: true });
+    if (special) block.appendChild(special);
 
     const ul = document.createElement('ul');
     ul.style.cssText = 'color:var(--text-muted);font-size:12px;padding-left:18px;margin:0';

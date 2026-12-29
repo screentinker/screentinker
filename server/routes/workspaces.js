@@ -611,6 +611,11 @@ function buildInviteEmail({ workspaceName, organizationName, inviterName, role, 
 router.get('/:id/members', (req, res) => {
   const ws = loadWorkspace(req, res, false);
   if (!ws) return;
+  // #1192: the Members page is hidden for a person limited to some folders and playlists here, and
+  // like every other workspace area its API is refused to them (leaving, below, is not).
+  if (require('../lib/resource-scope').scopeForUser(db, req.user.id, req.user.role, ws.id)) {
+    return res.status(403).json(require('../lib/resource-scope').refusedBody());
+  }
   res.json(listMembers(ws.id, ws.organization_id));
 });
 
@@ -882,6 +887,8 @@ router.put('/:id/members/:userId', (req, res) => {
   const gapBefore = approvalGapNow(ws.id);
   db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?')
     .run(newRole, ws.id, req.params.userId);
+  // #1192: an admin demoted to editor or viewer may now be limited by a member group here.
+  require('../lib/resource-scope').membershipChanged(req.params.userId);
   if (member.role !== newRole) {
     logActivity(req.user.id, 'workspace:member_role_changed', `${ws.name}: ${memberRef(req.params.userId)} from ${member.role} to ${newRole}`, null, getClientIp(req), ws.id);
   }
@@ -931,6 +938,7 @@ router.delete('/:id/members/:userId', (req, res) => {
   require('../lib/user-deletion').pushMovedScreens(req.app.get('io'), released, req.params.userId);
   // Their open dashboards joined this workspace's socket room at connect; take them out of it.
   try { require('../ws/dashboardSocket').dropUserFromWorkspace(req.params.userId, ws.id); } catch (_) { /* best-effort: writes are re-checked live anyway */ }
+  require('../lib/resource-scope').membershipChanged(req.params.userId);
   logActivity(req.user.id, self ? 'workspace:member_left' : 'workspace:member_removed', `${ws.name}: ${who} (was ${member.role})`, null, getClientIp(req), ws.id);
   res.json({ success: true, ...approvalGapNotice(req, ws, gapBefore) });
 });
@@ -950,6 +958,10 @@ function loadTalkWorkspace(req, res) {
   const ws = db.prepare('SELECT id, live_video_enabled FROM workspaces WHERE id = ?').get(req.params.id);
   if (!ws) { res.status(404).json({ error: 'Workspace not found' }); return null; }
   if (!canAccessWorkspace(db, req.user, ws)) { res.status(403).json({ error: 'Access denied' }); return null; }
+  // #1192: talk is a screen feature; a person limited to some folders and playlists here has none.
+  if (require('../lib/resource-scope').scopeForUser(db, req.user.id, req.user.role, ws.id)) {
+    res.status(403).json(require('../lib/resource-scope').refusedBody()); return null;
+  }
   return ws;
 }
 

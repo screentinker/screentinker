@@ -60,7 +60,6 @@
       /* 3.0 TV-safe video copies (js/video-plan.js): a tall video plays from the server's turned or
        * fitted copy, because this TV's decoder cannot open a 1080x1920 stream. Declaring it is what
        * makes the server make the copies at all. */
-      'playback.video_variants',
 
       /*
        * ⚠️ NOT trigger.http / trigger.udp, and this is a platform limit rather than an omission.
@@ -129,6 +128,9 @@
      * PAYLOAD (a top-level `campaign`), so it is claimed only when the module actually loaded: a build
      * without it keeps getting the simplified version in `assignments`, which it plays. */
     if (window.CampaignPlayer && window.StCampaign) caps.push('layout.campaign');
+
+    if (window.StVideoPlan) caps.push('playback.video_variants');   // not in the LG app: its decoder opens a tall video itself
+    if (window.StTrust) caps.push('playlist.verify');   // Takes a playlist inside its signed message
 
     /* 3.0 screen share: only where the web engine documents WebRTC (Tizen 10+) AND the receiver's own
      * probe passes — js/screen-share-tizen.js explains the gate. */

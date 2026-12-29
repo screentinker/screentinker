@@ -10,6 +10,8 @@ from PySide6.QtCore import (QBuffer, QByteArray, QEvent, QIODevice, QObject, QPo
                           Signal, Slot)
 from PySide6.QtGui import QGuiApplication, QKeyEvent, QMouseEvent
 
+from ..logic import web_engine as WE
+
 log = logging.getLogger("stage")
 
 
@@ -17,6 +19,8 @@ class Stage(QObject):
     # --- signals to QML --------------------------------------------------------------------
     showItem = Signal(str, "QVariantMap")
     prepareItem = Signal(str, "QVariantMap")   # preload the next item into a surface's back slot
+    # #1281: a WebView2 page for an "external" slot has loaded (ui/webview2_host.py): mark it ready.
+    externalReady = Signal(str, str)
     clearSurface = Signal(str)
     control = Signal(str, "QVariantMap")
     toast = Signal(str)
@@ -80,6 +84,9 @@ class Stage(QObject):
         # True while delivering a REMOTE (dashboard) touch/key: those must never start or keep alive
         # a visitor session (#473) — an operator testing the page would lock themselves out.
         self.synthetic_input = False
+        # #1281: the WebView2 host (ui/webview2_host.py) when one exists. It is told when an overlay
+        # covers the content (it must hide) or the mute changes, and _grab() reads its pixels.
+        self.native_overlay = None
 
     # --- properties (QML reads; python sets via set_x) -------------------------------------
     # PyQt needs the notify signal object at class-creation time, so properties are declared
@@ -142,6 +149,15 @@ class Stage(QObject):
         if getattr(self, "_" + name, object()) != value:
             setattr(self, "_" + name, value)
             getattr(self, name + "Changed").emit()
+            if self.native_overlay is not None and (name in WE.COVER_PROPS or name == "muted"):
+                self._tell_overlay()
+
+    def _tell_overlay(self):
+        try:
+            self.native_overlay.set_covered(WE.covered({k: getattr(self, k) for k in WE.COVER_PROPS}))
+            self.native_overlay.on_mute_changed()
+        except Exception:
+            log.exception("web engine overlay update")
 
     # --- slots QML calls ---------------------------------------------------------------------
     @Slot(bool)
@@ -262,6 +278,14 @@ class Stage(QObject):
             img = QImage(max(1, self.window.width()), max(1, self.window.height()), QImage.Format.Format_RGB32)
             img.fill(Qt.GlobalColor.black)
             return img
+        # #1281: a WebView2 page is a native window above the scene, which grabWindow() cannot see.
+        # While one is on screen it covers the whole window (it is full screen only and hides under
+        # any overlay), so the screen's own pixels there are what the panel shows.
+        ov = self.native_overlay
+        if ov is not None:
+            img = ov.grab()
+            if img is not None and not img.isNull():
+                return img
         return self.window.grabWindow()
 
     def screenshot_jpeg_b64(self, max_width=960, quality=40, rotate=0):

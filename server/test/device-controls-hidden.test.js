@@ -187,6 +187,8 @@ function render(device, telemetry) {
       || sandbox.isBrightSignDevice(d) || String((d && d.platform) || '').toLowerCase().includes('vega'),
     preloadStandardLabel: () => 'device.preload.standard',
     preloadEffectiveNote: () => '',
+    // #1281: the web-engine H.264 note, wording and gating covered in test/web-no-h264-note.test.js.
+    webNoH264Note: () => '',
     // Role gate (a workspace viewer sees no Reload Player). Overridable per render for that test.
     canEditWorkspace: () => render.canEdit !== false,
     // Admin-only tools (Terminal tab, Change server URL). Overridable per render, like canEdit.

@@ -6,7 +6,12 @@ server exactly like the Android APK: Socket.IO on `<server>/device`, `device:reg
 Chromium-kiosk install that `scripts/raspberry-pi-setup.sh` sets up — that one is a browser and
 registers as the web player.
 
-Install and run modes (`scripts/raspberry-pi-setup.sh --native URL [--native-mode lite|desktop]`):
+Install and run modes (`scripts/raspberry-pi-setup.sh --native URL [--native-mode lite|desktop] [--enroll KEY]`).
+`--enroll KEY` (also `screentinker-pi setup URL --enroll KEY`) is zero-touch enrollment: the key goes
+to `/etc/screentinker-pi/enroll.key` (root:screentinker 0640) and an unpaired player exchanges it once
+at `POST /api/enroll` before its first register, so it comes up paired with no code
+([`zero-touch-enrollment.md`](zero-touch-enrollment.md)).
+
 
 | mode | chosen when | runs as | log |
 |---|---|---|---|

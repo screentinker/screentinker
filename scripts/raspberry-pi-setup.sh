@@ -44,6 +44,8 @@ SERVER_URL=""
 AUDIENCE=""
 # IANA zone (--timezone Area/City). "" = keep a chosen zone, detect a default one.
 TIMEZONE=""
+# #1194 zero-touch enrollment key (with --native): the panel adds itself to the key's workspace.
+ENROLL_KEY=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -52,6 +54,7 @@ while [[ $# -gt 0 ]]; do
         --audience) AUDIENCE=yes; shift ;;
         --no-audience) AUDIENCE=no; shift ;;
         --timezone) TIMEZONE="$2"; shift 2 ;;
+        --enroll) ENROLL_KEY="${2:-}"; shift 2 ;;
         --native-mode)
             case "$2" in
                 lite|desktop) NATIVE_MODE="$2"; shift 2 ;;
@@ -70,6 +73,9 @@ while [[ $# -gt 0 ]]; do
             echo "                       add-on (~54 MB, needs a USB webcam). Off by default"
             echo "  --timezone ZONE      e.g. America/Chicago. Default: kept, or detected when it is"
             echo "                       still the image's default (Pi OS ships Europe/London)"
+            echo "  --enroll KEY         with --native: a zero-touch enrollment key from the dashboard"
+            echo "                       (Settings, Zero-touch enrollment). The display adds itself"
+            echo "                       to that workspace, with no pairing code"
             echo "  --help               Show this help"
             echo ""
             echo "Examples:"
@@ -223,6 +229,9 @@ st_setup_clock() {
 # with. apt resolves the dependencies (PyQt6, QtWebEngine, GStreamer) from Pi OS's own archive.
 if [ "$NATIVE" = true ]; then
     [ -z "$SERVER_URL" ] && err "The native player requires a server URL:  --native https://your-server"
+    if [ -n "$ENROLL_KEY" ] && ! [[ "$ENROLL_KEY" =~ ^ste_[A-Za-z0-9_-]{43}$ ]]; then
+        err "--enroll takes an enrollment key (ste_ and 43 more characters) from the dashboard: Settings, Zero-touch enrollment"
+    fi
     # The native player is built on PySide6 (LGPL — ScreenTinker ships no GPL), which Debian packages
     # from 13 "trixie" on. Say so here rather than letting apt fail on an unmet dependency.
     OS_VER=$(. /etc/os-release 2>/dev/null; echo "${VERSION_ID:-0}")
@@ -294,6 +303,8 @@ if [ "$NATIVE" = true ]; then
     # not by st_setup_clock as well, which printed every warning twice.
     TZ_ARGS=()
     [ -n "${TIMEZONE:-}" ] && TZ_ARGS=(--timezone "$TIMEZONE")
+    # The key goes to /etc/screentinker-pi/enroll.key (root:screentinker 0640), never config.json.
+    [ -n "${ENROLL_KEY:-}" ] && TZ_ARGS+=(--enroll "$ENROLL_KEY")
     if [ "$NATIVE_MODE" = desktop ]; then
         screentinker-pi setup "$SERVER_URL" --mode desktop --user "$DESKTOP_USER" "${TZ_ARGS[@]}"
     else
@@ -311,7 +322,11 @@ if [ "$NATIVE" = true ]; then
         log "Desktop-mode log: ~${DESKTOP_USER}/.local/state/screentinker-pi/player.log"
         log "⚠️  Do not start screentinker-pi.service on a desktop — the desktop owns the screen."
     else
-        log "Done. The pairing code is on the display; enter it in the dashboard."
+        if [ -n "${ENROLL_KEY:-}" ]; then
+            log "Done. The display adds itself to the enrollment key's workspace when the player starts."
+        else
+            log "Done. The pairing code is on the display; enter it in the dashboard."
+        fi
         log "Log: journalctl -u screentinker-pi -f"
     fi
     exit 0

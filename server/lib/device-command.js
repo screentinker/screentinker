@@ -393,7 +393,7 @@ function deliverCommand(deviceNs, device, type, payload, opts = {}) {
 
   const room = deviceNs.adapter.rooms.get(device.id);
   if (room && room.size > 0) {
-    deviceNs.to(device.id).emit('device:command', { type, payload: outPayload });
+    require('./content-signing').sendCommand(device.id, type, outPayload, (x) => deviceNs.to(device.id).emit('device:command', { type, payload: outPayload, ...x }));
     return requestId ? { status: 'sent', id: requestId } : { status: 'sent' };
   }
 

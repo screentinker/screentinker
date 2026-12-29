@@ -62,6 +62,13 @@ export function requestError(status, body) {
       ? uiText('api.err.area_read_only_named', '{area} is view-only for you, so this was not saved. Ask a workspace admin if you need to change it.', { area: label })
       : uiText('api.err.area_read_only', 'This area is view-only for you.');
   }
+  // #1192: limited to some folders and playlists. Their language, not the server's English.
+  if (status === 403 && code === 'scope_restricted') msg = uiText('api.err.scope_restricted', 'This is outside the folders and playlists you can reach.');
+  if (status === 403 && code === 'scope_folder_required') msg = uiText('api.err.scope_folder_required', 'Choose one of the folders you can reach: you cannot add content outside them.');
+  if (status === 403 && code === 'scope_review_unavailable') msg = uiText('api.err.scope_review_unavailable', 'This workspace requires review before publishing, and reviews are not available to you yet. Ask a workspace admin to publish it.');
+  if (status === 403 && code === 'scope_smart_playlist') msg = uiText('api.err.scope_smart_playlist', 'A smart playlist a workspace admin set up, outside the folders and playlists you can reach, would pick this up or drop it. Ask a workspace admin to make this change.');
+  if (status === 409 && code === 'scope_content_in_use') msg = uiText('api.err.scope_content_in_use', 'A playlist outside the folders and playlists you can reach uses this. Ask a workspace admin to delete it.');
+  if (status === 409 && code === 'scope_folder_not_empty') msg = uiText('api.err.scope_folder_not_empty', 'This folder is not empty. Move or delete what is in it (and in its subfolders) first.');
   // QA pass 5: the pairing limit says how long to wait (server.js provisionLimiter, retry_after seconds).
   if (status === 429 && code === 'PAIR_RATE_LIMITED' && Number.isFinite(Number(b.retry_after))) {
     msg = uiText('api.err.pair_rate_limited', 'Too many pairing attempts. Wait {seconds} seconds, then try again.', { seconds: Math.max(1, Math.ceil(Number(b.retry_after))) });
@@ -417,6 +424,12 @@ export function meshCapability(which) {
   try { u = JSON.parse(localStorage.getItem('user') || 'null'); } catch (_) { return null; }
   if (!u || !u.mesh || typeof u.mesh[which] !== 'boolean') return null;
   return u.mesh[which];
+}
+
+/** Only a server with a signer sends `org` or `gone` along: js/lib/browser-key.js then tells the signer about the key. */
+function tellKey(r) {
+  if (r && (r.org || r.gone)) { try { window.dispatchEvent(new CustomEvent('st:api-key', { detail: r })); } catch { /* no window (tests) */ } }
+  return r;
 }
 
 // 3.0: a password or 2FA change revokes every session server-side (token_version) and returns a
@@ -1047,8 +1060,8 @@ export const api = {
 
   // API Tokens (personal access tokens, workspace-scoped)
   getTokens: () => request('/tokens'),
-  createToken: (data) => request('/tokens', { method: 'POST', body: JSON.stringify(data) }),
-  revokeToken: (id) => request('/tokens/' + id, { method: 'DELETE' }),
+  createToken: (data) => request('/tokens', { method: 'POST', body: JSON.stringify(data) }).then(tellKey),
+  revokeToken: (id) => request('/tokens/' + id, { method: 'DELETE' }).then(tellKey),
   setTokenTargets: (id, target_playlist_ids) => request('/tokens/' + id + '/targets', { method: 'PUT', body: JSON.stringify({ target_playlist_ids }) }), // #73: re-designate agency token playlists
   setTokenUploadFolder: (id, upload_folder_id) => request('/tokens/' + id + '/upload-folder', { method: 'PUT', body: JSON.stringify({ upload_folder_id }) }), // #158: rebind agency token upload folder (null = root)
 
@@ -1135,7 +1148,7 @@ export const api = {
   setOrganizationMemberRole: (orgId, userId, role) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/role`, { method: 'PUT', body: JSON.stringify({ role }) }),
   // fresh7-1: every API token of the organization's workspaces, for its owner and admins (read and revoke only).
   getOrgTokens: (orgId) => request(`/organizations/${encodeURIComponent(orgId)}/tokens`),
-  revokeOrgToken: (orgId, tokenId) => request(`/organizations/${encodeURIComponent(orgId)}/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }),
+  revokeOrgToken: (orgId, tokenId) => request(`/organizations/${encodeURIComponent(orgId)}/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' }).then(tellKey),
   removeOrganizationMember: (orgId, userId) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
   changeMemberEmail: (orgId, userId, email) => request(`/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/email`, { method: 'PUT', body: JSON.stringify({ email }) }),
   getWorkspaceInvites: (id) => request(`/workspaces/${id}/invites`),

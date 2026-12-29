@@ -9,6 +9,8 @@
                      layoutZone: a zone of a layout paints no fill (#657, ST_ZoneFill)
                      canVideo: this zone owns the one decoder, so it plays video AND audio items;
                      any other zone shows a video's thumbnail and sits silent through an audio item
+        safe         { mode, held, failed }: what may be shown when the server's word is not enough
+                     (source/lib/safeshow.brs); mode "" = everything, as always
         command      "start" | "stop" | "next" | "pause" | "resume"   (alwaysNotify)
         muteChange   { content_id, muted }                              (alwaysNotify)
   out:  playEvent    { event: play_start|play_end, item }                (alwaysNotify)
@@ -19,6 +21,7 @@
 -->
 <component name="ZonePlayer" extends="Group">
   <interface>
+    <field id="safe" type="assocarray" onChange="onSafe" />
     <field id="items" type="array" />
     <field id="config" type="assocarray" />
     <field id="command" type="string" alwaysNotify="true" onChange="onCommand" />
@@ -33,6 +36,7 @@
   <script type="text/brightscript" uri="pkg:/source/lib/schedule.brs" />
   <script type="text/brightscript" uri="pkg:/source/lib/playorder.brs" />
   <script type="text/brightscript" uri="pkg:/source/lib/queuechime.brs" />
+  <script type="text/brightscript" uri="pkg:/source/lib/safeshow.brs" />
   <script type="text/brightscript" uri="ZonePlayer.brs" />
   <children>
     <Rectangle id="bg" color="0x000000FF" />

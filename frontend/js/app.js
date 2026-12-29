@@ -70,7 +70,9 @@ import { isPlatformAdmin, showOrgOverview } from './utils.js';
 import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
 import { hiddenPageForHash, hiddenPageForAddress, syncHiddenNav, mixerAvailable, homeHashFor } from './lib/hidden-pages.js';
+import { applyScopeClass } from './lib/scope-limits.js';
 import * as simpleHome from './views/simple-home.js';
+import { installBrowserKey } from './lib/browser-key.js';
 import { syncReadonlyBanner, installReadonlyToast } from './components/readonly-banner.js';
 import { installPlanNudges, updateTrialBanner } from './components/plan-nudges.js';
 import { maybeShowFeedbackPrompt, openFeedback } from './components/feedback-prompt.js';
@@ -1141,6 +1143,8 @@ function updateSidebarUser() {
 
   // #1069: the nav entries of the pages this instance hides (ST_HIDE_*), from /me's hidden_pages.
   syncHiddenNav(user);
+  // #1192: a person limited to some folders and playlists is not offered what is always refused to them.
+  applyScopeClass(document, user);
 
   /*
    * Servers appears only when this node is actually a hub.
@@ -1592,6 +1596,7 @@ installFrameAssetBridge();
 window.addEventListener('st:ui-mode', () => { if (isAuthenticated()) route(); });
 enableHelpTips();
 route();
+installBrowserKey();   // only does something where a signer asks for it
 
 // Close-modal buttons (replaces inline onclick handlers — required for CSP).
 document.addEventListener('click', (e) => {

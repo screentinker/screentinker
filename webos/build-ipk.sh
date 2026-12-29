@@ -22,6 +22,8 @@
 # Chrome 53 can run it, and a minifier is one more thing that could change that under us.
 set -euo pipefail
 cd "$(dirname "$0")"
+# Never stops somebody who builds from source for themselves: only a package with our lab keys is refused.
+if [ -f ../ops/check-player-keys.py ] && command -v python3 >/dev/null; then python3 ../ops/check-player-keys.py; else echo "note: player keys not checked (needs python3 and ops/check-player-keys.py)" >&2; fi
 
 APPID_OVERRIDE=""
 if [ "${1:-}" = "--app-id" ]; then
@@ -54,6 +56,8 @@ mkdir -p "$APP/css" "$APP/js" "$APP/vendor"
 cp appinfo.json index.html icon.png largeIcon.png "$APP/"
 cp css/*.css "$APP/css/"
 cp js/*.js "$APP/js/"
+# The built-in player is the Samsung app's own files, taken from there at build time so there is only one copy to keep right.
+if [ -f ../tizen/index.html ]; then python3 make-player.py ../tizen "$APP" "$VER" "$IPK_FILE"; else echo "note: ../tizen not here, the app will play through the server's page only" >&2; fi
 if [ -n "$APPID_OVERRIDE" ]; then
   sed -i.bak -E "s/(\"id\": *\")[^\"]+\"/\1$APPID\"/" "$APP/appinfo.json" && rm -f "$APP/appinfo.json.bak"
 fi

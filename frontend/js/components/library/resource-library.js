@@ -28,6 +28,7 @@ import { showToast } from '../toast.js';
 import { openDialog, confirmDialog } from './dialog.js';
 import { openMenu, closeMenu } from './menu.js';
 import { treeOrder } from './add-content.js';
+import { isScopeLimitedNow } from '../../lib/scope-limits.js';
 
 const PAGE = 60;
 const STATES = new Map();
@@ -43,10 +44,13 @@ const ICONS = {
 };
 
 // The server enforces every write; this only hides controls a read-only member could not use.
+// #1192: library folders (/api/library-folders) and the bulk actions here are refused to a person
+// limited to some folders and playlists (lib/scope-limits.js), so for them this library only lists.
 function canWrite() {
   try {
     const u = JSON.parse(localStorage.getItem('user') || 'null');
     if (!u) return true;
+    if (isScopeLimitedNow()) return false;
     return !(u.current_workspace_role === 'workspace_viewer' && !u.acting_as);
   } catch (_) { return true; }
 }
@@ -436,7 +440,8 @@ export function mountResourceLibrary(host, cfg) {
 
   /* ------------------------------------------------------------ folders and moves */
   async function loadFolders() {
-    try {
+    // #1192: library folders are refused to a person limited to some folders and playlists; no request.
+    if (isScopeLimitedNow()) { folders = []; placements = {}; usage = {}; } else try {
       const r = await api.getLibraryFolders(cfg.kind);
       folders = (r && r.folders) || [];
       placements = (r && r.placements) || {};

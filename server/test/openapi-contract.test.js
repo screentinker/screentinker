@@ -102,10 +102,17 @@ test('openapi: every operation x-required-scope matches the method-based enforce
         || p === '/provision/pair' || p === '/devices/web-player'
         || p === '/devices/config-copy' || p === '/devices/config-copy/preview'
         || p.endsWith('/enrol-key')
-        || p === '/mixer/scenes' || p.startsWith('/mixer/scenes/') || p === '/mixer/take';
-      // The one GET that needs full: the config-copy preview (routes/devices.js requireScope('full')),
-      // because it reads another screen's settings for a copy only a full token may make.
-      const fullGet = p === '/devices/config-copy/preview';
+        || p === '/mixer/scenes' || p.startsWith('/mixer/scenes/') || p === '/mixer/take'
+        /*
+         * #1194: /enrollment-keys is router.use(requireScope('full')) for EVERY method, reads too
+         * (routes/enrollment-keys.js): a key admits screens into the workspace with no one approving
+         * each, the same power as pairing, and even the list says which admission doors are open.
+         */
+        || p === '/enrollment-keys' || p.startsWith('/enrollment-keys/');
+      // The GETs that need full: the config-copy preview (routes/devices.js requireScope('full')),
+      // because it reads another screen's settings for a copy only a full token may make, and the
+      // enrollment key list (#1194, above).
+      const fullGet = p === '/devices/config-copy/preview' || p === '/enrollment-keys';
       const expected = (m === 'get' || m === 'head') ? (fullGet ? 'full' : 'read') : (isFullScope ? 'full' : 'write');
       if (op['x-required-scope'] !== expected) {
         mismatches.push(`${m.toUpperCase()} ${p}: spec='${op['x-required-scope']}' enforcement='${expected}'`);

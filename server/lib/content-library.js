@@ -94,10 +94,14 @@ function usageDetail(db, row) {
   return { playlists, elsewhere, in_use: inUse };
 }
 
-/** Counts behind the library's navigation, over the live set the default list shows. */
-function summary(db, workspaceId) {
-  const base = `FROM content c WHERE (c.workspace_id = ? OR c.workspace_id IS NULL) AND ${LIVE_SQL}`;
-  const one = (extra) => db.prepare(`SELECT COUNT(*) AS n ${base}${extra}`).get(workspaceId).n;
+/**
+ * Counts behind the library's navigation, over the live set the default list shows. `scope` (#1192,
+ * lib/resource-scope.js scopeFor) counts only a scoped person's folders; null counts everything.
+ */
+function summary(db, workspaceId, scope = null) {
+  const inScope = require('./resource-scope').contentSql(scope, 'c');
+  const base = `FROM content c WHERE (c.workspace_id = ? OR c.workspace_id IS NULL) AND ${LIVE_SQL}${inScope.sql}`;
+  const one = (extra) => db.prepare(`SELECT COUNT(*) AS n ${base}${extra}`).get(workspaceId, ...inScope.params).n;
   return {
     all: one(''),
     recent: one(` AND c.created_at >= strftime('%s','now') - ${RECENT_DAYS * 86400}`),

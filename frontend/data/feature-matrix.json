@@ -1,0 +1,1551 @@
+{
+  "reviewed": "2026-12-21",
+  "about": "What each ScreenTinker tier can use, verified against server enforcement, dashboard visibility, configuration and docs. Plan figures (screens, storage, prices, flags) are never copied here: read them from GET /api/subscription/plans at runtime.",
+  "tiers": [
+    {
+      "id": "free",
+      "source": "plans"
+    },
+    {
+      "id": "home",
+      "source": "plans"
+    },
+    {
+      "id": "starter",
+      "source": "plans"
+    },
+    {
+      "id": "pro",
+      "source": "plans"
+    },
+    {
+      "id": "business",
+      "source": "plans"
+    },
+    {
+      "id": "enterprise",
+      "source": "plans"
+    },
+    {
+      "id": "self_hosted",
+      "source": "self-hosted server"
+    }
+  ],
+  "statuses": {
+    "included": "Available to every account on the tier; the customer turns it on in the dashboard.",
+    "configurable": "Available, but needs operator configuration, customer infrastructure or third-party setup first.",
+    "platform_limited": "Available, but only on players or hardware that support it.",
+    "tier_specific": "Set by a flag in the plan row (see plan_flag); read the flag from the plans at runtime.",
+    "beta": "Available and marked as beta or experimental.",
+    "paid": "Needs a paid add-on bought from ScreenTinker.",
+    "external_subscription": "Needs a paid third-party product or licence to be useful.",
+    "unavailable": "Not offered on the tier.",
+    "unverified": "Could not be proved from the repository."
+  },
+  "tested_definition": "A provider is \"tested\" when the repository has provider-specific setup steps or automated tests for it. The tests use simulated provider responses; none runs against a live tenant.",
+  "features": [
+    {
+      "third_party": null,
+      "id": "sso_saml",
+      "group": "identity",
+      "label": "SAML 2.0 single sign-on",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "configurable"
+      },
+      "note": "An organization owner or admin adds a SAML provider in Settings; the routes check the organization role, not the plan. Self-hosted needs HTTPS.",
+      "providers": [
+        "provider_entra",
+        "provider_okta",
+        "provider_google",
+        "provider_adfs",
+        "provider_onelogin",
+        "provider_pingfederate",
+        "provider_jumpcloud"
+      ],
+      "evidence": [
+        "server/server.js:1939",
+        "server/routes/org-sso.js:34",
+        "server/routes/org-sso.js:570",
+        "frontend/js/views/settings.js:1516",
+        "server/routes/auth.js:2374",
+        "server/routes/auth.js:2403",
+        "server/lib/saml.js:184",
+        "server/test/saml-sso.test.js",
+        "docs/sso-setup.md:225"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "sso_oidc",
+      "group": "identity",
+      "label": "OpenID Connect single sign-on",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Per organization in Settings on every tier; a self-hosted operator can also add instance-wide providers in the environment.",
+      "providers": [
+        "provider_entra",
+        "provider_okta",
+        "provider_google"
+      ],
+      "evidence": [
+        "server/server.js:1939",
+        "server/routes/org-sso.js:34",
+        "server/routes/org-sso.js:570",
+        "frontend/js/views/settings.js:1516",
+        "server/routes/auth.js:2345",
+        "server/lib/oidc-providers.js:168",
+        "server/test/oidc-sso.test.js",
+        "docs/sso-setup.md:27"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "provider_entra",
+      "group": "identity",
+      "label": "Microsoft Entra ID",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "tested": true,
+      "note": "Provider-specific setup steps or tests exist in the repository (setup guide, OIDC issuer test, SCIM payload tests); they use simulated provider responses, not a live tenant.",
+      "evidence": [
+        "docs/sso-setup.md:74",
+        "docs/scim.md:78",
+        "server/test/oidc-sso.test.js:224",
+        "server/test/scim.test.js:301",
+        "server/test/saml-sso.test.js:318"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "provider_okta",
+      "group": "identity",
+      "label": "Okta",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "tested": true,
+      "note": "Provider-specific setup steps or tests exist in the repository (OIDC configuration test, SCIM setup guide and payload tests); they use simulated provider responses, not a live tenant.",
+      "evidence": [
+        "docs/sso-setup.md:129",
+        "docs/scim.md:45",
+        "server/test/oidc-sso.test.js:268",
+        "server/test/scim.test.js:220"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "provider_google",
+      "group": "identity",
+      "label": "Google (Workspace)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "tested": true,
+      "note": "Provider-specific setup steps or tests exist in the repository (setup guide and OIDC issuer test); they use simulated provider responses, not a live tenant.",
+      "evidence": [
+        "docs/sso-setup.md:44",
+        "server/test/oidc-sso.test.js:219"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "provider_adfs",
+      "group": "identity",
+      "label": "Microsoft ADFS",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "tested": false,
+      "note": "Named as compatible in the SSO guide; works through the standard SAML 2.0 or OIDC protocol, with no provider-specific test in the repository.",
+      "evidence": [
+        "docs/sso-setup.md:227"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "provider_jumpcloud",
+      "group": "identity",
+      "label": "JumpCloud",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "tested": false,
+      "note": "Named as compatible in the SSO guide; works through the standard SAML 2.0 or OIDC protocol, with no provider-specific test in the repository.",
+      "evidence": [
+        "docs/sso-setup.md:228"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "provider_onelogin",
+      "group": "identity",
+      "label": "OneLogin",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "tested": false,
+      "note": "Named as compatible in the SSO guide; works through the standard SAML 2.0 or OIDC protocol, with no provider-specific test in the repository.",
+      "evidence": [
+        "docs/sso-setup.md:228"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "provider_pingfederate",
+      "group": "identity",
+      "label": "PingFederate",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "tested": false,
+      "note": "Named as compatible in the SSO guide; works through the standard SAML 2.0 or OIDC protocol, with no provider-specific test in the repository.",
+      "evidence": [
+        "docs/sso-setup.md:228"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "enforce_sso",
+      "group": "identity",
+      "label": "Require single sign-on",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Refuses passwords and other providers at the verified domains; switching it off needs a platform administrator to approve.",
+      "evidence": [
+        "server/routes/org-sso.js:1027",
+        "server/routes/org-sso.js:1119",
+        "server/routes/org-sso.js:1170",
+        "docs/sso-setup.md:445"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "sso_domain_verification",
+      "group": "identity",
+      "label": "Email domain verification (DNS TXT)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Each email domain is proved with a DNS TXT record before a provider can sign people in at it.",
+      "evidence": [
+        "server/routes/org-sso.js:946",
+        "server/lib/domain-verify.js",
+        "docs/sso-setup.md:160"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "scim",
+      "group": "identity",
+      "label": "SCIM 2.0 user provisioning",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Organization owners and admins create provisioning tokens; the routes check the organization role, not the plan.",
+      "evidence": [
+        "server/routes/org-scim.js:30",
+        "server/routes/org-scim.js:68",
+        "server/server.js:1953",
+        "server/test/scim.test.js",
+        "docs/scim.md:1"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#sign-in"
+    },
+    {
+      "third_party": null,
+      "id": "mfa_totp",
+      "group": "identity",
+      "label": "Two-factor authentication (TOTP)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Each person turns it on in Settings; also available after an LDAP directory password.",
+      "evidence": [
+        "server/routes/auth.js:912",
+        "server/lib/totp.js",
+        "server/test/totp.test.js"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#sign-in"
+    },
+    {
+      "third_party": null,
+      "id": "mfa_recovery_codes",
+      "group": "identity",
+      "label": "Two-factor recovery codes",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Shown when two-factor is turned on and can be regenerated.",
+      "evidence": [
+        "server/routes/auth.js:949",
+        "server/test/totp.test.js"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#sign-in"
+    },
+    {
+      "third_party": null,
+      "id": "passkeys",
+      "group": "identity",
+      "label": "Passkeys (WebAuthn)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "configurable"
+      },
+      "note": "Self-hosted servers need HTTPS and APP_URL (or PUBLIC_HOSTS) set, or passkeys stay off.",
+      "evidence": [
+        "server/routes/passkeys.js:121",
+        "server/lib/passkeys.js:37",
+        "server/test/passkeys.test.js",
+        "docs/passkeys.md:50"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#sign-in"
+    },
+    {
+      "third_party": "Your own Active Directory or LDAP directory.",
+      "id": "ldap",
+      "group": "identity",
+      "label": "Active Directory and LDAP sign-in",
+      "status": {
+        "free": "configurable",
+        "home": "configurable",
+        "starter": "configurable",
+        "pro": "configurable",
+        "business": "configurable",
+        "enterprise": "configurable",
+        "self_hosted": "configurable"
+      },
+      "note": "Per organization; the server must reach the directory over TLS, so the hosted service needs LDAPS published to it and a self-hosted LAN directory needs OUTBOUND_ALLOW_HOSTS.",
+      "evidence": [
+        "server/routes/auth.js:2514",
+        "server/lib/ldap-auth.js:32",
+        "server/test/ldap-sso.test.js",
+        "docs/sso-setup.md:275"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#sso"
+    },
+    {
+      "third_party": null,
+      "id": "session_controls",
+      "group": "identity",
+      "label": "Session controls",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Each person can sign out every other session; there is no administrator-set session timeout.",
+      "evidence": [
+        "server/routes/auth.js:1318",
+        "server/config.js:370",
+        "server/lib/login-lockout.js"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#sign-in"
+    },
+    {
+      "third_party": null,
+      "id": "roles",
+      "group": "governance",
+      "label": "Roles (workspace Admin, Editor, Viewer; organization owner and admin)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Enforced on the server for every request; the same roles on every tier.",
+      "evidence": [
+        "README.md:82",
+        "server/lib/permissions.js:74",
+        "server/lib/tenancy.js:131"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#roles"
+    },
+    {
+      "third_party": null,
+      "id": "member_groups",
+      "group": "governance",
+      "label": "Member groups (hidden and view-only pages)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Workspace admins hide pages, or make them view only, for chosen members.",
+      "evidence": [
+        "server/routes/member-groups.js:137",
+        "server/lib/page-access.js",
+        "docs/member-groups.md:1"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#member-groups"
+    },
+    {
+      "third_party": null,
+      "id": "custom_roles",
+      "group": "governance",
+      "label": "Custom permission roles",
+      "status": {
+        "free": "unavailable",
+        "home": "unavailable",
+        "starter": "unavailable",
+        "pro": "unavailable",
+        "business": "unavailable",
+        "enterprise": "unavailable",
+        "self_hosted": "unavailable"
+      },
+      "note": "Not available: member groups are the first part of this work, and permissions still come from the fixed roles.",
+      "evidence": [
+        "docs/member-groups.md:3"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#member-groups"
+    },
+    {
+      "third_party": null,
+      "id": "org_workspace_boundaries",
+      "group": "governance",
+      "label": "Organizations and isolated workspaces",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Every resource belongs to one workspace; an id from another tenant answers as if it did not exist.",
+      "evidence": [
+        "server/lib/tenancy.js:131",
+        "server/routes/workspaces.js:81",
+        "README.md:70"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#organizations"
+    },
+    {
+      "third_party": null,
+      "id": "user_admin",
+      "group": "governance",
+      "label": "User administration (invite, add, remove, change role)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Workspace admins manage members; organization owners and admins manage organization roles.",
+      "evidence": [
+        "server/routes/workspaces.js:710",
+        "server/routes/workspaces.js:895"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#members"
+    },
+    {
+      "third_party": null,
+      "id": "device_admin",
+      "group": "governance",
+      "label": "Screen administration by role",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Editors and admins add screens and send commands; viewers are refused by the server.",
+      "evidence": [
+        "server/lib/permissions.js:74",
+        "server/ws/dashboardSocket.js:352"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#roles"
+    },
+    {
+      "third_party": null,
+      "id": "approvals",
+      "group": "governance",
+      "label": "Content approval before publishing",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Off by default per workspace; when on, nothing goes live until a reviewer approves the exact revision, and nobody approves their own work.",
+      "evidence": [
+        "server/routes/approvals.js:39",
+        "server/lib/release-policy.js:127",
+        "docs/approvals-and-history.md:1"
+      ],
+      "docs": "/guides/digital-signage-users-roles.html#approval"
+    },
+    {
+      "third_party": null,
+      "id": "publishing_restrictions",
+      "group": "governance",
+      "label": "Publishing restrictions (head office locked playlists)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Head office playlists cannot be changed by stores, which fill only the local slots they are given.",
+      "evidence": [
+        "server/routes/corporate.js:94",
+        "server/lib/corporate/guard.js",
+        "docs/corporate-playlists.md:1"
+      ],
+      "docs": "/guides/digital-signage-head-office.html"
+    },
+    {
+      "third_party": null,
+      "id": "activity_log",
+      "group": "governance",
+      "label": "Activity log",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Workspace admins see every change in their workspace; rows are kept for 90 days.",
+      "evidence": [
+        "server/services/activity.js:44",
+        "server/services/activity.js:152",
+        "server/routes/activity.js:9",
+        "server/server.js:3598"
+      ],
+      "docs": "/solutions/enterprise-digital-signage.html#governance"
+    },
+    {
+      "third_party": null,
+      "id": "version_history",
+      "group": "governance",
+      "label": "Version history",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Always on for content, playlists, layouts, slide decks and widgets.",
+      "evidence": [
+        "server/lib/revisions.js",
+        "server/routes/revisions.js:39",
+        "docs/approvals-and-history.md:77"
+      ],
+      "docs": "/guides/digital-signage-approvals-history.html"
+    },
+    {
+      "third_party": null,
+      "id": "version_compare",
+      "group": "governance",
+      "label": "Compare two versions",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Any two revisions of an item can be compared.",
+      "evidence": [
+        "server/routes/revisions.js:61"
+      ],
+      "docs": "/guides/digital-signage-approvals-history.html"
+    },
+    {
+      "third_party": null,
+      "id": "rollback",
+      "group": "governance",
+      "label": "Restore an earlier version",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Restore creates a new draft from an old revision; under approval it is reviewed like any change.",
+      "evidence": [
+        "server/routes/revisions.js:133",
+        "docs/approvals-and-history.md:84"
+      ],
+      "docs": "/guides/digital-signage-approvals-history.html"
+    },
+    {
+      "third_party": "A Microsoft 365 tenant and an app registration in it.",
+      "id": "m365_sharepoint_onedrive",
+      "group": "integrations",
+      "label": "SharePoint and OneDrive folder sync",
+      "status": {
+        "free": "configurable",
+        "home": "configurable",
+        "starter": "configurable",
+        "pro": "configurable",
+        "business": "configurable",
+        "enterprise": "configurable",
+        "self_hosted": "configurable"
+      },
+      "note": "An organization owner or admin registers an app in their Microsoft tenant, then adds folders.",
+      "evidence": [
+        "server/routes/m365.js:61",
+        "server/lib/m365.js",
+        "docs/cloud-documents.md:73"
+      ],
+      "docs": "/integrations/microsoft-365-digital-signage.html"
+    },
+    {
+      "third_party": "Office for the web (OneDrive or SharePoint) hosting the file.",
+      "id": "office_documents",
+      "group": "integrations",
+      "label": "PowerPoint, Word and Excel documents",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Shown through the Office for the web embed viewer; the file needs a link that opens without signing in.",
+      "evidence": [
+        "server/lib/cloud-docs.js:24",
+        "docs/cloud-documents.md:40"
+      ],
+      "docs": "/integrations/microsoft-365-digital-signage.html"
+    },
+    {
+      "third_party": "Secure embedding needs a Power BI Embedded (A), Fabric (F) or Premium (P or EM) capacity; Publish to web needs none but is public.",
+      "id": "power_bi",
+      "group": "integrations",
+      "label": "Power BI reports",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "A public Publish to web link, or secure embedding through a service principal connection.",
+      "evidence": [
+        "server/lib/bi/powerbi.js:17",
+        "server/routes/bi-connections.js",
+        "docs/bi-dashboards.md:97"
+      ],
+      "docs": "/integrations/power-bi-digital-signage.html"
+    },
+    {
+      "third_party": "A Google Cloud project with a service account.",
+      "id": "google_workspace_drive",
+      "group": "integrations",
+      "label": "Google Drive folder sync",
+      "status": {
+        "free": "configurable",
+        "home": "configurable",
+        "starter": "configurable",
+        "pro": "configurable",
+        "business": "configurable",
+        "enterprise": "configurable",
+        "self_hosted": "configurable"
+      },
+      "note": "Uses your organization's own Google Cloud service account.",
+      "evidence": [
+        "server/lib/gdrive.js",
+        "docs/cloud-documents.md:167"
+      ],
+      "docs": "/integrations/google-slides-digital-signage.html"
+    },
+    {
+      "third_party": null,
+      "id": "google_slides",
+      "group": "integrations",
+      "label": "Google Slides, Docs and Sheets",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "The file must be published or shared with anyone who has the link.",
+      "evidence": [
+        "server/lib/cloud-docs.js",
+        "docs/cloud-documents.md:25"
+      ],
+      "docs": "/integrations/google-slides-digital-signage.html"
+    },
+    {
+      "third_party": "A Tableau Cloud or Tableau Server licence with a connected app.",
+      "id": "tableau",
+      "group": "integrations",
+      "label": "Tableau views",
+      "status": {
+        "free": "external_subscription",
+        "home": "external_subscription",
+        "starter": "external_subscription",
+        "pro": "external_subscription",
+        "business": "external_subscription",
+        "enterprise": "external_subscription",
+        "self_hosted": "external_subscription"
+      },
+      "note": "The hosted service connects to Tableau Cloud; Tableau Server needs a self-hosted ScreenTinker.",
+      "evidence": [
+        "server/lib/bi/tableau.js",
+        "docs/bi-dashboards.md:109",
+        "docs/bi-dashboards.md:129"
+      ],
+      "docs": "/integrations/tableau-digital-signage.html"
+    },
+    {
+      "third_party": "Your Grafana, with the Grafana Image Renderer, reachable from the ScreenTinker server.",
+      "id": "grafana",
+      "group": "integrations",
+      "label": "Grafana dashboards",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "The server renders dashboards to images, so screens never talk to Grafana.",
+      "evidence": [
+        "server/lib/bi/grafana.js",
+        "docs/bi-dashboards.md:23"
+      ],
+      "docs": "/integrations/grafana-digital-signage.html"
+    },
+    {
+      "third_party": null,
+      "id": "rest_api",
+      "group": "integrations",
+      "label": "REST API with scoped tokens",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Tokens are bound to one workspace and a read, write or full scope.",
+      "evidence": [
+        "server/routes/tokens.js:77",
+        "server/config/api-surface.js",
+        "docs/openapi.yaml"
+      ],
+      "docs": "/api-docs.html"
+    },
+    {
+      "third_party": null,
+      "id": "webhooks",
+      "group": "integrations",
+      "label": "Inbound hooks and outbound webhooks",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Inbound hook addresses let other systems change screens; automation events post to your endpoints.",
+      "evidence": [
+        "server/routes/hooks-in.js:99",
+        "server/lib/automation/events.js",
+        "docs/automation.md:1"
+      ],
+      "docs": "/guides/digital-signage-automation.html"
+    },
+    {
+      "third_party": null,
+      "id": "data_sources",
+      "group": "integrations",
+      "label": "Data sources (REST, CSV, iCal, sheets, RSS and others)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Self-hosted servers reach LAN sources only with OUTBOUND_ALLOW_HOSTS.",
+      "evidence": [
+        "server/routes/data-sources.js:236",
+        "server/lib/data-sources/service.js",
+        "docs/outbound-requests.md:1"
+      ],
+      "docs": "/guides/digital-signage-data-sources.html"
+    },
+    {
+      "third_party": "A Slack workspace.",
+      "id": "slack",
+      "group": "integrations",
+      "label": "Slack offline alerts",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Sent through a Slack incoming webhook you create.",
+      "evidence": [
+        "server/lib/alert-channels.js:30"
+      ],
+      "docs": "/integrations/slack-teams-offline-alerts.html"
+    },
+    {
+      "third_party": "A Microsoft Teams tenant.",
+      "id": "teams",
+      "group": "integrations",
+      "label": "Microsoft Teams offline alerts",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Sent through a Teams incoming webhook you create.",
+      "evidence": [
+        "server/lib/alert-channels.js:30"
+      ],
+      "docs": "/integrations/slack-teams-offline-alerts.html"
+    },
+    {
+      "third_party": "A PagerDuty account (Events API v2 routing key).",
+      "id": "pagerduty",
+      "group": "integrations",
+      "label": "PagerDuty incidents",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "An incident opens when a screen goes dark and resolves when it comes back.",
+      "evidence": [
+        "server/lib/alert-channels.js:6",
+        "server/lib/alert-channels.js:39"
+      ],
+      "docs": "/integrations/slack-teams-offline-alerts.html"
+    },
+    {
+      "third_party": "Your n8n instance or n8n cloud.",
+      "id": "n8n",
+      "group": "integrations",
+      "label": "n8n",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "No dedicated connector: use inbound hooks, automation events or the REST API.",
+      "evidence": [
+        "docs/automation.md:4"
+      ],
+      "docs": "/guides/digital-signage-automation.html"
+    },
+    {
+      "third_party": "A Zapier account.",
+      "id": "zapier",
+      "group": "integrations",
+      "label": "Zapier",
+      "status": {
+        "free": "configurable",
+        "home": "configurable",
+        "starter": "configurable",
+        "pro": "configurable",
+        "business": "configurable",
+        "enterprise": "configurable",
+        "self_hosted": "configurable"
+      },
+      "note": "A private Zapier app that you push to your own Zapier account with the Zapier CLI, connected with an API token.",
+      "evidence": [
+        "server/routes/zapier.js",
+        "zapier",
+        "docs/automation.md:239"
+      ],
+      "docs": "/integrations/zapier-digital-signage.html"
+    },
+    {
+      "third_party": "A Make account.",
+      "id": "make",
+      "group": "integrations",
+      "label": "Make",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "No dedicated connector: use inbound hooks, automation events or the REST API.",
+      "evidence": [
+        "docs/automation.md:4"
+      ],
+      "docs": "/guides/digital-signage-automation.html"
+    },
+    {
+      "third_party": null,
+      "id": "cap_emergency_feeds",
+      "group": "integrations",
+      "label": "CAP emergency alert feeds",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "The server polls a public CAP feed; a feed that cannot be fetched keeps its alerts until they expire.",
+      "evidence": [
+        "server/routes/cap-feeds.js:104",
+        "server/lib/cap/feeds.js:1"
+      ],
+      "docs": "/guides/digital-signage-emergency-alerts.html"
+    },
+    {
+      "third_party": "An Alertus or Singlewire InformaCast system.",
+      "id": "alertus_informacast",
+      "group": "integrations",
+      "label": "Alertus and InformaCast (mass notification)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Through a mass notification hook that reads CAP 1.2 and common JSON payloads; tested with sample payloads, not a live vendor system.",
+      "evidence": [
+        "docs/automation.md:151",
+        "server/test/automation-hooks.test.js:225",
+        "server/routes/hooks-in.js:99"
+      ],
+      "docs": "/solutions/emergency-alert-digital-signage.html"
+    },
+    {
+      "third_party": null,
+      "id": "offline_playback",
+      "group": "operations",
+      "label": "Offline playback",
+      "status": {
+        "free": "platform_limited",
+        "home": "platform_limited",
+        "starter": "platform_limited",
+        "pro": "platform_limited",
+        "business": "platform_limited",
+        "enterprise": "platform_limited",
+        "self_hosted": "platform_limited"
+      },
+      "note": "Screens keep playing cached content through outages on players with an offline cache; support differs by player.",
+      "evidence": [
+        "docs/player-parity.md:417",
+        "server/lib/player-capabilities.js:303"
+      ],
+      "docs": "/guides/self-hosted-digital-signage.html#offline"
+    },
+    {
+      "third_party": null,
+      "id": "local_caching",
+      "group": "operations",
+      "label": "Local media caching on the player",
+      "status": {
+        "free": "platform_limited",
+        "home": "platform_limited",
+        "starter": "platform_limited",
+        "pro": "platform_limited",
+        "business": "platform_limited",
+        "enterprise": "platform_limited",
+        "self_hosted": "platform_limited"
+      },
+      "note": "Android, Raspberry Pi, Windows and the web player over HTTPS keep media locally; Roku does not.",
+      "evidence": [
+        "docs/player-parity.md:417"
+      ],
+      "docs": "/guides/self-hosted-digital-signage.html#offline"
+    },
+    {
+      "third_party": "A small always-on computer at the site.",
+      "id": "site_cache_mesh",
+      "group": "operations",
+      "label": "Site caches and node mesh",
+      "status": {
+        "free": "configurable",
+        "home": "configurable",
+        "starter": "configurable",
+        "pro": "configurable",
+        "business": "configurable",
+        "enterprise": "configurable",
+        "self_hosted": "configurable"
+      },
+      "note": "A computer you run at a site downloads media once and serves the screens there.",
+      "evidence": [
+        "server/routes/site-caches.js:75",
+        "server/lib/site-cache/origin.js:98",
+        "docs/site-cache.md:1"
+      ],
+      "docs": "/guides/digital-signage-site-caches-servers.html"
+    },
+    {
+      "third_party": null,
+      "id": "fleet_management",
+      "group": "operations",
+      "label": "Fleet management (groups, tags, rules)",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Device groups, including groups that fill themselves from rules.",
+      "evidence": [
+        "server/routes/device-groups.js:98",
+        "server/lib/device-group-rules.js"
+      ],
+      "docs": "/guides/digital-signage-groups-video-walls.html"
+    },
+    {
+      "third_party": null,
+      "id": "remote_monitoring",
+      "group": "operations",
+      "label": "Remote monitoring and screen health",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Players report status, storage, memory and connectivity to the dashboard.",
+      "evidence": [
+        "server/lib/device-health.js",
+        "server/ws/deviceSocket.js:2612"
+      ],
+      "docs": "/guides/digital-signage-screen-health-settings.html"
+    },
+    {
+      "third_party": null,
+      "id": "remote_control",
+      "group": "operations",
+      "label": "Remote control (touch and keys)",
+      "plan_flag": "remote_control",
+      "status": {
+        "free": "tier_specific",
+        "home": "tier_specific",
+        "starter": "tier_specific",
+        "pro": "tier_specific",
+        "business": "tier_specific",
+        "enterprise": "tier_specific",
+        "self_hosted": "tier_specific"
+      },
+      "note": "Read the remote_control flag of the plan from GET /api/subscription/plans; it also needs a player that accepts remote input and remote access left on for the screen.",
+      "evidence": [
+        "server/db/schema.sql:7",
+        "server/routes/subscription.js:125",
+        "server/ws/dashboardSocket.js:352",
+        "server/lib/device-remote-access.js:18",
+        "server/lib/player-capabilities.js:158"
+      ],
+      "docs": "/guides/digital-signage-troubleshooting.html"
+    },
+    {
+      "third_party": null,
+      "id": "remote_url_content",
+      "group": "operations",
+      "label": "Remote URL content",
+      "plan_flag": "remote_url",
+      "status": {
+        "free": "tier_specific",
+        "home": "tier_specific",
+        "starter": "tier_specific",
+        "pro": "tier_specific",
+        "business": "tier_specific",
+        "enterprise": "tier_specific",
+        "self_hosted": "tier_specific"
+      },
+      "note": "Read the remote_url flag of the plan from GET /api/subscription/plans; the server refuses the route when it is off.",
+      "evidence": [
+        "server/db/schema.sql:8",
+        "server/middleware/subscription.js:555",
+        "server/routes/content.js:691"
+      ],
+      "docs": "/guides/digital-signage-content-playlists.html"
+    },
+    {
+      "third_party": null,
+      "id": "screenshots",
+      "group": "operations",
+      "label": "Screenshots of what a screen shows",
+      "status": {
+        "free": "platform_limited",
+        "home": "platform_limited",
+        "starter": "platform_limited",
+        "pro": "platform_limited",
+        "business": "platform_limited",
+        "enterprise": "platform_limited",
+        "self_hosted": "platform_limited"
+      },
+      "note": "Available on players that can capture their screen.",
+      "evidence": [
+        "server/ws/dashboardSocket.js:267",
+        "server/lib/player-capabilities.js:158"
+      ],
+      "docs": "/guides/digital-signage-screen-health-settings.html"
+    },
+    {
+      "third_party": null,
+      "id": "proof_of_play",
+      "group": "operations",
+      "label": "Proof of play",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Plays recorded offline are queued and sent on reconnect, except on Roku.",
+      "evidence": [
+        "docs/player-parity.md:421",
+        "server/lib/play-backfill.js",
+        "server/lib/offline-play-queue.js"
+      ],
+      "docs": "/guides/digital-signage-proof-of-play-reports.html"
+    },
+    {
+      "third_party": null,
+      "id": "reports",
+      "group": "operations",
+      "label": "Play reports",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Reports of what played, where and when.",
+      "evidence": [
+        "server/routes/reports.js:51",
+        "server/lib/play-report.js"
+      ],
+      "docs": "/guides/digital-signage-proof-of-play-reports.html"
+    },
+    {
+      "third_party": null,
+      "id": "offline_alerts",
+      "group": "operations",
+      "label": "Screen offline alerts",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "configurable"
+      },
+      "note": "Email, Slack, Teams, PagerDuty, Telegram or a webhook; a self-hosted server sends email only once mail is configured.",
+      "evidence": [
+        "server/lib/alert-channels.js:30",
+        "server/routes/alert-channels.js",
+        "README.md:722"
+      ],
+      "docs": "/guides/digital-signage-alerts.html"
+    },
+    {
+      "third_party": null,
+      "id": "video_walls",
+      "group": "operations",
+      "label": "Video walls",
+      "status": {
+        "free": "platform_limited",
+        "home": "platform_limited",
+        "starter": "platform_limited",
+        "pro": "platform_limited",
+        "business": "platform_limited",
+        "enterprise": "platform_limited",
+        "self_hosted": "platform_limited"
+      },
+      "note": "Walls depend on players with clock sync and wall zones.",
+      "evidence": [
+        "server/routes/video-walls.js:144",
+        "docs/video-walls.md:1",
+        "server/lib/player-capabilities.js:105"
+      ],
+      "docs": "/guides/digital-signage-groups-video-walls.html"
+    },
+    {
+      "third_party": null,
+      "id": "zones",
+      "group": "operations",
+      "label": "Layouts and zones",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Multi-zone layouts on players that support zones.",
+      "evidence": [
+        "server/routes/layouts.js:155",
+        "server/lib/player-capabilities.js:30"
+      ],
+      "docs": "/guides/digital-signage-layouts-zones.html"
+    },
+    {
+      "third_party": null,
+      "id": "scheduling",
+      "group": "operations",
+      "label": "Scheduling",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Schedules per screen or group; Android and Tizen also follow them offline.",
+      "evidence": [
+        "server/routes/schedules.js:500",
+        "server/lib/player-capabilities.js:308"
+      ],
+      "docs": "/guides/digital-signage-scheduling.html"
+    },
+    {
+      "third_party": null,
+      "id": "corporate_playlists",
+      "group": "operations",
+      "label": "Head office (corporate) playlists",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Organization owners and admins publish locked playlists with local slots for stores.",
+      "evidence": [
+        "server/routes/corporate.js:94",
+        "docs/corporate-playlists.md:1"
+      ],
+      "docs": "/guides/digital-signage-head-office.html"
+    },
+    {
+      "third_party": null,
+      "id": "kiosk",
+      "group": "operations",
+      "label": "Interactive kiosk pages",
+      "status": {
+        "free": "included",
+        "home": "included",
+        "starter": "included",
+        "pro": "included",
+        "business": "included",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Touch pages on players with touch input; a self-hosted operator can hide the page with ST_HIDE_KIOSK.",
+      "evidence": [
+        "server/routes/kiosk.js",
+        "docs/docker.md:88"
+      ],
+      "docs": "/guides/digital-signage-interactive-kiosk.html"
+    },
+    {
+      "third_party": null,
+      "id": "white_label",
+      "group": "operations",
+      "label": "White-label branding",
+      "status": {
+        "free": "unavailable",
+        "home": "unavailable",
+        "starter": "unavailable",
+        "pro": "unavailable",
+        "business": "unavailable",
+        "enterprise": "included",
+        "self_hosted": "included"
+      },
+      "note": "Settings offers branding to organizations on the Enterprise plan and to platform admins; custom domains and custom CSS are platform-admin settings.",
+      "evidence": [
+        "frontend/js/views/settings.js:2379",
+        "server/routes/white-label.js:29",
+        "server/routes/white-label.js:52",
+        "server/routes/auth.js:385"
+      ],
+      "docs": "/guides/white-label-digital-signage.html"
+    }
+  ],
+  "services": [
+    {
+      "id": "screens",
+      "label": "Screen limit",
+      "plan_column": "max_devices",
+      "note": "Pairing is refused once the limit is reached; -1 in the plan row means no limit.",
+      "evidence": [
+        "server/middleware/subscription.js:423",
+        "server/server.js:3896"
+      ]
+    },
+    {
+      "id": "storage",
+      "label": "Media storage limit",
+      "plan_column": "max_storage_mb",
+      "note": "Uploads are refused once the allowance is used; -1 means no limit.",
+      "evidence": [
+        "server/middleware/subscription.js:499",
+        "server/routes/content.js:318"
+      ]
+    },
+    {
+      "id": "priority_support",
+      "label": "Priority support",
+      "plan_column": "priority_support",
+      "note": "A plan flag shown on the billing and pricing pages; it changes support handling, not software features.",
+      "evidence": [
+        "server/db/schema.sql:9",
+        "server/routes/subscription.js:127",
+        "frontend/js/views/billing.js:175"
+      ]
+    },
+    {
+      "id": "hosted_trial",
+      "label": "Free Pro trial for new hosted accounts",
+      "plan_column": null,
+      "note": "The length comes from TRIAL_DAYS; self-hosted servers have no trial.",
+      "evidence": [
+        "server/lib/trial-days.js",
+        "server/routes/auth.js:385"
+      ]
+    },
+    {
+      "id": "enterprise_terms",
+      "label": "Enterprise agreement (quote)",
+      "plan_column": null,
+      "applies_to": [
+        "enterprise"
+      ],
+      "note": "Quoted, not bought online: more screens than the largest plan, a support agreement with response times, contract and invoice billing, hosted or on your own servers.",
+      "evidence": [
+        "frontend/js/pricing-page.js:24",
+        "frontend/pricing.html:210",
+        "frontend/pricing.html:273"
+      ]
+    },
+    {
+      "id": "onprem_install_help",
+      "label": "Installation and upgrade help on your own servers",
+      "plan_column": null,
+      "applies_to": [
+        "enterprise"
+      ],
+      "note": "Offered as part of an enterprise agreement.",
+      "evidence": [
+        "frontend/pricing.html:273"
+      ]
+    },
+    {
+      "id": "self_hosted_accounts",
+      "label": "Self-hosted account plan",
+      "plan_column": null,
+      "applies_to": [
+        "self_hosted"
+      ],
+      "note": "Accounts get the enterprise plan by default (SELF_HOSTED_SIGNUP_PLAN), whose limits the operator sets in the plans table.",
+      "evidence": [
+        "server/config.js:427",
+        "server/routes/auth.js:385",
+        "server/db/schema.sql:24"
+      ]
+    },
+    {
+      "id": "dedicated_hosting",
+      "label": "Dedicated hosting or uptime guarantee",
+      "plan_column": null,
+      "status": "unverified",
+      "note": "Not described anywhere in the repository; confirm in the agreement.",
+      "evidence": []
+    }
+  ]
+}

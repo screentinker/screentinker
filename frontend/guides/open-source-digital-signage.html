@@ -42,7 +42,7 @@
         <a href="/integrations/">Integrations</a>
         <a href="/certified-hardware">Certified Hardware</a>
         <a href="/pricing">Pricing</a>
-        <a href="/#compare">Compare</a>
+        <a href="/compare/">Compare</a>
         <a href="/app#/login" class="btn btn-outline" style="margin-left:16px">Sign In</a>
         <a href="/app#/login" class="btn btn-primary" style="margin-left:8px">Try Free</a>
       </div>
@@ -86,7 +86,7 @@
     </ul>
 
     <h2>Open source vs the paid SaaS incumbents</h2>
-    <p>The dominant hosted products - Yodeck, ScreenCloud, OptiSigns - are closed, cloud-only, and billed per screen. Here is how an open-source CMS compares:</p>
+    <p>The dominant hosted products - Yodeck™, ScreenCloud, OptiSigns™ - are closed, cloud-only, and billed per screen. Here is how an open-source CMS compares:</p>
     <div class="compare-table-wrap">
       <table class="compare-table">
         <thead>
@@ -112,14 +112,12 @@
     <p><strong>vs Anthias:</strong> Anthias is a lightweight single-screen player built for one Raspberry Pi at a time, without a true multi-device fleet CMS. ScreenTinker is a modern multi-device platform - manage Android TV, Fire TV, Tizen, webOS, Vega, Pi, and browsers from one dashboard. See the <a href="/compare/anthias-alternative.html">ScreenTinker vs Anthias comparison</a>.</p>
 
     <h2>Getting started</h2>
-    <p>The fastest path is the hosted free plan - one device, no server to run. When you are ready to self-host, clone the repo:</p>
-    <pre><code>git clone https://github.com/screentinker/screentinker.git
-cd screentinker/server
-npm install
-cp .env.example .env
-# edit .env with your domain, JWT_SECRET, and SELF_HOSTED=true
-node server.js</code></pre>
-    <p>ScreenTinker runs on Node.js with a SQLite database, so a $5 VPS is enough to manage hundreds of screens. Full deployment details are in the <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub README</a>, and the <a href="/guides/self-hosted-digital-signage.html">self-hosted guide</a> walks through reverse proxy, TLS, and backups.</p>
+    <p>The fastest path is the hosted free plan: no server to run. When you are ready to self-host, the Docker image is the quickest start:</p>
+    <pre><code>mkdir -p /opt/screentinker &amp;&amp; cd /opt/screentinker
+curl -fsSLO https://raw.githubusercontent.com/screentinker/screentinker/main/docker-compose.example.yml
+cp docker-compose.example.yml docker-compose.yml
+docker compose up -d</code></pre>
+    <p>ScreenTinker runs on Node.js with a SQLite database, so it needs modest hardware; size the server for your media library and the number of screens. Full deployment details are in the <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener">GitHub README</a>, and the <a href="/guides/self-hosted-digital-signage.html">self-hosted guide</a> walks through reverse proxy, TLS, and backups.</p>
 
     <h2>Frequently asked questions</h2>
     <h3>Is ScreenTinker really free and open source?</h3>
@@ -133,7 +131,7 @@ node server.js</code></pre>
     <h3>How is ScreenTinker different from Xibo?</h3>
     <p>Both are open source on the server, but Xibo charges license fees for its Android, Tizen, and webOS players. ScreenTinker keeps every player free on every platform.</p>
     <h3>How many screens can a self-hosted server handle?</h3>
-    <p>ScreenTinker runs on Node.js and SQLite, which is efficient. A small $5/month VPS can comfortably manage hundreds of screens; larger fleets just need a bit more CPU, RAM, and storage.</p>
+    <p>There is no fixed limit in the software, and the project publishes no sizing tables. Each screen holds one WebSocket connection to the server; disk depends on your media library, and CPU and bandwidth on how often content changes. Start with a modest server and watch CPU, memory and disk as the fleet grows. The self-hosting guide explains what drives each.</p>
 
     <div class="related">
       <h2>Related guides</h2>
@@ -153,10 +151,11 @@ node server.js</code></pre>
       <a href="/app#/login" class="btn btn-primary" style="padding:14px 28px;font-size:16px">Start your free trial</a>
       <a href="https://github.com/screentinker/screentinker" target="_blank" rel="noopener" class="btn btn-outline" style="padding:14px 28px;font-size:16px;margin-left:12px">View on GitHub</a>
     </div>
+      <p class="tm-notice">Yodeck™ and OptiSigns™ are trademarks of their respective owners. Other product names are trademarks of their respective owners. ScreenTinker is not affiliated with or endorsed by them.</p>
   </main>
 
   <footer>
-    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved.</div>
+    <div style="color:var(--dim);font-size:13px">&copy; 2026 ScreenTinker. All rights reserved. ScreenTinker&trade; is a trademark of Bytetinker LLC.</div>
     <div class="links">
       <a href="/solutions/">Solutions</a>
       <a href="/integrations/">Integrations</a>
@@ -213,10 +212,11 @@ node server.js</code></pre>
       {
         "@type": "Question",
         "name": "How many screens can a self-hosted server handle?",
-        "acceptedAnswer": { "@type": "Answer", "text": "ScreenTinker runs on Node.js and SQLite, which is efficient. A small $5/month VPS can comfortably manage hundreds of screens; larger fleets just need a bit more CPU, RAM, and storage." }
+        "acceptedAnswer": { "@type": "Answer", "text": "There is no fixed limit in the software, and the project publishes no sizing tables. Each screen holds one WebSocket connection to the server; disk depends on your media library, and CPU and bandwidth on how often content changes. Start with a modest server and watch CPU, memory and disk as the fleet grows. The self-hosting guide explains what drives each." }
       }
     ]
   }
   </script>
+  <script src="/js/attribution.js" defer></script>
 </body>
 </html>

@@ -1,6 +1,8 @@
 # Windows build of the native player. Every dependency here ends up in the installer, so every licence
 # is checked: PySide6/shiboken6 LGPL-3.0 (dynamically linked, notices shipped), everything else
 # MIT/BSD/Apache/PSF. NEVER PyQt6 (GPL-3.0) — see docs/windows-native-player.md.
+# Not a pip package: WebView2Loader.dll from the Microsoft.Web.WebView2 SDK (BSD-3-Clause), pinned and
+# hash-checked in build.ps1 (#1281); comtypes below is what talks to it.
 PySide6-Essentials==6.8.3
 PySide6-Addons==6.8.3
 shiboken6==6.8.3

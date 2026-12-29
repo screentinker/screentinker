@@ -44,11 +44,11 @@ function isPlatformStaff(role) {
 }
 
 const SETS_SQL = `
-  SELECT om.organization_id AS org, 'admin' AS kind
+  SELECT om.organization_id AS org, 'admin' AS kind, NULL AS hq
     FROM organization_members om
    WHERE om.user_id = ? AND om.role IN ('org_owner', 'org_admin')
   UNION ALL
-  SELECT o.id AS org, 'author' AS kind
+  SELECT o.id AS org, 'author' AS kind, o.hq_workspace_id AS hq
     FROM organizations o
     JOIN workspace_members wm ON wm.workspace_id = o.hq_workspace_id
    WHERE wm.user_id = ? AND wm.role IN ('workspace_admin', 'workspace_editor')
@@ -81,6 +81,13 @@ function fromUser(user, { viaToken = false, tokenScope = null } = {}) {
   try {
     const { db } = require('../../db/database');
     for (const r of db.prepare(SETS_SQL).all(actor.userId, actor.userId)) {
+      /*
+       * #1192 scoped roles: an HQ editor limited to some folders and playlists in the head office
+       * workspace (lib/resource-scope.js) is not a corporate author, whatever workspace the request
+       * names: corporate playlists, slots and mandates are a refused kind for them. Org admins are
+       * never scoped, so the 'admin' rows need no check.
+       */
+      if (r.kind === 'author' && r.hq && require('../resource-scope').scopeForUser(db, actor.userId, role, r.hq)) continue;
       actor.authorOrgIds.add(r.org);
       if (r.kind === 'admin') actor.adminOrgIds.add(r.org);
     }

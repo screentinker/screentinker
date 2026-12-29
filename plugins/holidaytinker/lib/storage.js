@@ -68,9 +68,14 @@ function createStore(dirFn, { log = () => {}, flushDelayMs = 60, emptyState, nor
     try { await job; } finally { writing.delete(file); }
   }
 
+  /*
+   * Writes everything dirty AND waits for every write already in flight. A write the 60 ms timer
+   * started has already left `dirty`, so waiting only for dirty files let close() resolve (and the
+   * server exit on SIGTERM) before that write's rename, losing a change the API had confirmed.
+   */
   function flush() {
     if (timer) { clearTimeout(timer); timer = null; }
-    return Promise.all([...dirty].map(flushOne)).then(trim);
+    return Promise.all([...dirty].map(flushOne).concat([...writing.values()])).then(trim);
   }
   function schedule() {
     if (timer || closed) return;
@@ -270,7 +275,9 @@ function createStore(dirFn, { log = () => {}, flushDelayMs = 60, emptyState, nor
     return out;
   }
 
-  function close() { closed = true; return flush(); }
+  // A write that failed in flight puts its file back in `dirty`; once closed nothing reschedules it,
+  // so close() tries those once more before the process exits.
+  function close() { closed = true; return flush().then(() => (dirty.size ? flush() : undefined)); }
 
   return {
     load, mutate, live, flush, close, deleteWorkspace, sweep, workspaces,

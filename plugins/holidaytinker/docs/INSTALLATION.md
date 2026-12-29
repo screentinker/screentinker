@@ -6,10 +6,14 @@ off). It adds no dependencies: it uses Node built-ins and two things the server 
 
 ## 1. Get the files in place
 
-- **Git checkout:** it is already in `plugins/holidaytinker` (bundled).
-- **Docker or a package install:** copy the folder to `$DATA_DIR/plugins/holidaytinker`
-  (a drop-folder install survives upgrades). Optionally click **Pin** in Admin > Plugins to lock the
-  tree to its current hash.
+- **ScreenTinker 3.5.0 and later (git checkout or Docker):** nothing to copy. HolidayTinker is
+  bundled: in `plugins/holidaytinker` of a git checkout, and in `/app/plugins/holidaytinker` of the
+  Docker image (the Dockerfile copies `plugins/`). Go straight to step 2.
+- **A different version than the bundled one, or a 3.4.x server:** copy the folder to
+  `$DATA_DIR/plugins/holidaytinker` (on Docker, the `/data` volume). A data-dir copy with the same id
+  **overrides** the bundled one, so it keeps running that version after a ScreenTinker upgrade until
+  you remove or replace it. Optionally click **Pin** in Admin > Plugins to lock the tree to its
+  current hash.
 - **Not supported:** uploading it as a dashboard zip (Admin > Plugins upload). Core's zip allowlist
   accepts only `plugin.json`, `index.js`, `README.md`, `LICENSE` and `public/**`, at most 64 files;
   HolidayTinker has `lib/`, `packs/` and `docs/`. The release package is a zip to **extract** into the
@@ -17,7 +21,8 @@ off). It adds no dependencies: it uses Node built-ins and two things the server 
 
 ## Upgrading from 0.9.0-experimental
 
-Replace the folder and restart. Stored data upgrades itself on first load: memories imported from
+Bundled: upgrade ScreenTinker. Drop-folder: replace the folder (or remove it to use the bundled
+copy) and restart. Stored data upgrades itself on first load: memories imported from
 TimeTinker or saved from messages by 0.9 are **held off the screens** until confirmed (their authors'
 consent to reuse was never recorded); see TIMETINKER-INTEGRATION.md, "Memories from before 0.10".
 TimeTinker archives must come from TimeTinker 1.1 or later. A HolidayTinker 0.10 backup restored into

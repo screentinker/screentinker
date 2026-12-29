@@ -100,3 +100,121 @@ test('the panel is dismissed per VERSION, not once and forever', () => {
   assert.match(src, /seenVersion\(\)\s*===\s*version/,
     'isSeen must compare the stored version against the running one');
 });
+
+/* ------------------------------------------------------------------------------------------------
+ * The optional fields for a release that is more than a list of changes: type, title, intro,
+ * highlights, availability. Shape and limits live in lib/release-notes.js (validateEntry) and are
+ * documented in RELEASING.md "Release notes (What's new) format". Every one is optional, so the
+ * load-bearing check is the first: no entry written before they existed has to change.
+ */
+
+test('every entry validates against the full schema, old entries unchanged', () => {
+  const problems = raw.releases.flatMap((r) => releaseNotes.validateEntry(r));
+  assert.deepEqual(problems, [], `release-notes.json:\n  ${problems.join('\n  ')}`);
+});
+
+const base = () => ({ version: '9.9.9', date: '2026-12-24', notes: ['A plain note.'] });
+
+test('a plain entry (version, date, notes) is valid with no optional field', () => {
+  assert.deepEqual(releaseNotes.validateEntry(base()), []);
+});
+
+test('the example in RELEASING.md is a valid entry', () => {
+  // The doc is what the next person copies, so it must not be the thing that fails their build.
+  const doc = fs.readFileSync(path.join(ROOT, 'RELEASING.md'), 'utf8');
+  const section = doc.split(/^## Release notes \(What's new\) format$/m)[1];
+  assert.ok(section, 'RELEASING.md has the "Release notes (What\'s new) format" section');
+  const block = section.match(/```json\n([\s\S]*?)\n```/);
+  assert.ok(block, 'the section carries a json example');
+  const example = JSON.parse(block[1]);
+  assert.deepEqual(releaseNotes.validateEntry(example), []);
+  for (const k of ['type', 'title', 'intro', 'highlights', 'availability']) assert.ok(k in example, `the example shows ${k}`);
+});
+
+test('every optional field, used fully, validates', () => {
+  const e = {
+    ...base(),
+    type: 'community-gift',
+    title: 'A gift for the community',
+    intro: 'Two optional plugins for self-hosted servers. Settings > Plugins turns them on.',
+    highlights: [
+      { name: 'One', description: 'Does one thing.', link: 'https://example.com/docs/one' },
+      { name: 'Two', description: 'Does another.', link: '/docs/plugins.md' },
+      { name: 'Three', description: 'A route in the dashboard.', link: '#/settings' },
+      { name: 'Four', description: 'No link at all.' },
+    ],
+    availability: 'Self-hosted and local installations only. Not enabled on ScreenTinker Cloud.',
+  };
+  assert.deepEqual(releaseNotes.validateEntry(e), []);
+  for (const type of releaseNotes.RELEASE_TYPES) assert.deepEqual(releaseNotes.validateEntry({ ...base(), type }), [], type);
+});
+
+test('malformed optional fields are rejected with a reason', () => {
+  const bad = {
+    'unknown type': { type: 'gift' },
+    'misspelled field': { highlight: [{ name: 'x', description: 'y' }] },
+    'title too long': { title: 'x'.repeat(releaseNotes.LIMITS.title + 1) },
+    'empty title': { title: '   ' },
+    'title not a string': { title: 42 },
+    'intro too long': { intro: 'x'.repeat(releaseNotes.LIMITS.intro + 1) },
+    'intro with an issue number': { intro: 'Fixes #123.' },
+    'intro with backticks': { intro: 'Set `PLUGINS_ENABLED`.' },
+    'intro with markup': { intro: 'Now <b>bold</b>.' },
+    'intro with a line break': { intro: 'One.\nTwo.' },
+    'availability too long': { availability: 'x'.repeat(releaseNotes.LIMITS.availability + 1) },
+    'empty highlights': { highlights: [] },
+    'highlights not an array': { highlights: { name: 'x', description: 'y' } },
+    'too many highlights': { highlights: Array.from({ length: releaseNotes.LIMITS.highlights + 1 }, (_, i) => ({ name: `n${i}`, description: 'd' })) },
+    'highlight without a description': { highlights: [{ name: 'x' }] },
+    'highlight without a name': { highlights: [{ description: 'y' }] },
+    'highlight name too long': { highlights: [{ name: 'x'.repeat(releaseNotes.LIMITS.highlightName + 1), description: 'y' }] },
+    'highlight with an unknown field': { highlights: [{ name: 'x', description: 'y', url: 'https://a.b' }] },
+    'highlight description with an issue': { highlights: [{ name: 'x', description: 'See #77' }] },
+    'http link': { highlights: [{ name: 'x', description: 'y', link: 'http://example.com' }] },
+    'javascript link': { highlights: [{ name: 'x', description: 'y', link: 'javascript:alert(1)' }] },
+    'protocol-relative link': { highlights: [{ name: 'x', description: 'y', link: '//evil.example' }] },
+    'backslash link': { highlights: [{ name: 'x', description: 'y', link: '/\\evil.example' }] },
+    'link with a space': { highlights: [{ name: 'x', description: 'y', link: 'https://a.b/c d' }] },
+    'link with a quote': { highlights: [{ name: 'x', description: 'y', link: 'https://a.b/"onmouseover' }] },
+    'note with markup': { notes: ['<script>x</script>'] },
+    'no notes, highlights only': { notes: [], highlights: [{ name: 'x', description: 'y' }] },
+  };
+  for (const [why, patch] of Object.entries(bad)) {
+    const errs = releaseNotes.validateEntry({ ...base(), ...patch });
+    assert.ok(errs.length > 0, `should be rejected: ${why}`);
+    for (const e of errs) assert.match(e, /^9\.9\.9: /, `errors name the version: ${e}`);
+  }
+  assert.deepEqual(releaseNotes.validateEntry(null), ['entry must be an object']);
+});
+
+test('the dashboard and the server agree on which links are allowed', async () => {
+  // Two copies of one rule (the frontend cannot require a server module), held together here.
+  const { pathToFileURL } = require('node:url');
+  const prior = { localStorage: globalThis.localStorage, window: globalThis.window, navigator: globalThis.navigator };
+  globalThis.localStorage = { getItem: () => 'en', setItem() {}, removeItem() {} };
+  if (!prior.navigator) globalThis.navigator = { language: 'en-US', languages: ['en-US'] };
+  globalThis.window = { localStorage: globalThis.localStorage };
+  try {
+    const { safeLink } = await import(pathToFileURL(path.join(ROOT, 'frontend', 'js', 'components', 'whats-new.js')).href);
+    const samples = [
+      'https://example.com', 'https://example.com/a?b=c#d', '/docs/x.md', '/', '#/settings', '#/plugins/x',
+      'http://example.com', 'https://', '//evil', '/\\evil', 'javascript:alert(1)', 'data:text/html,x',
+      'docs/x', '#top', 'https://a.b/c d', 'https://a.b/"x', "https://a.b/'x", 'https://a.b/<x>', '',
+      'https://a.b/' + 'x'.repeat(250), 42, null, undefined,
+    ];
+    for (const s of samples) {
+      assert.equal(!!safeLink(s), releaseNotes.isSafeLink(s), `disagree on ${JSON.stringify(s)}`);
+    }
+  } finally {
+    for (const k of ['localStorage', 'window']) { if (prior[k] === undefined) delete globalThis[k]; else globalThis[k] = prior[k]; }
+    if (!prior.navigator) delete globalThis.navigator;
+  }
+});
+
+test('the API passes the optional fields through unchanged', () => {
+  // Nothing on the server filters fields, so a dashboard gets exactly what the file says. Pinned on
+  // the source: the loader keeps whole entries and payload() hands them out as they are.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'release-notes.js'), 'utf8');
+  assert.match(src, /releases = raw\.releases\.filter\(/, 'entries are filtered whole, not rebuilt field by field');
+  for (const r of raw.releases) assert.deepEqual(releaseNotes.releases.find((x) => x.version === r.version), r);
+});
