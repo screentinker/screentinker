@@ -28,3 +28,15 @@ test('through a trusted local proxy, the forwarded client address is used', () =
 test('no header: the peer address', () => {
   assert.equal(ip(sock('192.168.1.40')), '192.168.1.40');
 });
+
+test('a direct IPv4-mapped IPv6 peer is recorded as plain IPv4', () => {
+  assert.equal(ip(sock('::ffff:192.168.1.40')), '192.168.1.40');
+});
+
+test('a forwarded IPv4-mapped IPv6 address is recorded as plain IPv4', () => {
+  assert.equal(ip(sock('127.0.0.1', '::ffff:198.51.100.7')), '198.51.100.7');
+});
+
+test('a real IPv6 peer is left as IPv6', () => {
+  assert.equal(ip(sock('2001:db8::40')), '2001:db8::40');
+});

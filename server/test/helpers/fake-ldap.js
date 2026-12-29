@@ -45,6 +45,8 @@ function readTlv(buf, off) {
 
 function fakeLdap({ key, cert, mode = 'ldaps', bindDelayMs = 0 } = {}) {
   const state = { connections: 0, userBinds: [], serviceBinds: 0, searches: 0 };
+  const open = new Set();
+  const accept = (s) => { state.connections += 1; open.add(s); s.on('close', () => open.delete(s)); };
 
   function serve(sock, upgrade) {
     let buf = Buffer.alloc(0);
@@ -108,12 +110,14 @@ function fakeLdap({ key, cert, mode = 'ldaps', bindDelayMs = 0 } = {}) {
   }
 
   const srv = mode === 'ldaps'
-    ? tls.createServer({ key, cert }, (s) => { state.connections += 1; serve(s, false); })
-    : net.createServer((s) => { state.connections += 1; serve(s, true); });
+    ? tls.createServer({ key, cert }, (s) => { accept(s); serve(s, false); })
+    : net.createServer((s) => { accept(s); serve(s, true); });
   srv.on('tlsClientError', () => {});
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve(Object.assign(state, {
     port: srv.address().port,
     close: () => srv.close(),
+    // Drop every open connection from the server side, as a directory or a middlebox would.
+    drop: () => { for (const s of open) s.destroy(); },
   }))));
 }
 

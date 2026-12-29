@@ -314,23 +314,69 @@ test('the fake directory signs pat in over LDAPS and over StartTLS (sanity for t
   } finally { a.close(); b.close(); }
 });
 
+// The server drops the connection (as a directory or a middlebox does with an idle one), and the
+// test waits until ldapts has seen it.
+async function dropAndWait(d, client) {
+  d.drop();
+  for (let i = 0; i < 200 && client.isConnected; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(client.isConnected, false, 'ldapts saw the drop');
+}
+
+// What ldapts' own socket-close handler records when the connection goes away. A real drop is not
+// used for StartTLS: ldapts 9.3.6 watches the PLAIN socket for the close but compares it with
+// the TLS socket it replaced it with, so it never notices (9.3.11 compares ids and does). Writing the same state
+// its close handler writes (and clearing the finished connect promise, which 9.3.11 keeps) puts
+// every version on the path a noticed drop takes.
+function recordDrop(client) {
+  client.connected = false;
+  client.bound = false;
+  client.startTLSUpgraded = false;
+  client.connecting = undefined;
+  delete client.socket;
+}
+
 test('a dropped StartTLS connection is never re-opened in clear text', async () => {
-  // When ldapts decides its connection is gone, the next operation reconnects transparently
-  // (_ensureConnected), on a PLAIN socket, and StartTLS is not repeated. Which socket events lead
-  // there varies, so the test puts the client in that state directly (its own `connected` flag) and
-  // checks the guard: the search must fail without a second connection, rather than go out in clear.
+  // After a drop, the next operation goes through ldapts' _ensureConnected. On an ldap:// URL a
+  // reconnect would be a PLAIN socket that StartTLS is never repeated on. Our one-connection guard
+  // (createConnection) refuses it, and from ldapts 9.3.11 ldapts itself refuses to send on a client
+  // that called startTLS() until it is called again. Either way: reconnect_refused, one connection,
+  // nothing sent.
   const d = await fakeLdap({ ...tlsPair(), mode: 'starttls' });
   try {
     const p = fakeProvider(`ldap://127.0.0.1:${d.port}`, { starttls: true });
     const err = await ldapAuth._withClient(p.ldapConfig, async (client) => {
       await client.bind(SERVICE_DN, SERVICE_PW);
-      client.connected = false;
+      recordDrop(client);
       assert.equal(client.isConnected, false);
       return client.search('ou=people,dc=acme,dc=test', { filter: '(mail=pat@acme.test)' }).then(() => null, (e) => e);
     });
     assert.ok(err, 'the search did not go out');
     assert.equal(ldapAuth.classify(err), 'reconnect_refused');
     assert.equal(d.connections, 1, 'no second (plain) connection was made');
+    assert.equal(d.searches, 0);
+  } finally { d.close(); }
+});
+
+test("ldapts' own refusal to send without StartTLS reads as a refused reconnect, not a TLS failure", () => {
+  const e = new Error('This client requires TLS because startTLS() was called. Call startTLS() again before sending other requests');
+  assert.equal(ldapAuth.classify(e), 'reconnect_refused');
+  assert.equal(ldapAuth.classify(new Error('unable to verify the first certificate')), 'tls_failed', 'other TLS errors are unchanged');
+});
+
+test('a dropped LDAPS connection is not silently re-opened either (one connection per client)', async () => {
+  // ldapts would reconnect an ldaps:// client transparently (over TLS, but outside the attempt we
+  // vetted and timed). Our createSecureConnection guard refuses the second connect.
+  const d = await fakeLdap({ ...tlsPair(), mode: 'ldaps' });
+  try {
+    const p = fakeProvider(`ldaps://127.0.0.1:${d.port}`);
+    const err = await ldapAuth._withClient(p.ldapConfig, async (client) => {
+      await client.bind(SERVICE_DN, SERVICE_PW);
+      await dropAndWait(d, client);
+      return client.search('ou=people,dc=acme,dc=test', { filter: '(mail=pat@acme.test)' }).then(() => null, (e) => e);
+    });
+    assert.ok(err, 'the search did not go out');
+    assert.equal(ldapAuth.classify(err), 'reconnect_refused');
+    assert.equal(d.connections, 1, 'no second connection was made');
     assert.equal(d.searches, 0);
   } finally { d.close(); }
 });
