@@ -255,6 +255,9 @@ function classify(err) {
   const code = String((err && err.code) || '');
   const msg = String((err && err.message) || '');
   if (err && err.name === 'InvalidCredentialsError') return 'invalid_credentials';
+  // ldapts 9.3.11+ refuses to send on a client whose StartTLS session was lost (rather than reconnect
+  // in clear). Same meaning as our own reconnect guard, and checked before the generic TLS match.
+  if (/requires TLS because startTLS\(\) was called/i.test(msg)) return 'reconnect_refused';
   if (/CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|ALTNAME/i.test(code) || /certificate|tls|ssl/i.test(msg)) return 'tls_failed';
   if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EADDRNOTAVAIL|EAFNOSUPPORT|ECONNRESET|EPIPE/.test(code)) return 'connect_failed';
   if (/timeout|timed out|ETIMEDOUT/i.test(code + ' ' + msg)) return 'timeout';
