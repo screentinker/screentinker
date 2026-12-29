@@ -66,6 +66,8 @@ const FOLDER = 'folder1';
 let tokenCalls = 0;
 let files;            // remote id -> { name, bytes, tag, mime, size? , downloadUrl? }
 let nextLinkOverride = null;
+let contentCalls = [];   // item ids whose /content was asked for
+let downloadAuth = [];   // the Authorization header each request to the download host carried
 // Subfolders: folder id -> { files: { id: file }, folders: [{ id, name }], fail? }. 'sub' is the
 // "Archive" folder the root lists; empty unless a test fills it.
 let tree = { sub: { files: {}, folders: [] } };
@@ -108,10 +110,28 @@ async function mockFetch(url, opts = {}) {
     }
     const m = /^\/v1\.0\/drives\/[^/]+\/items\/([^/]+)$/.exec(p);
     const any = allFiles();
-    if (m && any[m[1]]) return json(200, { id: m[1], name: any[m[1]].name, size: any[m[1]].bytes.length, '@microsoft.graph.downloadUrl': any[m[1]].downloadUrl || `https://contoso.sharepoint.com/_layouts/15/download.aspx?id=${m[1]}&tag=${any[m[1]].tag}` });
+    // A file with noDownloadUrl gets no @microsoft.graph.downloadUrl (some SharePoint libraries with
+    // Sites.Selected, #1340); its bytes come from /content, which redirects to the download host.
+    if (m && any[m[1]]) {
+      const f = any[m[1]];
+      return json(200, { id: m[1], name: f.name, size: f.bytes.length, ...(f.noDownloadUrl ? {} : { '@microsoft.graph.downloadUrl': f.downloadUrl || `https://contoso.sharepoint.com/_layouts/15/download.aspx?id=${m[1]}&tag=${f.tag}` }) });
+    }
+    const c = /^\/v1\.0\/drives\/[^/]+\/items\/([^/]+)\/content$/.exec(p);
+    if (c && any[c[1]]) {
+      const f = any[c[1]];
+      contentCalls.push(c[1]);
+      // Graph's redirect must come back to us, to be checked: a fetch that followed it itself would
+      // skip checkDownloadUrl and carry the token to the download host.
+      assert.equal(opts.redirect, 'manual', '/content is fetched with redirect: manual');
+      const answer = f.content && f.content();
+      if (answer) return answer;
+      return new Response(null, { status: 302, headers: { Location: f.contentLocation || `https://contoso.sharepoint.com/_layouts/15/download.aspx?id=${c[1]}&tag=${f.tag}` } });
+    }
     return json(404, { error: { code: 'itemNotFound' } });
   }
   if (u.hostname === 'contoso.sharepoint.com' && u.pathname === '/_layouts/15/download.aspx') {
+    downloadAuth.push((opts.headers && (opts.headers.Authorization || opts.headers.authorization)) || null);
+    assert.equal(opts.redirect, 'manual', 'the download host never gets to redirect us somewhere unchecked');
     const f = allFiles()[u.searchParams.get('id')];
     if (f.onDownload) f.onDownload();
     return new Response(f.bytes, { status: 200 });
@@ -465,6 +485,87 @@ test('removing the sync keeps the library items and the playlist', async () => {
   assert.equal(r.status, 200);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM cloud_folders').get().n, 0);
   assert.deepEqual(playlistNames(), ['c-third.png']);
+});
+
+test('#1340: no downloadUrl from Graph: the bytes come from /content, and the token stays on Graph', async () => {
+  resetFiles();
+  files.a.noDownloadUrl = true;
+  contentCalls = []; downloadAuth = [];
+  try {
+    const ok = await m365.downloadFile(O, DRIVE, 'a', { destDir: config.contentDir, maxBytes: 1e9 });
+    assert.deepEqual(fs.readFileSync(ok.path), files.a.bytes);
+    fs.unlinkSync(ok.path);
+    assert.deepEqual(contentCalls, ['a']);
+    assert.deepEqual(downloadAuth, [null], 'the redirect target is fetched without the Graph token');
+
+    // A file that does have a downloadUrl still uses it, and never asks /content.
+    contentCalls = [];
+    const b = await m365.downloadFile(O, DRIVE, 'b', { destDir: config.contentDir, maxBytes: 1e9 });
+    fs.unlinkSync(b.path);
+    assert.deepEqual(contentCalls, []);
+
+    // The size cap is still checked up front, before /content is asked.
+    contentCalls = [];
+    await assert.rejects(m365.downloadFile(O, DRIVE, 'a', { destDir: config.contentDir, maxBytes: 10 }), (e) => e.code === 'too_large');
+    assert.deepEqual(contentCalls, []);
+
+    // A redirect to a private address, or to plain http, is refused and never fetched.
+    for (const loc of ['https://192.168.1.10/steal', 'https://169.254.169.254/latest', 'http://contoso.sharepoint.com/_layouts/15/download.aspx?id=a']) {
+      files.a.contentLocation = loc;
+      await assert.rejects(m365.downloadFile(O, DRIVE, 'a', { destDir: config.contentDir, maxBytes: 1e9 }), (e) => e.code === 'ssrf_refused', loc);
+    }
+    delete files.a.contentLocation;
+
+    // Graph may answer /content with the bytes themselves.
+    files.a.content = () => new Response(files.a.bytes, { status: 200 });
+    const direct = await m365.downloadFile(O, DRIVE, 'a', { destDir: config.contentDir, maxBytes: 1e9 });
+    assert.deepEqual(fs.readFileSync(direct.path), files.a.bytes);
+    fs.unlinkSync(direct.path);
+
+    // A token revoked early: /content answers 401 once, a fresh token is fetched, the retry works.
+    let first = true;
+    files.a.content = () => (first ? ((first = false), json(401, { error: { code: 'InvalidAuthenticationToken' } })) : null);
+    const calls = tokenCalls;
+    contentCalls = [];
+    const retried = await m365.downloadFile(O, DRIVE, 'a', { destDir: config.contentDir, maxBytes: 1e9 });
+    assert.deepEqual(fs.readFileSync(retried.path), files.a.bytes);
+    fs.unlinkSync(retried.path);
+    assert.deepEqual(contentCalls, ['a', 'a'], 'one retry');
+    assert.equal(tokenCalls, calls + 1, 'with a fresh token');
+
+    // A refusal from /content reads like any other Graph refusal; a redirect with no Location is a clean error.
+    files.a.content = () => json(403, { error: { code: 'accessDenied' } });
+    await assert.rejects(m365.downloadFile(O, DRIVE, 'a', { destDir: config.contentDir, maxBytes: 1e9 }), (e) => e.code === 'graph_403' && /Sites\.Selected/.test(e.message));
+    files.a.content = () => new Response(null, { status: 302 });
+    await assert.rejects(m365.downloadFile(O, DRIVE, 'a', { destDir: config.contentDir, maxBytes: 1e9 }), /did not offer a download/);
+    delete files.a.content;
+  } finally {
+    resetFiles();
+  }
+  assert.equal(fs.readdirSync(config.contentDir).filter((n) => n.endsWith('.part')).length, 0, 'no .part left');
+});
+
+test('#1340: a folder sync works when Graph omits every downloadUrl', async () => {
+  resetFiles();
+  for (const f of Object.values(files)) f.noDownloadUrl = true;
+  contentCalls = []; downloadAuth = [];
+  let id;
+  try {
+    const r = await call('admin', 'POST', '/folders', { share_url: SHARE });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    id = r.body.id;
+    for (let i = 0; i < 100 && !db.prepare('SELECT last_sync_at FROM cloud_folders WHERE id = ?').get(id).last_sync_at; i++) await new Promise((res) => setTimeout(res, 50));
+    const row = db.prepare('SELECT * FROM cloud_folders WHERE id = ?').get(id);
+    assert.equal(row.last_status, 'ok', row.last_error || row.last_summary);
+    const summary = JSON.parse(row.last_summary);
+    assert.equal(summary.failed || 0, 0, row.last_summary);
+    assert.equal(summary.added + (summary.kept || 0) + (summary.updated || 0), 2, row.last_summary);
+    assert.deepEqual(contentCalls.sort(), ['a', 'b'], 'both media files came through /content');
+    assert.ok(downloadAuth.length >= 2 && downloadAuth.every((h) => h === null), 'no download carried the token');
+  } finally {
+    if (id) await call('admin', 'DELETE', `/folders/${id}`);
+    resetFiles();
+  }
 });
 
 test('a download that cannot be written rejects cleanly; the server does not crash', async () => {
