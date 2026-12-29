@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Everything the server says passes here before the player sees it, in the order it arrived: signatures,
+  the lock, a move to another server (source/lib/trustguard.brs). In its own thread, because one check can
+  take seconds on a Roku and neither the screen nor the socket may wait for it.
+
+  in:   request  { op: "init", server, id, token }              what this Roku had saved
+                 { op: "event", name, data, epoch }             one event from the socket; epoch = which connection
+                 { op: "person", url, startOver }               somebody at the screen chose the server
+                 { op: "note", slot, seq, note }                from a line to the lock service
+                 { op: "heard", url }                           that lock service answered
+  out:  ready    true once requests are heard
+        result   { op, state (ST_TrustState), reports, keep (fingerprints whose files to keep), and
+                   event: ok, name, data, epoch; note: did, changed, slot, seq; init, note: payload while locked }
+-->
+<component name="TrustTask" extends="Task">
+  <interface>
+    <field id="request" type="assocarray" alwaysNotify="true" />
+    <field id="ready" type="boolean" value="false" />
+    <field id="result" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/lib/util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/lib/p256.brs" />
+  <script type="text/brightscript" uri="pkg:/source/lib/trustkeys.brs" />
+  <script type="text/brightscript" uri="pkg:/source/lib/trustguard.brs" />
+  <script type="text/brightscript" uri="pkg:/source/lib/safeshow.brs" />
+  <script type="text/brightscript" uri="TrustTask.brs" />
+</component>

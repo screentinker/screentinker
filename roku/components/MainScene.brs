@@ -48,11 +48,13 @@ sub init()
     m.launchTimer = m.top.findNode("launchTimer")
     m.launchTimer.observeField("fire", "signalLaunchComplete")
 
+    startTrust()
+
     m.top.setFocus(true)
     if m.cfg.server = "" then
         openSetup()
     else
-        startSocket()
+        showStatus("Connecting to " + m.cfg.server + "…")
         m.launchTimer.control = "start"
     end if
 end sub
@@ -76,7 +78,10 @@ end sub
 sub onLaunchArgs()
     a = m.top.launchArgs
     if not ST_IsAA(a) then return
-    if ST_Str(a, "reset") = "identity" then forgetIdentity()
+    if ST_Str(a, "reset") = "identity" then
+        forgetIdentity()
+        askTrust({ op: "person", url: m.cfg.server, startOver: true })
+    end if
     if ST_Str(a, "debug") = "1" then ST_RegWrite("debug_socket", "1")
     if ST_Str(a, "debug") = "0" then ST_RegDelete("debug_socket")
     s = ST_NormaliseServerUrl(ST_Str(a, "server"))
@@ -88,7 +93,7 @@ sub onLaunchArgs()
             endSetupDialog()
         end if
         if s <> m.cfg.server then
-            moveToServer(s)
+            moveToServer(s, true)
         else if m.socket = invalid then
             startSocket()
         end if
@@ -146,7 +151,7 @@ sub onSetupButton()
         end if
         endSetupDialog()
         if s <> m.cfg.server then
-            moveToServer(s)
+            moveToServer(s, true)
         else if m.socket = invalid then
             startSocket()
         end if
@@ -168,11 +173,14 @@ function setupText(d as object) as string
     return t
 end function
 
-sub moveToServer(url as string)
+sub moveToServer(url as string, byPerson as boolean)
     ' A new server knows nothing about this display: start from a clean identity there.
     forgetIdentity()
     m.cfg.server = url
     ST_RegWrite("server_url", url)
+    m.epoch = m.epoch + 1                   ' what the old server said and is still being checked is dropped
+    m.held = invalid
+    if byPerson then askTrust({ op: "person", url: url, startOver: false })
     stopSocket()
     startSocket()
 end sub
@@ -186,6 +194,255 @@ sub forgetIdentity()
     ST_RegDelete("device_token")
     ST_RegDelete("pairing_code")
     ST_RegDelete("paired")
+end sub
+
+' ---------------------------------------------------------------- signing and the lock (docs/roku-player.md)
+
+sub startTrust()
+    m.epoch = 0
+    m.mode = ""             ' "" | "signed" | "locked", as in source/lib/safeshow.brs
+    m.stageMode = ""
+    m.safetyText = ""
+    m.trustState = {}
+    m.keep = []
+    m.held = invalid        ' a new playlist waiting for its first checked file
+    m.media = invalid
+    m.files = { held: {}, failed: {} }
+    m.locks = [invalid, invalid]
+    m.lockAsk = ["", ""]
+    m.looking = 0           ' lock lines still being asked before anything plays
+    m.lookTimer = m.top.findNode("lookTimer")
+    m.lookTimer.observeField("fire", "begin")
+    m.trustQueue = []
+    m.trust = CreateObject("roSGNode", "TrustTask")
+    m.trust.observeField("ready", "onTrustReady")
+    m.trust.observeField("result", "onTrustResult")
+    m.trust.control = "run"
+    askTrust({ op: "init", server: m.cfg.server, id: m.cfg.deviceId, token: m.cfg.deviceToken })
+end sub
+
+' A Task hears only what is set after it started listening.
+sub askTrust(q as object)
+    if m.trustQueue <> invalid then m.trustQueue.Push(q) else m.trust.request = q
+end sub
+
+sub onTrustReady()
+    q = m.trustQueue
+    if q = invalid then return
+    m.trustQueue = invalid
+    for each x in q
+        m.trust.request = x
+    end for
+end sub
+
+sub onTrustResult(ev as object)
+    r = ev.getData()
+    if not ST_IsAA(r) then return
+    m.trustState = r.state
+    m.keep = r.keep
+    m.mode = ""
+    if r.state.locked then
+        m.mode = "locked"
+    else if r.state.enforce then
+        m.mode = "signed"
+    end if
+    for each t in r.reports
+        report(t)
+    end for
+    if r.op = "init" then
+        if ST_IsAA(r.payload) then showLocked(r.payload)
+        ' A screen we can lock asks before it plays: 5 s at most, and it plays whatever the answer. Only where a lock
+        ' service has answered before; otherwise it is asked while the screen already plays.
+        if r.state.lockable and r.state.heard and m.cfg.paired and m.cfg.server <> "" then
+            m.looking = r.state.urls.Count()
+            if not r.state.locked then showStatus("Verifying…")
+            m.lookTimer.duration = 5
+            m.lookTimer.control = "start"
+        end if
+    end if
+    syncLocks(r)
+    if r.op = "init" and m.looking = 0 then
+        begin()
+    else if r.op = "note" then
+        ST_Log("signing", "note from the lock service: " + r.did)
+        if r.did = "lock" then
+            showLocked(r.payload)
+        else if r.did = "unlock" then
+            m.signature = ""
+            hideStatus()
+            if m.socket <> invalid then register()       ' the server answers with the playlist
+        end if
+    else if r.op = "event" and r.ok and r.epoch = m.epoch then
+        onEvent(r.name, r.data)
+    end if
+end sub
+
+sub report(text as string)
+    ST_Log("signing", text)
+    if m.registered then emit("device:log", { tag: "signing", level: "warn", message: text })
+end sub
+
+' Nothing plays before this.
+sub begin()
+    m.looking = 0
+    m.lookTimer.control = "stop"
+    if m.socket = invalid and m.setup = invalid and m.cfg.server <> "" then startSocket()
+end sub
+
+' One line per address. None for a self-hosted screen whose signer named no address of its owner's.
+sub syncLocks(r as object)
+    st = r.state
+    for slot = 0 to 1
+        url = ""
+        if slot < st.urls.Count() then url = st.urls[slot]
+        t = m.locks[slot]
+        if url = "" then
+            if t <> invalid then
+                t.unobserveField("note")
+                t.unobserveField("line")
+                t.unobserveField("heard")
+                t.control = "stop"
+            end if
+            m.locks[slot] = invalid
+        else
+            ask = { url: url, after: st.after, org: st.org, oafter: st.oafter, retired: st.retired, bad: st.bad, heard: st.heard }
+            if r.op = "note" then
+                if r.slot = slot then ask.reply = { seq: r.seq, changed: r.changed }
+            end if
+            now = FormatJson(ask)
+            if t = invalid then
+                t = CreateObject("roSGNode", "LockTask")
+                t.slot = slot
+                t.ask = ask
+                t.first = m.looking > 0
+                t.observeField("note", "onLockNote")
+                t.observeField("line", "onLockLine")
+                t.observeField("heard", "onLockHeard")
+                t.control = "run"
+                m.locks[slot] = t
+            else if now <> m.lockAsk[slot] then
+                t.ask = ask
+            end if
+            m.lockAsk[slot] = now
+        end if
+    end for
+end sub
+
+sub onLockNote(ev as object)
+    n = ev.getData()
+    askTrust({ op: "note", slot: n.slot, seq: n.seq, note: n.note })
+end sub
+
+sub onLockHeard(ev as object)
+    askTrust({ op: "heard", url: ev.getData().url })
+end sub
+
+sub onLockLine(ev as object)
+    ST_Log("signing", "before playing: lock service " + ev.getData())
+    if m.looking = 0 then return
+    m.looking = m.looking - 1
+    if m.looking = 0 then
+        begin()
+    else if ev.getData() = "reached" then
+        m.lookTimer.control = "stop"
+        m.lookTimer.duration = 1                ' the other one gets a second more
+        m.lookTimer.control = "start"
+    end if
+end sub
+
+' A lock: nothing the server put up stays, and what plays is from before the trouble.
+sub showLocked(p as object)
+    m.held = invalid
+    m.signature = ""
+    m.screenOffByCommand = false
+    applyBlank()
+    hideStatus()
+    clearStage()
+    applyPayload(p)
+end sub
+
+function safeInfo() as object
+    return { mode: m.mode, held: m.files.held, failed: m.files.failed }
+end function
+
+' Only what is checked may be shown: have its files fetched. With blocking off this never starts.
+sub wantFiles(p as object)
+    if m.mode = "" and m.media = invalid then return
+    files = []
+    if m.mode <> "" then
+        files = ST_MediaWants(p, m.cfg.server)
+        files.Append(ST_MediaWants(m.payload, m.cfg.server))
+    end if
+    want = { files: files, keep: m.keep }
+    if m.media <> invalid then
+        m.media.want = want
+    else if files.Count() > 0 then
+        m.media = CreateObject("roSGNode", "MediaTask")
+        m.media.observeField("got", "onMediaState")
+        m.media.want = want
+        m.media.control = "run"
+    end if
+end sub
+
+' "show" if anything of p can be shown now, "wait" if something may be soon, else "never".
+function bestOf(p as object) as string
+    best = "never"
+    list = []
+    if ST_IsArray(p.assignments) then list.Append(p.assignments)
+    if ST_IsAA(p.default_content) then list.Push(p.default_content)
+    for each a in list
+        if ST_IsAA(a) then
+            st = ST_SafeSource(a, safeInfo(), true, p.tz_table, p.tz_tables).state
+            if st = "show" then return st
+            if st = "wait" then best = st
+        end if
+    end for
+    return best
+end function
+
+' A new playlist with no file ready yet: what was checked before stays up until the first one is.
+function waitForFiles(p as object) as boolean
+    m.held = invalid
+    if m.mode <> "signed" or m.stageMode <> m.mode or m.zones.Count() = 0 or ST_IsTrue(p.suspended) then return false
+    if payloadSignature(p) = m.signature or bestOf(p) <> "wait" then return false
+    m.held = p
+    return true
+end function
+
+sub onMediaState(ev as object)
+    st = ev.getData()
+    m.files = { held: st.held, failed: st.failed }
+    for each t in st.reports
+        report(t)
+    end for
+    if m.mode = "" then return
+    for each z in m.zones
+        z.safe = safeInfo()
+    end for
+    if m.held <> invalid then
+        if bestOf(m.held) <> "wait" then applyPayload(m.held)
+    else
+        safetyCard()
+    end if
+end sub
+
+' Say why the screen is empty, instead of leaving it black.
+sub safetyCard()
+    if m.suspended or m.awaitingStart or m.payload = invalid then return
+    text = ""
+    if m.mode <> "" and bestOf(m.payload) = "never" then
+        if m.mode = "locked" then
+            text = "Paused for safety. This screen comes back by itself."
+        else if ST_IsArray(m.payload.assignments) and m.payload.assignments.Count() > 0 then
+            text = "Nothing in this playlist can be checked on this Roku, so it is not shown."
+        end if
+    end if
+    if text <> "" then
+        showStatus(text)
+    else if m.safetyText <> "" and m.overlay.message = m.safetyText then
+        hideStatus()
+    end if
+    m.safetyText = text
 end sub
 
 ' ---------------------------------------------------------------- socket
@@ -213,9 +470,11 @@ end sub
 
 sub onInbound()
     ev = m.socket.inbound
-    if not ST_IsAA(ev) then return
-    name = ev.name
-    data = ev.data
+    if ST_IsAA(ev) then askTrust({ op: "event", name: ev.name, data: ev.data, epoch: m.epoch })
+end sub
+
+' One event that passed the check (TrustTask), in the order the server sent them.
+sub onEvent(name as string, data as dynamic)
     if name <> "device:heartbeat-ack" then ST_Log("socket", name)
     if name = "__connect" then
         hideStatus()
@@ -281,6 +540,9 @@ sub register()
         end if
         d.pairing_code = m.cfg.pairingCode
     end if
+    ' The name this screen was last signed as, when the server calls it something else now.
+    v = ST_Str(m.trustState, "verified")
+    if v <> "" and v <> m.cfg.deviceId then d.verified_id = v
     emit("device:register", d)
 end sub
 
@@ -354,6 +616,8 @@ end sub
 
 sub applyPayload(p as object)
     if not ST_IsAA(p) then return
+    wantFiles(p)
+    if waitForFiles(p) then return
     m.payload = p
     if ST_IsTrue(p.suspended) then
         ' Its assignments (the server's paused page for players that ignore the flag) are ignored.
@@ -382,7 +646,7 @@ sub applyPayload(p as object)
     if ST_IsAA(m.tzTable) and ST_IsArray(m.tzTable.spans) then tzs = ST_Str(m.tzTable, "zone") + "/" + m.tzTable.spans.Count().ToStr()
     ST_Log("payload", "items=" + n.ToStr() + " tz=" + tzs + " orientation=" + ST_Str(p, "orientation"))
     sig = payloadSignature(p)
-    if sig = m.signature and m.zones.Count() > 0 then
+    if sig = m.signature and m.zones.Count() > 0 and m.stageMode = m.mode then
         ' Same structure: hand the fresh items over without restarting playback (#234 — an edit to
         ' a mute flag or a data value must not send every screen back to item one).
         distributeItems(p, false)
@@ -393,6 +657,7 @@ sub applyPayload(p as object)
     end if
     onPowerTick()
     m.powerTick.control = "start"
+    safetyCard()
 end sub
 
 ' The structural fingerprint, the same fields the web player compares.
@@ -439,6 +704,7 @@ end sub
 
 sub buildStage(p as object)
     clearStage()
+    m.stageMode = m.mode
     ' Orientation: lay out on a logical canvas, then turn the whole stage. Positive Roku rotation is
     ' counter-clockwise; the server's degrees are clockwise (CSS), hence the minus.
     ori = ST_Str(p, "orientation", "landscape")
@@ -492,6 +758,7 @@ sub buildStage(p as object)
             fit: z.fit, background: z.bg, layoutZone: z.id <> "", width: z.w, height: z.h,
             canVideo: (i = best), defaultContent: p.default_content, zoneId: z.id
         }
+        node.safe = safeInfo()
         node.observeField("playEvent", "onPlayEvent")
         node.observeField("queueChime", "onQueueChime")
         m.stage.appendChild(node)
@@ -650,7 +917,7 @@ sub onCommand(d as object)
         if ST_IsAA(payload) then url = ST_Str(payload, "url")
         if url = "" then url = ST_Str(d, "url")
         url = ST_NormaliseServerUrl(url)
-        if url <> "" then moveToServer(url)
+        if url <> "" then moveToServer(url, false)
     else
         ' reboot, volume, shutdown, screenshots…: not available to a Roku app. The dashboard hides
         ' these for this platform; anything that still arrives is reported, not pretended.

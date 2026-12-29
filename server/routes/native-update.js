@@ -36,6 +36,10 @@ const config = require('../config');
 const otaBreaker = require('../lib/ota-breaker');
 const otaDownloadGuard = require('../lib/ota-download-guard');
 const logCoalescer = require('../lib/log-coalescer');
+const { signatureFor } = require('../lib/release-signature');
+
+/** Its release signature (lib/release-signature.js). Absent = no field. */
+function releaseSignature(pkg) { const s = pkg && signatureFor(pkg.path, pkg.sha256); return s ? { signature: s } : {}; }
 
 /**
  * @param {object} spec
@@ -89,6 +93,7 @@ function createNativeUpdateRoutes(spec) {
           download_url: downloadUrl,
           sha256: withHash ? pkg.sha256 : null,
           size: withHash ? pkg.size : 0,
+          ...releaseSignature(withHash && pkg),
         }, extra));
       };
 

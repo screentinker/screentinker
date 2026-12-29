@@ -22,6 +22,13 @@ public final class Settings {
         set { defaults.set(newValue?.absoluteString, forKey: "serverOrigin") }
     }
 
+    /// The server that has shown it signs what it sends. While it is the one we show, the app starts its own copy of the player,
+    /// which checks that (SignedPage). A person choosing another server starts over.
+    public var signedOrigin: URL? {
+        get { defaults.string(forKey: "signedOrigin").flatMap(URL.init(string:)) }
+        set { defaults.set(newValue?.absoluteString, forKey: "signedOrigin") }
+    }
+
     public var orientation: Orientation {
         get { Orientation(rawValue: defaults.string(forKey: "orientation") ?? "") ?? .any }
         set { defaults.set(newValue.rawValue, forKey: "orientation") }

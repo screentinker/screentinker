@@ -4,6 +4,7 @@ import { t } from '../i18n.js';
 import { esc, inManagerApp } from '../utils.js';
 import { applyAccent } from '../branding.js';
 import { emailChangeToast } from '../components/email-change.js';
+import { passkeyBind, passkeyProof } from '../lib/browser-key.js';
 import { passkeysUsableHere, conditionalMediationAvailable, getPasskey, isUserCancel } from '../lib/passkeys.js';
 
 
@@ -773,7 +774,8 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
     const conditional = !!ctrl;
     if (!conditional) stopConditional();
     try {
-      const opts = await postJson('/api/auth/passkeys/login/options', {});
+      const bind = await passkeyBind();
+      const opts = await postJson('/api/auth/passkeys/login/options', bind ? { browser: bind } : {});
       if (conditional && ctrl.signal.aborted) return;   // the button was pressed meanwhile
       if (!opts.ok) { if (!conditional) showError(opts.data.error || t('passkey.err_signin')); return; }
       let response;
@@ -788,7 +790,7 @@ function setupHandlers(container, config, isSetup, passkeyUsable = false) {
       // This autofill request is finished; clear it now so a refusal below can offer a fresh one.
       if (ctrl && conditionalAbort === ctrl) conditionalAbort = null;
       if (!response) return;
-      const ok = await finishPasskey('/api/auth/passkeys/login/verify', { challenge_id: opts.data.challenge_id, response });
+      const ok = await finishPasskey('/api/auth/passkeys/login/verify', { challenge_id: opts.data.challenge_id, response, browser: (await passkeyProof(opts.data.nonce)) || undefined });
       if (!ok) startConditional();   // offer the autofill again after a refusal
     } catch {
       if (!conditional) showError(t('auth.error_login_failed'));

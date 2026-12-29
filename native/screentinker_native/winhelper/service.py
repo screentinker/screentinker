@@ -192,6 +192,22 @@ def v_install(args):
                     {"version": "0.0.0", "forced": "1"}), timeout=30) as r:
                 info = json.load(r)
             trusted = bool(info.get("sha256")) and info["sha256"].lower() == digest
+            if trusted:             # The server's word alone lets a hacked server vouch for itself
+                from ..trust.check_update import check, keys_now, older, required
+                from ..version import VERSION
+                must = bool(cfg.get("require_signed_updates") or required(args[1] if len(args) > 1 else ""))
+                # args[1]: the player's state file, which may hold the signed note that cancels our main release key.
+                # Only that note is believed, and it is copied where the player cannot remove it.
+                keys = keys_now(args[1] if len(args) > 1 else "", os.path.join(PROGRAM_DATA, "release-key-cancelled.json"))
+                why = check("win", digest, None, info, keys)
+                if why != "ok":
+                    log.warning("install: release signature: %s", why)
+                    trusted = not must
+                elif must:              # genuine, but an old release may have a hole that was fixed since. As st-helper does on the Pi
+                    ver = json.loads(info["signature"]["manifest"]).get("version")
+                    if older(ver, VERSION):
+                        log.warning("install: refusing an older signed release (%s, installed %s)", ver, VERSION)
+                        trusted = False
         except Exception as e:
             log.warning("install: could not reach %s to verify: %s", server, e)
     if not trusted and not cfg.get("allow_package_install"):

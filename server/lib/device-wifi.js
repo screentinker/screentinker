@@ -258,7 +258,7 @@ function push(io, deviceId) {
     setStatus(deviceId, 'not_delivered', d.error);
     return d.error;
   }
-  for (const s of sockets) s.emit('device:wifi-networks', { networks: d.networks });
+  for (const s of sockets) require('./content-signing').sendSigned(deviceId, 'device:wifi-networks', { networks: d.networks }, (p) => s.emit('device:wifi-networks', p));
   setStatus(deviceId, 'sent', null);
   return 'delivered';
 }

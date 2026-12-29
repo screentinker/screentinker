@@ -111,6 +111,9 @@ jobs:
           cp webos/com.lg.app.signage.ipk com.lg.app.signage.ipk
           ls -la ScreenTinker.ipk com.lg.app.signage.ipk
 
+      # The BrightSign package carries the web player with its signature checks, packed from these (scripts/build-signed-player.js).
+      - run: npm ci --omit=dev
+        working-directory: server
       - name: Build BrightSign autorun.zip (single-file player installer)
         run: |
           chmod +x scripts/build-autorun-zip.sh

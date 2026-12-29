@@ -8,7 +8,8 @@ import Foundation
 ///   shell -> page    {source:"screentinker-host",   type:"host:ready", capabilities, info}
 ///                    {source:"screentinker-host",   type:"host:result", action, ok, error?}
 ///
-/// Commands: restart, set-identity {deviceId, deviceToken}, clear-identity, move-server {url}.
+/// Commands: restart, set-identity {deviceId, deviceToken}, clear-identity, move-server {url}, signed-page (this server signs:
+/// show the copy of the player in this app, SignedPage; offered with info.signedPage).
 ///
 /// ⚠️ host:ready carries the pairing (deviceId + deviceToken) so a page whose web storage was cleared
 /// gets its identity back instead of pairing as a new screen. That is the ONE secret on this channel:
@@ -21,6 +22,7 @@ public enum HostProtocol {
         case setIdentity(deviceId: String, deviceToken: String)
         case clearIdentity
         case moveServer(url: String)
+        case signedPage
         case unknown(String)
     }
 
@@ -49,6 +51,8 @@ public enum HostProtocol {
             return .setIdentity(deviceId: id, deviceToken: token)
         case "clear-identity":
             return .clearIdentity
+        case "signed-page":
+            return .signedPage
         case "move-server":
             // set_server_url: the page asks the shell to load <new>/player?k=… — the only way the sign
             // goes to another server (PlayerURL.decide refuses one the page navigates to by itself).
@@ -66,8 +70,9 @@ public enum HostProtocol {
         public var os: String
         public var deviceId: String?
         public var deviceToken: String?
-        public init(version: String, model: String, os: String, deviceId: String? = nil, deviceToken: String? = nil) {
-            self.version = version; self.model = model; self.os = os
+        public var signedPage = false
+        public init(version: String, model: String, os: String, deviceId: String? = nil, deviceToken: String? = nil, signedPage: Bool = false) {
+            self.version = version; self.model = model; self.os = os; self.signedPage = signedPage
             self.deviceId = deviceId; self.deviceToken = deviceToken
         }
     }
@@ -83,6 +88,7 @@ public enum HostProtocol {
             i["deviceId"] = id
             i["deviceToken"] = token
         }
+        if info.signedPage { i["signedPage"] = true }
         return ["source": "screentinker-host", "type": "host:ready", "capabilities": capabilities, "info": i]
     }
 

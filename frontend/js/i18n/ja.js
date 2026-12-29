@@ -11869,4 +11869,13 @@ export default {
   'activity.ev.enrollment_key_revoked': "登録キーを取り消しました",
   'activity.ev.device_enrolled': "登録キーで画面を追加しました",
   'activity.ev.enrollment_refused': "登録キーが拒否されました",
+  // The browser check (js/lib/browser-key.js).
+  'browser_key.waiting': "{email} にメールを送信しました。追加した新しいコンテンツを画面に表示するには、メールでこのブラウザーを承認してください。コード: {code}",
+  'browser_key.again': "メールを再送信",
+  'browser_key.refused': "このブラウザーは拒否されたため、ここで追加した新しいコンテンツは画面に表示されません。間違いの場合は管理者に確認してください。",
+  'browser_key.joining': "公開するには、まず組織の誰かの許可が必要です。その方にメールを送信しました。",
+  'browser_key.nokey': "ページが https で開かれていないため、ここではこのブラウザーを承認できません。追加した新しいコンテンツは画面に表示されません。",
+  'browser_key.extra': "今保存した内容に、あなたが追加していない新しい項目があります（{n}件）：{names}。許可した場合のみ画面に表示されます。",
+  'browser_key.allow': "許可",
+  'browser_key.failed': "このブラウザーを登録できませんでした（{error}）。ここで追加した新しいコンテンツは画面に表示されません。管理者に連絡してください。",
 };

@@ -376,7 +376,16 @@ class ZoneManager(
 
         // #74/#75: skip items whose schedule excludes them now; blank-idle the zone
         // and re-check shortly (a daypart may open) if none are active.
-        val activeIdx = zoneNextActive(assignments, index)
+        var activeIdx = zoneNextActive(assignments, index)
+        // Signing (trust/): a page that is not checked yet is passed over; with nothing else to show, the zone keeps what it has.
+        if (activeIdx >= 0 && !com.remotedisplay.player.util.WebViewSupport.pageReady(assignments[activeIdx])) {
+            activeIdx = assignments.indices.map { (activeIdx + it) % assignments.size }.firstOrNull {
+                assignmentAllows(assignments[it]) && com.remotedisplay.player.util.WebViewSupport.pageReady(assignments[it]) } ?: -1
+            if (activeIdx < 0) {
+                scheduleZoneAdvance(zone.id, 3_000L) { showZoneItem(zone, assignments, index, params) }
+                return
+            }
+        }
         val prevIdx = zoneLastIdx[zone.id] ?: -1
         zoneLastIdx[zone.id] = activeIdx
         // Proof of play: the zone's previous item ends, this one starts (the web player's zoneLogShow).

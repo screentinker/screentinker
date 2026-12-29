@@ -346,6 +346,21 @@ class ServerConfig(private val context: Context) {
         if (everFailed) markEncryptedUnusable()
     }
 
+    // trust/TrustGuard's state (lock, last note, signer).
+    var trustState: String
+        get() = prefs.getString("trust_state", "") ?: ""
+        set(value) = prefs.edit().putString("trust_state", value).commit().let { }
+
+    // What the next start checks the saved files against (from the last good signature).
+    var trustFacts: String
+        get() = prefs.getString("trust_facts", "") ?: ""
+        set(value) = prefs.edit().putString("trust_facts", value).apply()
+
+    // The playlists a lock can go back to (trust/TrustGuard.keepHistory).
+    var trustHistory: String
+        get() = prefs.getString("trust_history", "") ?: ""
+        set(value) = prefs.edit().putString("trust_history", value).apply()
+
     // Playlist cache for offline cold-start
     var cachedPlaylist: String
         get() = prefs.getString("cached_playlist", "") ?: ""

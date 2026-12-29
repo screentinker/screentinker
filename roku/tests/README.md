@@ -1,7 +1,7 @@
 # Roku player — library tests
 
 The pure BrightScript libraries in `roku/source/lib/` (`tz.brs`, `schedule.brs`,
-`powerwindow.brs`, `playorder.brs`, `queuechime.brs`) are run in the BrightScript Simulation Engine (`brs-node`)
+`powerwindow.brs`, `playorder.brs`, `queuechime.brs`, `p256.brs`, `trustguard.brs`, `safeshow.brs`) are run in the BrightScript Simulation Engine (`brs-node`)
 against the same conformance vectors every other player answers to. Nothing here needs a Roku.
 
 ## Run
@@ -13,8 +13,11 @@ cd roku && npm install            # dev tooling only: brs-node, brighterscript, 
 ~/.nvm/versions/node/v22.23.2/bin/node tests/run-vectors.js
 ```
 
-or `npm test` from `roku/`. Exit status is non-zero on any failure. It takes about 30 s, most of
-it the Intl brute force that computes the expected `next_edge_ms`.
+or `npm test` from `roku/`. Exit status is non-zero on any failure. It takes about a minute and a half, most of
+it the signature checks (a quarter of a second each in the simulator). `ONLY=signatures` runs just those.
+
+`node tests/run-signing.js` runs the whole app against a server, a signer and a lock service with keys made for the run (about three
+minutes, needs the server's dependencies and port 8060). It is not part of CI yet.
 
 `brs-node` is looked up at `$BRS_CLI`, then `roku/node_modules/brs-node/bin/brs.cli.js`; set
 `BRS_CLI=/path/to/brs-node/bin/brs.cli.js` to use another copy.
@@ -38,6 +41,10 @@ reads back `FAIL …` / `COUNT …` / `DONE …` lines.
 | power-next-edge (generated) | 5 zones (incl. Lord Howe's 30-min DST, Kathmandu) × instants around every 2026 transition × 9 schedules | same brute force; cross-checked against JS `nextEdge().at` where no offset change intervenes |
 | power-zone (generated) | schedule zone vs table zone, `powerSchedule.tz_table` override, unknown zone, broken tables | hand-written + brute force |
 | tz-localparts (generated) | 20 zones × random instants 1971–2099 + both sides of every 2026 transition + calendar edges (leap days, 1900/2100, pre-1970, year 1) | `Intl.DateTimeFormat` |
+| p256 | good, altered and out-of-range signatures, odd keys, keys that make the sums meet or cancel, x wrapped around n | node's crypto **and** `tizen/js/trust.js`, which must agree |
+| guard | playlists, commands, notes and server changes in fixed and random order, compared after every step | `tizen/js/trust.js` with the same keys and messages |
+| guard: moves, what may be shown | signed and unsigned moves; which item may be shown from where | hand-written |
+| what a lock goes back to | 40 random histories × 3 locks | `tizen/js/trust.js` |
 | play-order (generated) | sequential / shuffle / weighted scenarios incl. eligibility changing mid-bag, plus 60 random fuzz scenarios; also `weightOf` per item | `tizen/js/play-order.js` driven by the same seeded LCG |
 
 Each vector's `tz_table` is what the server would send: offset spans found with Intl at minute

@@ -501,7 +501,8 @@ function applyHardwareIdentity(deviceId, data) {
  * An EMPTY declaration is the opposite case and is a real statement — a BrightSign widget with no
  * host bridge, say — so it is stored as '[]' and honoured rather than silently upgraded.
  */
-function applyCapabilities(deviceId, data) {
+function applyCapabilities(deviceId, data, socket) {
+  require('../lib/content-signing').heardFrom(deviceId, data, socket);
   // Top level is where all four players put it; device_info is accepted too so a client that
   // nests it inside its identity block is not silently ignored.
   const raw = data && (data.capabilities ?? (data.device_info && data.device_info.capabilities));
@@ -518,7 +519,13 @@ function applyCapabilities(deviceId, data) {
   } catch (_) { /* a codec report must never cost the player its registration */ }
 
   const declared = capsLib.parseDeclared(raw);
-  if (declared === null) return;
+  if (declared === null) {
+    // One name must not outlive the build that sent it. A screen put back on an old build that declares
+    // nothing would be sent signed messages it cannot read.
+    const had = capsLib.parseDeclared((db.prepare('SELECT capabilities FROM devices WHERE id = ?').get(deviceId) || {}).capabilities);
+    if (had && had.includes('playlist.verify')) db.prepare('UPDATE devices SET capabilities = ? WHERE id = ?').run(JSON.stringify(had.filter((c) => c !== 'playlist.verify')), deviceId);
+    return;
+  }
 
   db.prepare('UPDATE devices SET capabilities = ? WHERE id = ?').run(JSON.stringify(declared), deviceId);
 }
@@ -2089,6 +2096,11 @@ function checkDeviceAccess(deviceId) {
   return { allowed: true };
 }
 
+/** The connect-time playlist, signed for a player that checks (experiment, off by default): lib/content-signing.js. */
+function sendPlaylist(socket, deviceId, payload) {
+  require('../lib/content-signing').sendPlaylist(deviceId, previewRefresh.seen(deviceId, payload), (p) => socket.emit('device:playlist-update', p));
+}
+
 // The payload a device is ALLOWED to receive. This is the only builder exported for delivery:
 // every push path — register/reconnect here, the offline flush in lib/command-queue, and the ~20
 // dashboard-side queueOrEmitPlaylistUpdate callers (playlist/content/layout/widget/group edits,
@@ -3515,7 +3527,8 @@ module.exports = function setupDeviceSocket(io) {
       socket.emit('device:registered', { device_id, device_token, status: knownUnclaimed ? 'provisioning' : 'online' });
       if (paired) socket.emit('device:paired', { device_id, name: (replica.row && replica.row.name) || verdict.name || 'Display' });
       // Assignments and media come from the mirror; an unclaimed screen has nothing yet.
-      socket.emit('device:playlist-update', previewRefresh.seen(device_id, replica.row ? buildPlaylistPayload(device_id) : { assignments: [], provisioning: true }));
+      require('../lib/content-signing').heardFrom(device_id, data, socket);
+      sendPlaylist(socket, device_id, replica.row ? buildPlaylistPayload(device_id) : { assignments: [], provisioning: true });
       // The primary learns the screen is up through the same door every later event uses.
       playerTermination.forwardEvent(db, edge, device_id, 'online', {
         device_id, device_info: data.device_info || null, refresh: !!isRefresh,
@@ -3913,6 +3926,7 @@ module.exports = function setupDeviceSocket(io) {
                     settings_pin: oldDevice.settings_pin || undefined,
                     brand: playerBrandForDevice(db, oldDevice.id)   // #674
                   });
+                  require('../lib/content-signing').confirmPin(oldDevice.id, oldDevice.settings_pin, (p) => socket.emit('device:settings-pin', p));
                 }
                 currentDeviceId = existing.device_id;
                 heartbeat.registerConnection(existing.device_id, socket.id);
@@ -3932,9 +3946,10 @@ module.exports = function setupDeviceSocket(io) {
                   require('../services/scheduler').evaluateSchedules(io, undefined, { skipReboots: true, deviceId: existing.device_id, noPush: true });
                 }
                 // Flush any commands/playlist-updates queued while this device was offline.
+                require('../lib/content-signing').heardFrom(existing.device_id, data, socket);
                 commandQueue.flushQueue(deviceNs, existing.device_id, buildPlaylistPayload);
                 // Send playlist
-                socket.emit('device:playlist-update', previewRefresh.seen(existing.device_id, buildPlaylistPayload(existing.device_id)));
+                sendPlaylist(socket, existing.device_id, buildPlaylistPayload(existing.device_id));
                 return;
                 }
                 // The old row is UNCLAIMED (never paired). Reclaiming it would leave it carrying a
@@ -3986,9 +4001,10 @@ module.exports = function setupDeviceSocket(io) {
                     require('../services/scheduler').evaluateSchedules(io, undefined, { skipReboots: true, deviceId: existing.device_id, noPush: true });
                   }
                   // Flush any commands/playlist-updates queued while this device was offline.
+                  require('../lib/content-signing').heardFrom(existing.device_id, data, socket);
                   commandQueue.flushQueue(deviceNs, existing.device_id, buildPlaylistPayload);
                   // Send playlist
-                  socket.emit('device:playlist-update', previewRefresh.seen(existing.device_id, buildPlaylistPayload(existing.device_id)));
+                  sendPlaylist(socket, existing.device_id, buildPlaylistPayload(existing.device_id));
                   return;
                 }
               }
@@ -4128,7 +4144,7 @@ module.exports = function setupDeviceSocket(io) {
           applyHardwareIdentity(device_id, data);
           // Same reasoning, same unconditional call: capabilities ride the top level and the
           // function no-ops when the panel declares nothing.
-          applyCapabilities(device_id, data);
+          applyCapabilities(device_id, data, socket);
 
           heartbeat.registerConnection(device_id, socket.id);
           // #134: a same-socket re-register is a playlist REFRESH (~45-60s), NOT a reconnect and NOT
@@ -4156,7 +4172,8 @@ module.exports = function setupDeviceSocket(io) {
           // Every other player keys off its own paired flag (web, Android, native, BrightSign, SSSP3)
           // or treats 'provisioning' as "not paired" (Roku), which is exactly true here. A claimed
           // screen still gets 'online' and the device:paired below.
-          socket.emit('device:registered', { device_id, device_token: tokenToSend, status: device.user_id ? 'online' : 'provisioning', pair_link: pairLinkOut || undefined });
+          socket.emit('device:registered', { device_id, device_token: tokenToSend, status: device.user_id ? 'online' : 'provisioning', pair_link: pairLinkOut || undefined,
+            signs: process.env.SIGNER_SOCKET ? true : undefined });   // the page inside an app then changes to the copy packed in that app (player/signed.js)
           // 3.0 screen share: remember the address this screen reaches us on (its QR) and send its
           // meeting-room code if it shows one. No-op for every screen with the code off.
           try { require('../lib/screen-share').onDeviceRegistered(device_id, socket.handshake); } catch (_) { /* never block register */ }
@@ -4169,6 +4186,7 @@ module.exports = function setupDeviceSocket(io) {
           // Re-send the exact event the client already listens for; no client change needed.
           if (device.user_id) {
             socket.emit('device:paired', { device_id, name: device.name || 'Display', settings_pin: device.settings_pin || undefined, brand: playerBrandForDevice(db, device_id) });
+            require('../lib/content-signing').confirmPin(device_id, device.settings_pin, (p) => socket.emit('device:settings-pin', p));
           }
           logDeviceStatus(device_id, 'online');
           // Resolve the active schedule before *any* reconnect playlist can be generated.
@@ -4242,7 +4260,7 @@ module.exports = function setupDeviceSocket(io) {
           } catch (e) { console.error('Group sync re-push failed:', e.message); }
 
           // Check subscription/trial status before sending playlist
-          socket.emit('device:playlist-update', previewRefresh.seen(device_id, buildPlaylistPayload(device_id)));
+          sendPlaylist(socket, device_id, buildPlaylistPayload(device_id));
 
           emitToDeviceWorkspace(dashboardNs, device_id, 'dashboard:device-status', { device_id, status: 'online' });
           // Only log a genuine reconnect (new socket). Same-socket periodic refreshes stay
@@ -4276,7 +4294,7 @@ module.exports = function setupDeviceSocket(io) {
           // ⚠️ NOW, not at the first post-pairing reconnect: the pairing claim acts on what the
           // screen can do (it sends set_timezone to a display that declares system.time), and
           // without this every new screen looked like its platform's baseline at that moment.
-          applyCapabilities(id, data);
+          applyCapabilities(id, data, socket);
         } catch (e) {
           console.warn(`Provisioning rejected from ${getClientIp(socket)}: ${e.message}`);
           socket.emit('device:auth-error', { error: 'Registration failed, please retry.', reason: 'register_failed', retry: true });

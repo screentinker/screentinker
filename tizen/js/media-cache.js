@@ -60,6 +60,8 @@
     var e = this.index[contentId];
     if (!e || !e.complete) return null;
     if (String(e.rev || '') !== String(rev || '')) return null;
+    // Signing (js/trust.js): with blocking on, only the file the signed playlist names.
+    if (root.__stTrust && !root.__stTrust.fileOk(contentId, rev, e.sha)) return null;
     return e.uri || null;
   };
 
@@ -91,6 +93,10 @@
     var preDrop = null;
     if (e && String(e.rev || '') !== String(rev || '')) {
       preDrop = this.drop(contentId);
+      e = null;
+    }
+    if (e && e.complete && root.__stTrust && root.__stTrust.enforce() && !root.__stTrust.fileOk(contentId, rev, e.sha)) {
+      preDrop = this.drop(contentId);                       // kept from before it was checked, or not the signed one
       e = null;
     }
     if (e && e.complete) return Promise.resolve('done');
@@ -211,10 +217,19 @@
         return false;
       }
       if (!(written > 0)) return false;
+      // Signing (js/trust.js): the fingerprint grows with the file, and is kept with it so a resume can go on.
+      var tr = root.__stTrust, want = tr ? tr.want(contentId, e.rev) : null;
+      if (tr && tr.signs()) {
+        var run = offset === 0 ? new root.StTrust.Sha() : e.hs ? root.StTrust.Sha.from(e.hs) : null;
+        if (run && run.n === offset) e.hs = run.update(body.slice(0, written)).state();
+        else if (want) { self.drop(contentId); return false; }      // begun before this server signed: once more, checked
+      }
       e.bytes = offset + written;
       e.total = total || e.total;
 
       if (e.total > 0 && e.bytes >= e.total) {
+        if (e.hs) { e.sha = root.StTrust.hex(root.StTrust.Sha.from(e.hs).digest()); delete e.hs; }
+        if (tr && !tr.fileOk(contentId, e.rev, e.sha)) { self.drop(contentId); return false; }
         // Promote only when whole. A player handed a partial file has no way to report it as
         // incomplete — only as broken.
         var promoted;
@@ -276,8 +291,10 @@
     (items || []).forEach(function (it) {
       if (it && it.content_id) keep[it.content_id] = String(it.content_rev || '');
     });
-    var self = this;
+    var self = this, old = {};       // what a lock can go back to (app.js remember); nothing after a wipe
+    if ((items || []).length && typeof window !== 'undefined' && window.__stHistoryItems) window.__stHistoryItems().forEach(function (it) { if (it.content_id) old[it.content_id] = 1; });
     Object.keys(this.index).forEach(function (id) {
+      if (old[id]) return;
       var wanted = keep[id];
       if (wanted === undefined || wanted !== String(self.index[id].rev || '')) self.drop(id);
     });
@@ -383,9 +400,11 @@
     return new Promise(function (resolve) {
       var xhr = new XMLHttpRequest();
       xhr.open('GET', url, true);
-      // Binary over responseText: the widget runtime on the shipped panels predates a reliable
-      // arraybuffer path through this API, and x-user-defined keeps every byte addressable.
-      xhr.overrideMimeType('text/plain; charset=x-user-defined');
+      // Raw bytes. Tizen 4.0 drops every zero byte from responseText (even as x-user-defined), which
+      // saved damaged files. Text is only for a runtime that refuses arraybuffer.
+      try { xhr.responseType = 'arraybuffer'; } catch (eType) { /* text below */ }
+      var raw = xhr.responseType === 'arraybuffer';
+      if (!raw) xhr.overrideMimeType('text/plain; charset=x-user-defined');
       xhr.setRequestHeader('Range', 'bytes=' + start + '-' + end);
       if (validator) xhr.setRequestHeader('If-Range', validator);
       // A stalled chunk must give up rather than hold the slot forever — on a bad link a hung
@@ -399,9 +418,10 @@
         var m = /bytes\s+(\d+)-(\d+)\/(\d+)/.exec(cr);
         var body = null;
         if (xhr.status === 200 || xhr.status === 206) {
-          var text = xhr.responseText || '';
+          var src = raw ? new Uint8Array(xhr.response || 0) : xhr.responseText || '';
           body = [];
-          for (var i = 0; i < text.length; i++) body.push(text.charCodeAt(i) & 0xff);
+          for (var i = 0; i < src.length; i++) body.push(raw ? src[i] : src.charCodeAt(i) & 0xff);
+          if (m && body.length !== m[2] - m[1] + 1) return done(null);   // not what the server says it sent
         }
         /*
          * total comes from Content-Range on a 206 and from Content-Length ONLY on a 200.
@@ -535,7 +555,11 @@
 
     return {
       available: function () { return usable; },
-      loadIndex: loadIndex,
+      // Files saved before httpRange read raw bytes are damaged on 4.0: forget them once, so they are fetched again.
+      loadIndex: function () {
+        try { if (!localStorage.getItem('st_media_raw')) { localStorage.setItem('st_media_raw', '1'); saveIndex({}); } } catch (e) { /* no store: nothing kept either */ }
+        return loadIndex();
+      },
       saveIndex: saveIndex,
       httpRange: httpRange,
       appendPart: function (contentId, body, offset) {

@@ -1225,8 +1225,12 @@ app.get('/api/brightsign/package', async (req, res) => {
   // Same derivation as the download route below — they MUST agree, or the manifest advertises a
   // checksum for bytes the player never receives, which is the OTA loop this module exists to
   // prevent. One helper, called from both.
-  const pkg = await bsPackage.getPackage(bsPackage.packageServerUrl(req));
+  // The signed release file when this server has it: its download address says so, and then it is that very file.
+  const rel = bsPackage.releasePackage();
+  const pkg = rel || await bsPackage.getPackage(bsPackage.packageServerUrl(req));
   res.setHeader('Cache-Control', 'no-cache');
+  // The checked page on a player's card is a file:// page and holds this answer against the release key. Public metadata.
+  res.setHeader('Access-Control-Allow-Origin', '*');
 
   // No package (a deployment without brightsign/, or an unreadable VERSION) is reported as a
   // decision of "skip", not an error. A player that cannot be told about an update must keep
@@ -1249,11 +1253,14 @@ app.get('/api/brightsign/package', async (req, res) => {
     version: pkg.version,
     sha256: pkg.sha256,
     size: pkg.size,
-    url: '/api/brightsign/package/download'
+    url: '/api/brightsign/package/download' + (rel ? '?release=1' : ''),
+    ...(rel ? { signature: rel.signature } : {})
   });
 });
 
 app.get('/api/brightsign/package/download', async (req, res) => {
+  const rel = req.query.release === '1' && bsPackage.releasePackage();
+  if (rel) return res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="autorun.zip"', 'X-Package-Sha256': rel.sha256, 'Cache-Control': 'no-cache' }).sendFile(rel.path);
   const pkg = await bsPackage.getPackage(bsPackage.packageServerUrl(req));
   if (!pkg) return res.status(404).type('text/plain').send('package unavailable');
   res.setHeader('Content-Type', 'application/zip');
@@ -1456,7 +1463,7 @@ if (config.triggerIngress) {
     if (!room || room.size === 0) {
       return res.status(503).type('text/plain').send('device_offline\n');
     }
-    deviceNs.to(target.deviceId).emit('device:trigger-wire', { text, source, sourceIp: ip });
+    require('./lib/content-signing').sendSigned(target.deviceId, 'device:trigger-wire', { text, source, sourceIp: ip }, (p) => deviceNs.to(target.deviceId).emit('device:trigger-wire', p));
     return res.type('text/plain').send('ok\n');
   };
 
@@ -1514,7 +1521,7 @@ if (config.triggerIngress) {
       const deviceNs = app.get('io') && app.get('io').of('/device');
       const room = deviceNs && deviceNs.adapter.rooms.get(target.deviceId);
       if (!room || room.size === 0) return;
-      deviceNs.to(target.deviceId).emit('device:trigger-wire', { text, source: 'udp', sourceIp: ip });
+      require('./lib/content-signing').sendSigned(target.deviceId, 'device:trigger-wire', { text, source: 'udp', sourceIp: ip }, (p) => deviceNs.to(target.deviceId).emit('device:trigger-wire', p));
       console.log('[trigger-ingress] udp fire -> ' + target.deviceId + ' from ' + ip);
      } catch (e) {
       console.warn('[trigger-ingress] udp handler:', e.message);
@@ -1922,6 +1929,9 @@ app.use('/unsubscribe',
 const mcpRoute = require('./routes/mcp');
 app.use('/mcp', rateLimit(60000, 120, mcpRoute.rateLimited), mcpRoute);
 
+// The browser check of a signer (off without one): signs nothing itself, see routes/browser-check.js. Its own limit: the dashboard asks after every save.
+app.use('/api/auth/browser-check/confirm', rateLimit(60000, 20));
+app.use('/api/auth/browser-check', rateLimit(60000, 240), express.json({ limit: '1200kb' }), require('./routes/browser-check'));
 app.use('/api/auth', require('./routes/auth'));
 /*
  * One read-only overview of every organization, workspace and screen the caller can reach
@@ -2351,7 +2361,9 @@ app.get('/api/content/:id/bundle-preview/:token', (req, res) => {
 app.get('/api/content/:id/bundle', async (req, res) => {
   const { db } = require('./db/database');
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!contentServable(db, content, req)) return contentNotFound(res);
+  // The browser check looks at a bundle before it is in any playlist: asked by this process itself, which alone knows the word.
+  const looking = !!process.env.SIGNER_SOCKET && req.get('x-st-look') === require('./lib/content-signing').LOOK;
+  if (!content || (!looking && !contentServable(db, content, req))) return contentNotFound(res);
   const htmlBundle = require('./lib/html-bundle');
   if (content.mime_type !== htmlBundle.BUNDLE_MIME || !content.filepath) {
     return res.status(404).json({ error: 'Not an HTML bundle' });
@@ -2387,8 +2399,14 @@ app.get('/api/content/:id/bundle', async (req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (out.skipped.length) res.setHeader('X-Bundle-Skipped', String(out.skipped.length));
     // #660: a playlist item marked "Transparent background" asks for the see-through page.
-    const bg = require('./lib/backgrounds');
-    return res.send(bg.wantsTransparent(req.query) ? bg.forceTransparent(out.html) : out.html);
+    const bg = require('./lib/backgrounds'), page = bg.wantsTransparent(req.query) ? bg.forceTransparent(out.html) : out.html;
+    // Signing (lib/content-signing.js): what a bundle shows is code, like a widget's page, so a screen that checks asks for its proof
+    // and the browser check looks at it. Everybody else is answered as always.
+    const signed = looking ? { html: page, self: String(req.get('x-st-look-host') || req.get('host') || '').toLowerCase() }
+      : req.query.proof === '1' && process.env.SIGNER_SOCKET ? await require('./lib/content-signing').signPage({ id: content.id, workspace_id: content.workspace_id }, req.query, page, BUNDLE_SANDBOX_CSP) : null;
+    // security-ok(security-header-off): JSON, not a page; the player shows the text inside in a closed frame
+    if (signed) { res.removeHeader('Content-Security-Policy'); res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'application/json; charset=utf-8'); return res.send(JSON.stringify(signed)); }
+    return res.send(page);
   } catch (err) {
     if (err && err.status === 413) return res.status(413).json({ error: err.message });
     console.error('[bundle] inline failed for', req.params.id, err && err.message);
@@ -4111,6 +4129,7 @@ app.post('/api/provision/pair', bearerAuth, resolveTenancy, require('./lib/resou
   const pairedRoom = deviceNs.adapter.rooms.get(device.id);
   if (pairedRoom && pairedRoom.size > 0) {
     deviceNs.to(device.id).emit('device:paired', pairedMsg);
+    require('./lib/content-signing').confirmPin(device.id, settingsPin, (p) => deviceNs.to(device.id).emit('device:settings-pin', p));
     // 3.0.1: the card's preview is the pairing code until somebody asks for a screenshot. Ask once
     // the screen has drawn its content (lib/preview-refresh.js; bounded, never fatal).
     try { require('./lib/preview-refresh').noteChange(device.id); } catch (e) { /* best effort */ }

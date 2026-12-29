@@ -33,7 +33,7 @@ import {
 import { WebView } from '@amazon-devices/webview';
 import { LIFESPAN_POLICY, useSetLifespanCallback, useSetTimeoutCallback } from '@amazon-devices/react-native-kepler';
 import { APP_VERSION, modelLabel, readIdentity, VegaIdentity } from './deviceInfo';
-import { readPairing, readServerUrl, writePairing, writeServerUrl, clearPairing, VegaPairing } from './storage';
+import { hasSignedPage, readPairing, readServerUrl, readSignedServer, writePairing, writeServerUrl, writeSignedServer, clearPairing, VegaPairing } from './storage';
 
 type WebRef = {
   injectJavaScript: (source: string) => void;
@@ -56,6 +56,10 @@ export const App = () => {
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [identity, setIdentity] = useState<VegaIdentity>({ model: '', os: 'Vega', version: APP_VERSION });
+  // A server that signs what it sends: the player packed in this app is started instead of the server's page, because a page that
+  // comes from a server cannot check it. Another address typed on the remote starts over.
+  const [signedServer, setSignedServer] = useState('');
+  const [signedPage, setSignedPage] = useState(false);
   // The pairing the page should adopt if its own localStorage was cleared. Read before the
   // WebView mounts (booting stays up until then), so the first host:ready already carries it.
   const pairingRef = useRef<VegaPairing | null>(null);
@@ -80,8 +84,10 @@ export const App = () => {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [url, id, pairing] = await Promise.all([readServerUrl(), readIdentity(), readPairing()]);
+      const [url, id, pairing, signed, packed] = await Promise.all([readServerUrl(), readIdentity(), readPairing(), readSignedServer(), hasSignedPage()]);
       if (cancelled) return;
+      setSignedServer(signed);
+      setSignedPage(packed);
       pairingRef.current = pairing;
       setIdentity(id);
       const normalised = normaliseUrl(url);
@@ -133,9 +139,10 @@ export const App = () => {
         ...(pairing && pairing.deviceId && pairing.deviceToken
           ? { deviceId: pairing.deviceId, deviceToken: pairing.deviceToken }
           : {}),
+        ...(signedPage ? { signedPage: true } : {}),
       },
     });
-  }, [deliver, identity]);
+  }, [deliver, identity, signedPage]);
 
   const onCommand = useCallback((action: string, payload: { deviceId?: unknown; deviceToken?: unknown } | null) => {
     if (action === 'restart') {
@@ -174,8 +181,13 @@ export const App = () => {
       );
       return;
     }
+    if (action === 'signed-page' && signedPage && serverUrl) {
+      // Kept first, shown second: a stick that restarts in between still starts the checked player.
+      writeSignedServer(serverUrl).then(() => setSignedServer(serverUrl), () => deliver({ type: 'host:result', action, ok: false, error: 'could not store it' }));
+      return;
+    }
     deliver({ type: 'host:result', action, ok: false, error: 'unsupported' });
-  }, [deliver]);
+  }, [deliver, serverUrl, signedPage]);
 
   const onMessage = useCallback((event: { nativeEvent?: { data?: string } }) => {
     let data: { source?: string; type?: string; action?: string; payload?: { deviceId?: unknown; deviceToken?: unknown } | null } | null = null;
@@ -204,7 +216,9 @@ export const App = () => {
     setSetupOpen(false);
   }, [draft]);
 
-  const playerUri = serverUrl ? `${serverUrl}/player?host=vega` : '';
+  const playerUri = !serverUrl ? ''
+    : signedPage && signedServer === serverUrl ? `file:///pkg/assets/signed.html?host=vega&server=${encodeURIComponent(serverUrl)}`
+      : `${serverUrl}/player?host=vega`;
 
   return (
     <View style={styles.root}>

@@ -20,11 +20,16 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { ZipArchive } = require('archiver');
+const config = require('../config');
+const { signed, hashOnce } = require('./release-signature');
 
 // The payload, mirroring scripts/build-autorun-zip.sh. autozip.brs must be present or nothing
 // unpacks the archive on the player; autorun.brs must be INSIDE it and never beside it on the
 // storage root, or the player refuses to process the zip at all.
-const PACKAGE_FILES = ['autozip.brs', 'autorun.brs', 'offline.html', 'screentinker.json'];
+// signed.html is made here: the web player with its signature checks in one file (scripts/build-signed-player.js), which the
+// host starts instead of the server's page once that server signs what it sends.
+const PACKAGE_FILES = ['autozip.brs', 'autorun.brs', 'offline.html', 'screentinker.json', 'signed.html'];
+const signedPage = (version) => Buffer.from(require('../../scripts/build-signed-player').build('brightsign', version), 'utf8');
 
 // sha256 rather than sha1 because that is the algorithm BrightScript's roMessageDigest is
 // documented against — the player has to be able to verify what we advertise, and an algorithm it
@@ -141,6 +146,11 @@ function buildZip(serverUrl) {
 
     const version = readVersion();
     for (const name of PACKAGE_FILES) {
+      if (name === 'signed.html') {
+        // Without it the player works as before, only it cannot check signatures: said, not fatal.
+        try { archive.append(signedPage(version), { name, date: new Date(0) }); } catch (e) { console.warn('[brightsign] package without signed.html: ' + e.message); }
+        continue;
+      }
       const p = path.join(dir, name);
       if (!fs.existsSync(p)) return reject(new Error(`package file missing: ${name}`));
       let body = fs.readFileSync(p);
@@ -218,6 +228,20 @@ function available() {
 // and the player's own update check can never advertise different numbers.
 function version() { return readVersion(); }
 
+/*
+ * The release's own autorun.zip, when it is here WITH its release signature and is the version this server runs. Players update
+ * themselves from exactly this file, because a package built here (with this server's address in it) can carry no signature. They keep
+ * their own screentinker.json, so the address inside does not matter to them. A new card still gets the one built here.
+ */
+function releasePackage() {
+  const v = readVersion();
+  for (const p of [path.join(config.dataDir, 'autorun.zip'), path.join(brightsignDir(), 'autorun.zip'), path.join(config.playerDistDir, 'autorun.zip')]) {
+    const signature = signed(p); if (!signature) continue;
+    try { if (JSON.parse(signature.manifest).version === v) return { version: v, sha256: hashOnce(p), size: fs.statSync(p).size, path: p, signature }; } catch { /* not ours */ }
+  }
+  return null;
+}
+
 function _reset() { cache.clear(); inflight.clear(); }
 
-module.exports = { getPackage, packageServerUrl, available, version, _reset, PACKAGE_FILES };
+module.exports = { releasePackage, getPackage, packageServerUrl, available, version, _reset, PACKAGE_FILES };

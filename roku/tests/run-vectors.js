@@ -26,12 +26,13 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { execFile } = require('child_process');
 
 const ROKU = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROKU, '..');
-const LIBS = ['tz.brs', 'schedule.brs', 'powerwindow.brs', 'playorder.brs', 'util.brs', 'queuechime.brs'];
+const LIBS = ['tz.brs', 'schedule.brs', 'powerwindow.brs', 'playorder.brs', 'util.brs', 'queuechime.brs', 'p256.brs', 'trustguard.brs', 'safeshow.brs'];
 
+const { trustCases } = require('./lib/trust-cases');
 const PlayOrder = require(path.join(REPO, 'tizen/js/play-order.js'));
 // The queue widget page's own poll step and config cleaning: the reference for the Roku chime.
 const QueueWidget = require(path.join(REPO, 'server/lib/queue/widget.js'));
@@ -564,7 +565,7 @@ function findBrsCli() {
   throw new Error('brs-node not found; set BRS_CLI=/path/to/node_modules/brs-node/bin/brs.cli.js');
 }
 
-function runBrs(label, cases, tz) {
+async function runBrs(label, cases, tz) {
   const root = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'st-roku-vec-'));
   fs.mkdirSync(path.join(root, 'source/lib'), { recursive: true });
   for (const f of LIBS) fs.copyFileSync(path.join(ROKU, 'source/lib', f), path.join(root, 'source/lib', f));
@@ -572,11 +573,12 @@ function runBrs(label, cases, tz) {
   fs.writeFileSync(path.join(root, 'fixture.json'), JSON.stringify({ label, cases }));
   const files = ['source/test_main.brs', ...LIBS.map((f) => 'source/lib/' + f)];
   const node = process.env.NODE_FOR_BRS || process.execPath;
-  const res = spawnSync(node, [findBrsCli(), '-n', '-c', '0', '-r', root, ...files], {
+  const res = await new Promise((ok) => execFile(node, [findBrsCli(), '-n', '-c', '0', '-r', root, ...files], {
     cwd: root, encoding: 'utf8', env: Object.assign({}, process.env, { TZ: tz }), maxBuffer: 64 * 1024 * 1024,
-  });
+  }, (err, stdout, stderr) => ok({ stdout, stderr })));
   fs.rmSync(root, { recursive: true, force: true });
-  const outText = (res.stdout || '') + (res.stderr || '');
+  // ParseJSON complaining about a deliberately broken message is part of the test.
+  const outText = ((res.stdout || '') + (res.stderr || '')).replace(/^BRIGHTSCRIPT: ERROR: ParseJSON.*$/gm, '');
   const lines = outText.split(/\r?\n/);
   const fails = lines.filter((l) => l.startsWith('FAIL '));
   const counts = lines.filter((l) => l.startsWith('COUNT ')).map((l) => {
@@ -590,7 +592,7 @@ function runBrs(label, cases, tz) {
 
 // --------------------------------------------------------------------------------------------
 
-function main() {
+async function main() {
   const t0 = Date.now();
   const runs = [];
 
@@ -607,6 +609,10 @@ function main() {
     ...queueChimeFollowerCases(),
   ];
   runs.push({ label: `tz_table mode (brs-node TZ=${MAIN_RUN_TZ})`, cases: tableCases, tz: MAIN_RUN_TZ });
+
+  // Slow in the simulator (a quarter of a second per signature), so in three parts, side by side.
+  const signing = trustCases();
+  for (let i = 0; i < 3; i++) runs.push({ label: `signatures and the lock, part ${i + 1}`, cases: signing.filter((_, k) => k % 3 === i), tz: MAIN_RUN_TZ });
 
   // The same vectors on tables from the real payload builder (next_edge not checked: its table
   // stops at +73 h, the brute-force reference looks 8 days ahead).
@@ -633,8 +639,12 @@ function main() {
   }
 
   let failed = false;
-  for (const r of runs) {
-    const res = runBrs(r.label, r.cases, r.tz);
+  const todo = runs.filter((r) => !process.env.ONLY || r.label.includes(process.env.ONLY));
+  const queue = [...todo];
+  for (const r of todo) r.res = new Promise((ok) => { r.done = ok; });
+  for (let i = 0; i < 3; i++) (async () => { for (let r; (r = queue.shift());) r.done(await runBrs(r.label, r.cases, r.tz)); })();
+  for (const r of todo) {
+    const res = await r.res;
     console.log(`\n== ${r.label}: ${r.cases.length} cases`);
     for (const c of res.counts) console.log(`   ${c.fail ? 'FAIL' : 'ok  '}  ${c.file}: ${c.pass} pass, ${c.fail} fail`);
     for (const f of res.fails.slice(0, 40)) console.log('   ' + f);

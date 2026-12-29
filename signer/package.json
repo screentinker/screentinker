@@ -1,0 +1,10 @@
+{
+  "name": "screentinker-signer",
+  "private": true,
+  "description": "What signer/Dockerfile installs: QR codes (qr.js) and the passkey check (browsers.js). Exact versions; package-lock.json pins the rest.",
+  "license": "MIT",
+  "dependencies": {
+    "@simplewebauthn/server": "14.2.1",
+    "qrcode": "1.5.4"
+  }
+}

@@ -6,4 +6,5 @@
     <string name="waiting_for_content">Aguardando conteúdo…</string>
     <string name="device_blocked_status">Este ecrã foi bloqueado no painel</string>
     <string name="device_unpaired_status">Este ecrã foi desemparelhado — a aguardar novo emparelhamento</string>
+    <string name="paused_for_safety">Em pausa por segurança. Esta tela volta sozinha.</string>
 </resources>
