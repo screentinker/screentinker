@@ -678,7 +678,7 @@ const PLAYER_LANG = (() => {
 })();
 const _t = (k) => {
   const own = PLAYER_I18N[PLAYER_LANG] && PLAYER_I18N[PLAYER_LANG][k];
-  if (own) return PLAYER_LANG === "ar" ? "\u202B" + own + "\u202C" : own;
+  if (own) return PLAYER_LANG === "ar" && /[\u0600-\u06FF]/.test(own) ? "\u202B" + own + "\u202C" : own;
   return PLAYER_I18N.en[k] || k;
 };
 document.addEventListener("DOMContentLoaded", () => {
