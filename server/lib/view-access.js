@@ -24,6 +24,7 @@ const crypto = require('crypto');
 const proxyaddr = require('proxy-addr');
 const config = require('../config');
 const secretbox = require('./secretbox');
+const { normaliseIp } = require('./normalise-ip');
 
 const TOKEN_BYTES = 32;
 const TOKEN_RE = /^[A-Za-z0-9_-]{40,64}$/;
@@ -112,11 +113,6 @@ function viewerIp(req) {
   const fn = trustFn();
   try { return normaliseIp(proxyaddr(req, fn)); } catch { return normaliseIp(req.socket && req.socket.remoteAddress); }
 }
-function normaliseIp(ip) {
-  const s = String(ip || '');
-  return s.startsWith('::ffff:') && V4.test(s.slice(7)) ? s.slice(7) : s;
-}
-
 /* ------------------------------------------------------------------ lookup */
 
 /**

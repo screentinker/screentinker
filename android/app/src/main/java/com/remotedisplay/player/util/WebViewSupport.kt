@@ -45,14 +45,17 @@ object WebViewSupport {
     /** Signing (SignedPages.cutOff): asked last. Not null = locked, this request does not leave the device. */
     @Volatile var cutOff: ((WebResourceRequest) -> WebResourceResponse?)? = null
 
-    /** Signing (SignedPages.ready): widget id, revision, transparent. No = leave what is on screen where it is. */
-    @Volatile var pageReady: ((String, Long, Boolean) -> Boolean)? = null
+    /** Signing (SignedPages.ready): widget id, revision, transparent, is it an HTML bundle (then the content's id). No = leave what is on screen where it is. */
+    @Volatile var pageReady: ((String, Long, Boolean, Boolean) -> Boolean)? = null
 
-    /** The same for a playlist entry as the server sent it; anything but a widget is always ready. */
+    /** The same for a playlist entry as the server sent it; anything but a widget or a bundle is always ready. */
     fun pageReady(a: org.json.JSONObject): Boolean {
         val f = pageReady ?: return true
         val id = if (a.isNull("widget_id")) "" else a.optString("widget_id", "")
-        return id.isEmpty() || f(id, a.optLong("widget_rev", 0L), a.optInt("transparent_bg", 0) == 1)
+        val clear = a.optInt("transparent_bg", 0) == 1
+        if (id.isEmpty() && a.optString("mime_type", "") == com.remotedisplay.player.player.ItemTiming.BUNDLE_MIME)
+            return f(a.optString("content_id", ""), a.optLong("content_rev", 0L), clear, true)
+        return id.isEmpty() || f(id, a.optLong("widget_rev", 0L), clear, false)
     }
 
     @Volatile var localMedia: ((WebResourceRequest) -> WebResourceResponse?)? = null

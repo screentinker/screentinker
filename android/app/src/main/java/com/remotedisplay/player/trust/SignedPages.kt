@@ -9,7 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Every widget page a WebView asks this server for, fetched with its proof and checked before the WebView gets it.
+ * Every widget page (and every HTML bundle's page, which is code just the same) a WebView asks this server for, fetched with its proof and checked before the WebView gets it.
  * Until the server has shown that it signs, this answers null and everything loads as it always did.
  */
 class SignedPages(private val dir: File, private val server: () -> String, private val device: () -> String, private val guard: TrustGuard,
@@ -26,7 +26,7 @@ class SignedPages(private val dir: File, private val server: () -> String, priva
     fun respond(request: WebResourceRequest): WebResourceResponse? {
         if (!guard.signs && !must) return null
         val url = request.url?.toString()?.substringBefore('#') ?: return null
-        val key = SlidePageCache.renderKeyOf(server(), url, request.method)
+        val key = SlidePageCache.renderKeyOf(server(), url, request.method) ?: SlidePageCache.bundleKeyOf(server(), url, request.method)
             ?: return if (must && isRender(url)) answer(TrustGuard.Page(WAIT, "", false)) else null
         val page = page(key) ?: return if (must) answer(TrustGuard.Page(WAIT, "", false)) else null
         return answer(page)
@@ -46,16 +46,24 @@ class SignedPages(private val dir: File, private val server: () -> String, priva
             ?.let { TrustGuard.Page(askAgain(it.html), it.csp, true) }         // the earlier one goes on, and asks again for the new one
     }
 
+    /** An HTML bundle's document, or null = this server signs nothing (as before). [Bundle.html] null = nothing checked to show yet. */
+    class Bundle(val html: String?)
+    fun bundle(contentId: String, rev: Long): Bundle? {
+        if (!guard.signs && !must) return null
+        val html = if (SlidePageCache.safeId(contentId)) page(SlidePageCache.Key(contentId, rev, false, true))?.html else null
+        return if (html == null && !must) null else Bundle(html)
+    }
+
     private val asked = HashMap<String, Long>()
 
     /**
      * Is there something checked to show for this page (this revision, or an earlier one)? Asked BEFORE anything leaves the
      * screen: a page that is not here yet, or was refused, must not put a black one up. No = it is asked for, at most every 15 s.
      */
-    fun ready(widgetId: String, rev: Long, transparent: Boolean): Boolean {
+    fun ready(widgetId: String, rev: Long, transparent: Boolean, bundle: Boolean = false): Boolean {
         if (!must) return true
         if (!SlidePageCache.safeId(widgetId)) return false
-        val key = SlidePageCache.Key(widgetId, rev, transparent)
+        val key = SlidePageCache.Key(widgetId, rev, transparent, bundle)
         if (good(key.fileName)) return true
         if (guard.locked) return false
         val tail = key.fileName.removePrefix(widgetId + "_" + rev)
@@ -140,7 +148,7 @@ class SignedPages(private val dir: File, private val server: () -> String, priva
         private const val ASK_MS = 15_000L
         private const val AGAIN = "<meta http-equiv=\"refresh\" content=\"30\">"
         private val HEAD = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
-        private val RENDER = Regex("^/+api/+widgets/+[^/]+/+render", RegexOption.IGNORE_CASE)
+        private val RENDER = Regex("^/+api/+(?:widgets/+[^/]+/+render|content/+[^/]+/+bundle)", RegexOption.IGNORE_CASE)
         /** Nothing that may be shown yet: a blank page that asks again. */
         const val WAIT = "<!DOCTYPE html><meta http-equiv=\"refresh\" content=\"15\"><style>html{background:#000}</style>"
     }

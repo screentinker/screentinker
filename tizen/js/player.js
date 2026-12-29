@@ -1189,7 +1189,7 @@ PlaylistPlayer.prototype.absUrl = function (u) {
 
 /* Signing (js/trust.js): may this item take the screen? An interactive site is not one of our pages. */
 PlaylistPlayer.prototype._showable = function (item) {
-  return !item || !item.widget_id || !!item.content_id || stCanShow(item, this.getBase(), this.getDeviceId()) || !!this.kioskConfigFor(item);
+  return !item || (!item.widget_id && item.mime_type !== BUNDLE_MIME) || (!!item.widget_id && !!item.content_id) || stCanShow(item, this.getBase(), this.getDeviceId()) || !!this.kioskConfigFor(item);
 };
 
 /* A page that is not checked yet is passed over; with nothing else to show, what is on screen stays and it is tried again. */
@@ -2365,14 +2365,16 @@ PlaylistPlayer.prototype.renderBundle = function (item, single) {
   f.setAttribute('frameborder', '0');
   f.setAttribute('sandbox', 'allow-scripts');
   f.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;border:0;opacity:0';
-  var revealed = false;
+  var revealed = false, revealSeq = this._playSeq;
   var reveal = function () {
-    if (revealed) return; revealed = true;
+    if (revealed || f.__stWait) return;                                 // still empty: its page is being checked
+    revealed = true;
+    if (f.parentNode !== self.stage || self._playSeq !== revealSeq) return;   // too late: something else has the stage
     var kids = self.stage.children;
     for (var i = kids.length - 1; i >= 0; i--) { if (kids[i] !== f) self.stage.removeChild(kids[i]); }
     f.style.opacity = '1';
   };
-  f.addEventListener('load', reveal, { once: true });
+  f.addEventListener('load', reveal);
   // Longer than the widget path's 4s: a widget's `load` means "the server answered", but a
   // flattened bundle's means "the parser walked a document full of data: URIs", and TV silicon is
   // slow at that. Revealing early shows a half-painted page.
@@ -2398,7 +2400,9 @@ PlaylistPlayer.prototype.renderBundle = function (item, single) {
       ? BundleStore.load(item.content_id, item.content_rev || 0) : null;
   } catch (e) { cached = null; }
 
-  if (cached) {
+  if (stMountBundle(f, item, src, this.getBase(), this.getDeviceId(), !!cached)) {
+    // Signing (js/trust.js): checked before it is shown, and kept with the checked pages.
+  } else if (cached) {
     f.srcdoc = item.transparent_bg ? forceTransparent(cached) : cached;
   } else {
     f.src = src;
@@ -2714,7 +2718,7 @@ ZoneRenderer.prototype.setPlaybackOrder = function (mode) {
 };
 
 ZoneRenderer.prototype._showable = function (a) {
-  return !(a.widget_type || (a.widget_id && !a.content_id)) || stCanShow(a, this.getBase(), this.getDeviceId());
+  return !(a.widget_type || (a.widget_id && !a.content_id) || a.mime_type === BUNDLE_MIME) || stCanShow(a, this.getBase(), this.getDeviceId());
 };
 ZoneRenderer.prototype.nextActive = function (list, from, zoneId) {
   try {
@@ -2901,8 +2905,7 @@ ZoneRenderer.prototype.showItem = function (zone, list, index) {
       // A zone bundle is the same server-flattened document as the fullscreen one, sandboxed for
       // the reason renderBundle records. Without this branch a bundle in a zone matched nothing and
       // the zone rendered an empty div that never advanced.
-      var bf = zrFrame(this.getBase() + '/api/content/' + a.content_id + '/bundle?rev=' + (a.content_rev || 0) + (a.transparent_bg ? '&transparent=1' : ''));
-      bf.setAttribute('sandbox', 'allow-scripts');
+      var bf = stBundleFrame(a, this.getBase(), this.getDeviceId());
       // #649: this zone's bundle may ask to be skipped; it moves THIS zone on.
       zone.bundleReg = stRegisterBundleFrame(bf, function (reg, reason) { self._zoneBundleSkip(reg, zone, list, activeIdx, a, advance, reason); });
       zone.el.appendChild(bf);
@@ -2990,6 +2993,26 @@ function stMountChecked(f, item, src, base, deviceId, endMs, old) {
   if (!t || !window.SlideCache || !(t.signs() || t.enforce() || t.locked())) return false;
   window.SlideCache.mountChecked(f, item, src, base, deviceId, endMs, t, old);
   return true;
+}
+/*
+ * An HTML bundle on a server that signs: its page checked first, exactly like a widget's (SlideCache.asPage). False = load it as
+ * before: nothing is signed here, or blocking is off and only the plain copy in the store can play right now.
+ */
+function stMountBundle(f, item, src, base, deviceId, inStore) {
+  var t = (typeof window !== 'undefined') ? window.__stTrust : null;
+  if (!t || !window.SlideCache || !window.SlideCache.asPage || !(t.signs() || t.enforce() || t.locked())) return false;
+  var page = window.SlideCache.asPage(item), held = stHeldWidget(page, base, null);
+  if (!held && inStore && !t.enforce() && !t.locked()) return false;
+  if (held) stMountHeld(f, held);
+  if (!held || held.old) stMountChecked(f, page, src, base, deviceId, null, held);
+  return true;
+}
+/* The frame of a zone's bundle, single screen or wall. */
+function stBundleFrame(a, base, deviceId) {
+  var f = zrFrame(null), src = base + '/api/content/' + a.content_id + '/bundle?rev=' + (a.content_rev || 0) + (a.transparent_bg ? '&transparent=1' : '');
+  f.setAttribute('sandbox', 'allow-scripts');
+  if (!stMountBundle(f, a, src, base, deviceId, false)) f.src = src;
+  return f;
 }
 function stLocked() { var t = (typeof window !== 'undefined') ? window.__stTrust : null; return !!(t && t.locked && t.locked()); }
 function stCanShow(item, base, deviceId) {
@@ -3505,7 +3528,7 @@ WallZoneRenderer.prototype.tick = function () {
     var isClip = (mime.indexOf('video/') === 0 && mime !== WZ_LIVE_MIME) || stIsAudio(item);
     var key = t.index + '|' + WallZoneRenderer.itemKey(item) + (isClip ? '|c' + t.cycle : '');
     if (key !== zs.key) {
-      if (item.widget_id && !item.content_id && !stCanShow(item, this.getBase(), this.getDeviceId())) continue;   // Signing (js/trust.js): keep the old one, look again next tick
+      if (((item.widget_id && !item.content_id) || item.mime_type === BUNDLE_MIME) && !stCanShow(item, this.getBase(), this.getDeviceId())) continue;   // Signing (js/trust.js): keep the old one, look again next tick
       this.mount(zs, item, t, items[t.prevIndex]);
       zs.key = key; zs.index = t.index;
       zs.alignPending = true;
@@ -3538,8 +3561,7 @@ WallZoneRenderer.prototype.element = function (zs, a, opts) {
     return { el: wzf, video: null };
   }
   if (mime === BUNDLE_MIME) {
-    var bf = zrFrame(this.getBase() + '/api/content/' + a.content_id + '/bundle?rev=' + (a.content_rev || 0) + (a.transparent_bg ? '&transparent=1' : ''));
-    bf.setAttribute('sandbox', 'allow-scripts');
+    var bf = stBundleFrame(a, this.getBase(), this.getDeviceId());
     return { el: bf, video: null };
   }
   var src = this.contentUrl(a);

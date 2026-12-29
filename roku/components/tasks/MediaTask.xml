@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  With blocking on (or in a lock): fetches the files a playlist shows, checks each against its signed fingerprint, and only
+  then gives it a name the player may use. Never runs otherwise.
+
+  in:   want   { files: [{ sha, url, ext, size, id }], keep: [sha] }   the whole wish, replacing the one before; keep = not
+               fetched, but not thrown away either
+  out:  got    { held: { sha: path }, failed: { sha: why }, reports: [text] }
+-->
+<component name="MediaTask" extends="Task">
+  <interface>
+    <field id="want" type="assocarray" alwaysNotify="true" />
+    <field id="got" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/lib/util.brs" />
+  <script type="text/brightscript" uri="MediaTask.brs" />
+</component>

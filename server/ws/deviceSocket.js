@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const { resolveWithin } = require('../lib/safe-path');
+const { normaliseIp } = require('../lib/normalise-ip');
 const { isRtspsUrl } = require('../lib/remote-url');
 const { db, pruneTelemetry, pruneScreenshots } = require('../db/database');
 const { effectiveDeviceTz, reportedZone } = require('../lib/device-timezone');
@@ -556,7 +557,7 @@ function validateDeviceToken(deviceId, token) {
  */
 let _trustProxy = null;
 function getClientIp(socket) {
-  const peer = socket.handshake.address;
+  const peer = normaliseIp(socket.handshake.address);
   const forwarded = socket.handshake.headers['x-forwarded-for'];
   if (!forwarded) return peer;
   try {
@@ -564,7 +565,7 @@ function getClientIp(socket) {
       const proxyaddr = require('proxy-addr');
       _trustProxy = proxyaddr.compile(require('../config/cloudflareIps').trustedProxies);
     }
-    return require('proxy-addr')({ connection: { remoteAddress: peer }, headers: { 'x-forwarded-for': forwarded } }, _trustProxy);
+    return normaliseIp(require('proxy-addr')({ connection: { remoteAddress: peer }, headers: { 'x-forwarded-for': forwarded } }, _trustProxy));
   } catch {
     return peer;
   }
@@ -4172,7 +4173,7 @@ module.exports = function setupDeviceSocket(io) {
           // or treats 'provisioning' as "not paired" (Roku), which is exactly true here. A claimed
           // screen still gets 'online' and the device:paired below.
           socket.emit('device:registered', { device_id, device_token: tokenToSend, status: device.user_id ? 'online' : 'provisioning', pair_link: pairLinkOut || undefined,
-            signs: process.env.SIGNER_SOCKET ? true : undefined });   // the page inside an LG app then hands its pairing to the player built into that app
+            signs: process.env.SIGNER_SOCKET ? true : undefined });   // the page inside an app then changes to the copy packed in that app (player/signed.js)
           // 3.0 screen share: remember the address this screen reaches us on (its QR) and send its
           // meeting-room code if it shows one. No-op for every screen with the code off.
           try { require('../lib/screen-share').onDeviceRegistered(device_id, socket.handshake); } catch (_) { /* never block register */ }

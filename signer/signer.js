@@ -205,7 +205,7 @@ exports.start = ({ dir, socket, refuseWrongCustomer = false, movesListed = false
   const adm = http.createServer((q, r) => { const t = decodeURIComponent(q.url.slice(1)), i = t.indexOf(' '), k = i < 0 ? 'forget' : t.slice(0, i); r.end(Object.hasOwn(ADMIN, k) ? ADMIN[k](i < 0 ? t : t.slice(i + 1)) : 'no such command\n'); }); adm.listen(admin, () => fs.chmodSync(admin, 0o600));
   try { fs.unlinkSync(socket); } catch { /* none */ }
   const srv = http.createServer((q, r) => { const parts = []; let n = 0; q.on('data', (d) => { n += d.length; if (n > 8e6) q.destroy(); else parts.push(d); });
-    q.on('end', async () => { let o; try { if (q.method !== 'POST' || !Object.hasOwn(CALLS, q.url)) throw new Error('no such call'); o = await CALLS[q.url](JSON.parse(Buffer.concat(parts).toString())); } catch (e) { r.statusCode = 400; o = { error: e.message }; } r.end(JSON.stringify(o)); }); });
+    q.on('end', async () => { let o; try { if (q.method !== 'POST' || !Object.hasOwn(CALLS, q.url)) throw new Error('no such call'); o = await CALLS[q.url](JSON.parse(Buffer.concat(parts).toString())); } catch (e) { r.statusCode = 400; o = { error: e.message }; } r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify(o)); }); });
   return new Promise((ok) => srv.listen(socket, () => { fs.chmodSync(socket, 0o660); ok({ pub, stop: () => new Promise((x) => { adm.close(); srv.close(x); srv.closeAllConnections(); }) }); }));
 };
 /* Bring a signer back, BEFORE it is started: `docker run -i --rm -v <key volume>:/key <image> node signer.js restore < backup`. Takes the

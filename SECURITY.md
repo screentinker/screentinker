@@ -1,8 +1,8 @@
 # Security Policy
 
 Thanks for taking the time to look at ScreenTinker's security. The project
-is a one-person open-source effort, so response times reflect that — but
-reports are taken seriously and handled in good faith.
+is led by one maintainer, with help from contributors, so response times
+reflect that — but reports are taken seriously and handled in good faith.
 
 ## Reporting a vulnerability
 

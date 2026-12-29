@@ -75,7 +75,7 @@ function ST_Capabilities() as object
         "audio.mute", "system.restart_player",
         "display.power", "display.power_schedule",
         "clock.tz_table", "render.server_raster",
-        "player.suspend_hold"
+        "player.suspend_hold", "playlist.verify"
     ]
 end function
 

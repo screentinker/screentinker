@@ -10,7 +10,7 @@ struct PlayerScreen: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        PlayerWebView(origin: origin, onSetupRequested: { model.showingSetup = true },
+        PlayerWebView(origin: origin, settings: model.settings, onSetupRequested: { model.showingSetup = true },
                       onOriginChanged: { model.settings.serverOrigin = $0 })
             .ignoresSafeArea()
             .background(Color.black)
@@ -23,11 +23,12 @@ struct PlayerScreen: View {
 
 struct PlayerWebView: UIViewRepresentable {
     let origin: URL
+    let settings: Settings
     let onSetupRequested: () -> Void
     let onOriginChanged: (URL) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(origin: origin, onSetupRequested: onSetupRequested, onOriginChanged: onOriginChanged)
+        Coordinator(origin: origin, settings: settings, onSetupRequested: onSetupRequested, onOriginChanged: onOriginChanged)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -85,6 +86,7 @@ struct PlayerWebView: UIViewRepresentable {
         static let handlerName = "screentinker"
         weak var webView: WKWebView?
         private(set) var origin: URL
+        private let settings: Settings
         private let onSetupRequested: () -> Void
         private let onOriginChanged: (URL) -> Void
         private let identity = IdentityStore()
@@ -94,9 +96,13 @@ struct PlayerWebView: UIViewRepresentable {
         private var retryTimer: Timer?
         /// A load this shell started is still provisional: its server redirects may change the origin.
         private var shellLoadInFlight = false
+        /// Our own copy of the player is being put up: the one top-level load it may make (SignedPage.decide).
+        private var ownLoad = false
+        private var signed: Bool { SignedPage.file != nil && SignedPage.applies(to: origin, signedOrigin: settings.signedOrigin) }
 
-        init(origin: URL, onSetupRequested: @escaping () -> Void, onOriginChanged: @escaping (URL) -> Void) {
+        init(origin: URL, settings: Settings, onSetupRequested: @escaping () -> Void, onOriginChanged: @escaping (URL) -> Void) {
             self.origin = origin
+            self.settings = settings
             self.onSetupRequested = onSetupRequested
             self.onOriginChanged = onOriginChanged
             super.init()
@@ -112,6 +118,11 @@ struct PlayerWebView: UIViewRepresentable {
         }
 
         private func shellLoad(_ url: URL) {
+            if signed, let file = SignedPage.file, let html = try? String(contentsOf: file, encoding: .utf8) {
+                ownLoad = true
+                webView?.loadHTMLString(html, baseURL: url)      // the server's address, so its storage and its media still work
+                return
+            }
             shellLoadInFlight = true
             webView?.load(URLRequest(url: url))
         }
@@ -147,6 +158,13 @@ struct PlayerWebView: UIViewRepresentable {
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard action.targetFrame?.isMainFrame ?? true, let url = action.request.url else {
                 decisionHandler(.allow)          // iframes: widgets, YouTube, bundles
+                return
+            }
+            if signed {
+                let step = SignedPage.decide(url, current: origin, ownLoad: ownLoad)
+                ownLoad = false
+                decisionHandler(step == .allow ? .allow : .cancel)
+                if step == .restart { DispatchQueue.main.async { [weak self] in self?.load() } }
                 return
             }
             // Anything top-level off the player, or to another server's player the shell did not load
@@ -189,7 +207,7 @@ struct PlayerWebView: UIViewRepresentable {
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             // iOS kills a web content process under memory pressure; a sign must come back by itself.
-            webView.reload()
+            if signed { load() } else { webView.reload() }
         }
 
         // MARK: WKUIDelegate — window.open and target=_blank never leave the sign.
@@ -210,7 +228,14 @@ struct PlayerWebView: UIViewRepresentable {
                 send(HostProtocol.ready(info(page: page)))
             case .restart:
                 send(HostProtocol.result(action: "restart", ok: true))
-                webView?.reload()
+                if signed { load() } else { webView?.reload() }
+            case .signedPage:
+                guard SignedPage.file != nil, !signed else {
+                    send(HostProtocol.result(action: "signed-page", ok: false, error: "nothing to change"))
+                    return
+                }
+                settings.signedOrigin = origin
+                load()
             case let .setIdentity(deviceId, deviceToken):
                 identity.save(deviceId: deviceId, deviceToken: deviceToken, origin: origin)
                 send(HostProtocol.result(action: "set-identity", ok: true))
@@ -226,6 +251,7 @@ struct PlayerWebView: UIViewRepresentable {
                     return
                 }
                 send(HostProtocol.result(action: "move-server", ok: true))
+                if signed { settings.signedOrigin = moved }      // our copy checked the signature on this move, and starts at the new server too
                 origin = moved
                 onOriginChanged(moved)
                 shellLoad(target)
@@ -246,7 +272,8 @@ struct PlayerWebView: UIViewRepresentable {
             if let p = pair, !PlayerURL.releasesIdentity(boundTo: p.origin, page: page, shell: origin) { pair = nil }
             return HostProtocol.Info(version: version, model: "\(d.model) (\(Self.machine()))",
                                      os: "\(d.systemName) \(d.systemVersion)",
-                                     deviceId: pair?.deviceId, deviceToken: pair?.deviceToken)
+                                     deviceId: pair?.deviceId, deviceToken: pair?.deviceToken,
+                                     signedPage: SignedPage.file != nil)
         }
 
         static func machine() -> String {

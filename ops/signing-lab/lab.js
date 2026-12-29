@@ -9,7 +9,7 @@ const fs = require('fs'), path = require('path'), { execFileSync } = require('ch
 const SKIP = new Set(['node_modules', '.git', 'build', '.gradle', '.kotlin', '__pycache__', '.pytest_cache']);
 exports.make = (dir) => {
   const D = dir + '/st-lab', S = require(ROOT + '/signer/sig'); fs.mkdirSync(D, { recursive: true });
-  for (const d of ['signer', 'ops', 'tizen', 'webos', 'native', 'server', 'android/app/src/main/java/com/remotedisplay/player/trust', 'android/app/src/test/resources', 'frontend', 'docs', 'plugins', 'shared', 'scripts'])
+  for (const d of ['signer', 'ops', 'tizen', 'webos', 'native', 'server', 'android/app/src/main/java/com/remotedisplay/player/trust', 'android/app/src/test/resources', 'frontend', 'docs', 'plugins', 'shared', 'scripts', 'brightsign', 'roku'])
     if (fs.existsSync(path.join(ROOT, d))) fs.cpSync(path.join(ROOT, d), path.join(D, d), { recursive: true, filter: (f) => !SKIP.has(path.basename(f)) && !(d === 'server' && /\/server\/(test|uploads|data|certs|db\/.*\.db.*)$/.test(f)) });
   for (const f of fs.readdirSync(ROOT)) if (fs.statSync(path.join(ROOT, f)).isFile()) fs.copyFileSync(path.join(ROOT, f), path.join(D, f));
   fs.symlinkSync(fs.realpathSync(ROOT + '/server/node_modules'), D + '/server/node_modules'); fs.symlinkSync('server/node_modules', D + '/node_modules'); fs.symlinkSync('st-lab', dir + '/st-draft');

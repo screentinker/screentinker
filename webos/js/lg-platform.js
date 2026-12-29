@@ -54,8 +54,8 @@
       var dc = root.STDeviceControl, was = dc && dc.run;
       if (dc) dc.run = function (type, payload) {
         type = String(type || '').toLowerCase();
-        // ⚠️ An update is a program from the server, and nothing signs an LG one yet. It is taken all the same, also with blocking on:
-        // a screen that refused every update could never be repaired from afar. A locked screen takes none.
+        // An update is a program from the server: device-control.js holds it against the release signature. Whether a bad one is refused
+        // or only logged is SIGNED_UPDATES in trust.js. A locked screen takes none.
         if (type === 'update') { if (!root.StLgUpdate || refusesUpdates()) return Promise.resolve({ ok: false, supported: false, action: 'update', note: 'refused: this screen is locked' }); return StLgUpdate.now().then(function () { return { ok: true, supported: true, action: 'update' }; }, function (e) { return { ok: false, supported: true, action: 'update', note: String(e && e.message || e) }; }); }
         if (type === 'restart' || type === 'shutdown') return caps.indexOf('system.reboot') < 0 ? was(type, payload) : STWebOS.run(type).then(function () { return { ok: true, supported: true, action: type }; }, function (e) { return { ok: false, supported: true, action: type, note: String(e && e.message || e) }; });
         return was(type, payload);

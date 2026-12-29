@@ -247,8 +247,8 @@
   function onCommand(action, payload) {
     if (!window.STWebOS) return post({ type: 'host:result', action: action, ok: false, error: 'unsupported' });
     var p = payload || {};
-    if (action === 'update' && !p.url) p.url = serverUrl + '/webos/' + IPK_FILE;
-    STWebOS.run(action, p).then(function () {
+    // An update always is the file this server publishes, checked here: the page does not get to name another one.
+    (action === 'update' ? updateNow() : STWebOS.run(action, p)).then(function () {
       post({ type: 'host:result', action: action, ok: true });
     }, function (e) {
       post({ type: 'host:result', action: action, ok: false, error: (e && e.message) || String(e) });
@@ -295,6 +295,20 @@
     if (n >= UPDATE_MAX_ATTEMPTS || now - at < UPDATE_RETRY_MS) return null;
     return { v: published, n: n + 1, at: now };
   }
+  /* What to install and how to check it: the server's signature for our file, held against the bytes the panel saved. */
+  function updateOf(j) {
+    var kind = IPK_FILE === 'ScreenTinker.ipk' ? 'lg' : 'lg-local', sig = j && j.signatures && j.signatures[IPK_FILE];
+    return {
+      url: serverUrl + '/webos/' + IPK_FILE,
+      check: function (sha) { return trust ? trust.updateProblem(kind, sig, sha, APP_VERSION_FALLBACK) : 'the checker is not running'; },
+      must: function () { return !!(trust && trust.mustSign(kind)); }
+    };
+  }
+  /* An update a person asked for: whatever this server publishes, checked the same way. */
+  function updateNow() {
+    return fetch(serverUrl + '/webos/version.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; })
+      .then(function (j) { return STWebOS.run('update', updateOf(j)); });
+  }
   function checkUpdate() {
     // 'system.self_update' is what device-control.js announces. This used to ask for system.update,
     // which nothing announces, so a panel never updated itself on its own.
@@ -317,7 +331,7 @@
         // Recorded before the install: upgradeApplication can relaunch us mid-way.
         try { localStorage.setItem(KEY_UPDATE_TRIED, JSON.stringify(attempt)); } catch (e) {}
         log('update available: ' + published + ' (running ' + APP_VERSION_FALLBACK + ', attempt ' + attempt.n + ')');
-        STWebOS.run('update', { url: serverUrl + '/webos/' + IPK_FILE })
+        STWebOS.run('update', updateOf(j))
           .then(function () { log('update installed'); }, function (e) { log('update failed: ' + (e && e.message)); });
       })
       .catch(function () {});

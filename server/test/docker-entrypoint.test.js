@@ -128,7 +128,7 @@ test('below a correct top, a wrong file or directory in the first two levels is 
   }
   assert.ok(chowns.some((c) => c === `chown -h ${want} ${path.join(h.data, 'loose.db')}`), chowns.join('\n'));
   assert.ok(!chowns.some((c) => c.split(' ').includes(h.data)), 'the top itself is right, so it is not walked');
-  assert.ok(!chowns.some((c) => c.includes('evil') || c.includes(outside)), 'a symlink is never handed to chown');
+  assert.ok(!chowns.some((c) => c.split(' ').includes(path.join(h.data, 'evil')) || c.split(' ').includes(outside)), 'a symlink is never handed to chown');
 });
 
 test('a directory override that is a symlink is skipped, and the recursive chown never dereferences', { skip: !linux }, (t) => {
@@ -155,7 +155,7 @@ test('a hard-linked file is never re-owned, at any depth, and is named in the lo
   const r = h.run();
   assert.equal(r.status, 0, r.stderr);
   const chowns = r.calls.filter((c) => c.startsWith('chown'));
-  assert.ok(!chowns.some((c) => c.includes('hardlink_top') || c.includes(`${path.sep}hl`) || c.includes(out1) || c.includes(out2)), chowns.join('\n'));
+  assert.ok(!chowns.some((c) => c.includes('hardlink_top') || c.split(' ').includes(path.join(h.data, 'uploads', 'sub', 'deeper', 'hl')) || c.includes(out1) || c.includes(out2)), chowns.join('\n'));
   assert.ok(chowns.some((c) => c.split(' ').includes(path.join(h.data, 'uploads', 'sub', 'deeper'))), 'the folders around them still are');
   assert.match(r.stderr, /left alone \(more than one hard link\): .*hardlink_top/);
   assert.match(r.stderr, /left alone \(more than one hard link\): .*deeper\/hl/);
@@ -174,7 +174,10 @@ test('below a correct top, a hard link inside a wrong-owned folder is still left
   assert.equal(r.status, 0, r.stderr);
   const chowns = r.calls.filter((c) => c.startsWith('chown'));
   assert.ok(chowns.some((c) => c.split(' ').includes(path.join(h.data, 'uploads', 'sub'))), chowns.join('\n'));
-  assert.ok(!chowns.some((c) => c.includes('hl')), chowns.join('\n'));
+  // Whole paths, not the letters "hl": the random temp folder name can contain those.
+  for (const p of [path.join(h.data, 'uploads', 'sub', 'hl'), path.join(h.data, 'top_hl'), out1]) {
+    assert.ok(!chowns.some((c) => c.split(' ').includes(p)), `${p}:\n${chowns.join('\n')}`);
+  }
 });
 
 /* ops-7: a read-only file in /data (the documented ScreenTinker.apk:ro mount) made the first start

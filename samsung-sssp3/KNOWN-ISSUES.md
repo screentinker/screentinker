@@ -59,3 +59,10 @@ hardware evidence.
 - `<ver>` is compared numerically and panels only ever install a strictly
   higher version. Never lower `<ver>`; there is no automatic rollback if a
   new package cannot boot.
+
+## Signed content
+
+This player does not check signatures, on purpose. At each start the firmware installs whatever higher `<ver>` the server offers, and
+an Orsay package is not signed, so a server in the wrong hands could replace the player together with any check inside it. It never
+says that it checks (`playlist.verify`), so a server that signs treats it like every player from before signing. The same goes for the
+web player in an ordinary browser tab: its code comes from the server at every visit.

@@ -9,6 +9,9 @@
 #   ScreenTinker.apk, ScreenTinker.apk.version   /download/apk + /api/update/check (lib/apk-cache.js)
 #   ScreenTinker.wgt                             /tizen (lib/wgt-cache.js)
 #   ScreenTinker.ipk, com.lg.app.signage.ipk     /webos (lib/ipk-cache.js)
+#   screentinker-pi_<version>_all.deb            /download/pi: the release's signed one (lib/package-cache.js)
+#   autorun.zip                                  the BrightSign player's own update (lib/brightsign-package.js)
+#   <package>.sig.json                           the release signature of each (ops/release-key.sh)
 #
 # /app/player-dist is config.playerDistDir (PLAYER_DIST_DIR), checked LAST by every player cache,
 # so an operator's copy at /data/<name> still wins. Nothing else changes: CMD, ENV, VOLUME, user

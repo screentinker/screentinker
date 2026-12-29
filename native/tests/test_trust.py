@@ -250,11 +250,25 @@ def test_older_releases():
         assert not U.older(a, b), (a, b)
 
 
-def test_blocking_does_not_stop_updates_before_releases_are_signed(tmp_path, monkeypatch):
+def test_blocking_asks_for_a_signed_release(tmp_path):
     state = tmp_path / "state.json"
     state.write_text(json.dumps({"trust": {"enforce": True}}))
-    assert U.RELEASES_ARE_SIGNED is False and not U.required(str(state))
-    monkeypatch.setattr(U, "RELEASES_ARE_SIGNED", True)
+    assert U.RELEASES_ARE_SIGNED is True
     assert U.required(str(state)) and not U.required(str(tmp_path / "none"))
     state.write_text(json.dumps({"trust": {"enforce": False}}))
     assert not U.required(str(state))
+
+
+def test_the_player_does_not_download_what_root_would_refuse(tmp_path, monkeypatch):
+    good, state = UP["good"], tmp_path / "state.json"
+    m = json.loads(good["manifest"])
+    monkeypatch.setattr(U.check, "__defaults__", (tuple(UP["release"]),))
+    offer = {"sha256": m["sha256"], "signature": good}
+    ask = lambda info, now="0.0.1": U.offer_problem(m["kind"], info, str(state), now)
+    assert ask({}) is None, "nothing is blocked here"
+    state.write_text(json.dumps({"trust": {"enforce": True}}))
+    assert ask(offer) is None
+    assert "no release signature" in ask({"sha256": m["sha256"]})
+    assert "different package" in ask({"sha256": "0" * 64, "signature": good})
+    assert "older" in ask(offer, "99.0.0")
+    assert ask({"sha256": None, "signature": 5}) and ask({"signature": {"manifest": "x", "sig": "y"}})

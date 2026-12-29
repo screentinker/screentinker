@@ -8,6 +8,47 @@
  */
 
 /*
+ * Fit a box (in stage percent) to a media asset's natural aspect ratio (mediaW:mediaH) on a stage of
+ * aspect stageW:stageH, preserving the box's area and centre. Stays inside [0, 100] when the starting
+ * box was inside the stage, and caps to [maxW, maxH] without distorting the ratio.
+ */
+export function fitBoxToAspect(box, mediaW, mediaH, stageW, stageH, { minW = 1, minH = 0.5, maxW = 100, maxH = 100 } = {}) {
+  if (!box || !(box.w > 0) || !(box.h > 0) || !(mediaW > 0) || !(mediaH > 0) || !(stageW > 0) || !(stageH > 0)) {
+    return { ...box };
+  }
+  const pctRatio = (mediaW * stageH) / (mediaH * stageW);
+  const area = box.w * box.h;
+  let w = Math.sqrt(area * pctRatio);
+  let h = w / pctRatio;
+  if (w > maxW || h > maxH) {
+    const shrink = Math.min(maxW / w, maxH / h);
+    w *= shrink;
+    h *= shrink;
+  }
+  const grow = Math.max(minW / w, minH / h, 1);
+  w *= grow;
+  h *= grow;
+  let x = box.x + (box.w - w) / 2;
+  let y = box.y + (box.h - h) / 2;
+  const wasInside = box.x >= 0 && box.y >= 0 && box.x + box.w <= 100 && box.y + box.h <= 100;
+  if (wasInside) {
+    if (w <= 100) x = Math.max(0, Math.min(100 - w, x));
+    if (h <= 100) y = Math.max(0, Math.min(100 - h, y));
+  }
+  return { x, y, w, h };
+}
+
+/** Whether `box` (in stage percent) already matches mediaW:mediaH on a stageW:stageH canvas. */
+export function boxMatchesAspect(box, mediaW, mediaH, stageW, stageH, tolerance = 0.03) {
+  if (!box || !(box.w > 0) || !(box.h > 0) || !(mediaW > 0) || !(mediaH > 0) || !(stageW > 0) || !(stageH > 0)) {
+    return false;
+  }
+  const actual = (box.w * stageW) / (box.h * stageH);
+  const target = mediaW / mediaH;
+  return Math.abs(actual / target - 1) <= tolerance;
+}
+
+/*
  * Resize `start` by dragging handle `dir` (n, ne, e, se, s, sw, w, nw) by (dx, dy).
  *
  * keepAspect holds w:h (images by default, Shift toggles); fromCenter grows both sides at once

@@ -1225,8 +1225,12 @@ app.get('/api/brightsign/package', async (req, res) => {
   // Same derivation as the download route below — they MUST agree, or the manifest advertises a
   // checksum for bytes the player never receives, which is the OTA loop this module exists to
   // prevent. One helper, called from both.
-  const pkg = await bsPackage.getPackage(bsPackage.packageServerUrl(req));
+  // The signed release file when this server has it: its download address says so, and then it is that very file.
+  const rel = bsPackage.releasePackage();
+  const pkg = rel || await bsPackage.getPackage(bsPackage.packageServerUrl(req));
   res.setHeader('Cache-Control', 'no-cache');
+  // The checked page on a player's card is a file:// page and holds this answer against the release key. Public metadata.
+  res.setHeader('Access-Control-Allow-Origin', '*');
 
   // No package (a deployment without brightsign/, or an unreadable VERSION) is reported as a
   // decision of "skip", not an error. A player that cannot be told about an update must keep
@@ -1249,11 +1253,14 @@ app.get('/api/brightsign/package', async (req, res) => {
     version: pkg.version,
     sha256: pkg.sha256,
     size: pkg.size,
-    url: '/api/brightsign/package/download'
+    url: '/api/brightsign/package/download' + (rel ? '?release=1' : ''),
+    ...(rel ? { signature: rel.signature } : {})
   });
 });
 
 app.get('/api/brightsign/package/download', async (req, res) => {
+  const rel = req.query.release === '1' && bsPackage.releasePackage();
+  if (rel) return res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="autorun.zip"', 'X-Package-Sha256': rel.sha256, 'Cache-Control': 'no-cache' }).sendFile(rel.path);
   const pkg = await bsPackage.getPackage(bsPackage.packageServerUrl(req));
   if (!pkg) return res.status(404).type('text/plain').send('package unavailable');
   res.setHeader('Content-Type', 'application/zip');
@@ -2354,7 +2361,9 @@ app.get('/api/content/:id/bundle-preview/:token', (req, res) => {
 app.get('/api/content/:id/bundle', async (req, res) => {
   const { db } = require('./db/database');
   const content = db.prepare('SELECT * FROM content WHERE id = ?').get(req.params.id);
-  if (!contentServable(db, content, req)) return contentNotFound(res);
+  // The browser check looks at a bundle before it is in any playlist: asked by this process itself, which alone knows the word.
+  const looking = !!process.env.SIGNER_SOCKET && req.get('x-st-look') === require('./lib/content-signing').LOOK;
+  if (!content || (!looking && !contentServable(db, content, req))) return contentNotFound(res);
   const htmlBundle = require('./lib/html-bundle');
   if (content.mime_type !== htmlBundle.BUNDLE_MIME || !content.filepath) {
     return res.status(404).json({ error: 'Not an HTML bundle' });
@@ -2390,8 +2399,14 @@ app.get('/api/content/:id/bundle', async (req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (out.skipped.length) res.setHeader('X-Bundle-Skipped', String(out.skipped.length));
     // #660: a playlist item marked "Transparent background" asks for the see-through page.
-    const bg = require('./lib/backgrounds');
-    return res.send(bg.wantsTransparent(req.query) ? bg.forceTransparent(out.html) : out.html);
+    const bg = require('./lib/backgrounds'), page = bg.wantsTransparent(req.query) ? bg.forceTransparent(out.html) : out.html;
+    // Signing (lib/content-signing.js): what a bundle shows is code, like a widget's page, so a screen that checks asks for its proof
+    // and the browser check looks at it. Everybody else is answered as always.
+    const signed = looking ? { html: page, self: String(req.get('x-st-look-host') || req.get('host') || '').toLowerCase() }
+      : req.query.proof === '1' && process.env.SIGNER_SOCKET ? await require('./lib/content-signing').signPage({ id: content.id, workspace_id: content.workspace_id }, req.query, page, BUNDLE_SANDBOX_CSP) : null;
+    // security-ok(security-header-off): JSON, not a page; the player shows the text inside in a closed frame
+    if (signed) { res.removeHeader('Content-Security-Policy'); res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'application/json; charset=utf-8'); return res.send(JSON.stringify(signed)); }
+    return res.send(page);
   } catch (err) {
     if (err && err.status === 413) return res.status(413).json({ error: err.message });
     console.error('[bundle] inline failed for', req.params.id, err && err.message);
@@ -4606,7 +4621,10 @@ app.use(require('./lib/api-errors').apiErrorHandler);
 // reported at boot rather than at the first fenced request.
 try { const f = require('./lib/lan-fence').instanceFence(); if (f) console.log(`[lan-fence] server fence on: ${f.cidrs.length} network(s), scopes ${f.scopes.join(',')}`); } catch (e) { console.warn('[lan-fence] LAN_FENCE could not be read:', e && e.message); }
 
-server.listen(listenPort, '0.0.0.0', () => {
+server.listen(listenPort, () => {
+  const boundAddress = server.address();
+  const boundHost = String((boundAddress && boundAddress.address) || '::');
+  const boundLabel = `(${boundHost})`.padEnd(20);
   console.log(`
 ╔══════════════════════════════════════════════════╗
 ║       ScreenTinker Server v${VERSION.padEnd(22).slice(0, 22)}║
@@ -4615,7 +4633,7 @@ server.listen(listenPort, '0.0.0.0', () => {
 ║  API:       ${protocol}://localhost:${String(listenPort).padEnd(5)}/api          ║
 ║  SSL:       ${hasSsl ? 'ENABLED ✓' : 'DISABLED (no certs found)'}${hasSsl ? '                       ' : '         '}║
 ║──────────────────────────────────────────────────║
-║  Listening on all interfaces (0.0.0.0)           ║
+║  Listening on all interfaces ${boundLabel}║
 ╚══════════════════════════════════════════════════╝
   `);
 
@@ -4746,7 +4764,7 @@ if (hasSsl) {
     const host = req.headers.host?.replace(`:${config.port}`, `:${config.httpsPort}`) || `localhost:${config.httpsPort}`;
     res.redirect(301, `https://${host}${req.url}`);
   });
-  http.createServer(redirectApp).listen(config.port, '0.0.0.0', () => {
+  http.createServer(redirectApp).listen(config.port, () => {
     console.log(`  HTTP redirect: http://localhost:${config.port} → https://localhost:${config.httpsPort}\n`);
   });
 }

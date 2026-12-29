@@ -186,6 +186,9 @@
     // Asked side by side, so one domain, provider or relay that is down, or keeps quiet, cannot hide a lock. Placeholders: nothing answers yet.
     lockUrls: ['https://lock.screentinker.com', 'https://lock.bytetinker.com']
   };
+  // ⚠️ Turn one on only after a signed update was seen to install on a real panel or player of that kind: until then a missing or wrong
+  // signature is only logged, because a screen that refuses every update cannot be repaired from afar.
+  var SIGNED_UPDATES = { lg: false, brightsign: false };
   var FORGET = ['signer', 'seq', 'org', 'org_locked', 'org_serial', 'org_serial_for', 'enforce', 'cmd_at', 'dev', 'own_key', 'own_urls', 'heard'];
   var SIGNED = { 'device:pip-show': 1, 'device:screenshare-start': 1, 'device:talk-start': 1, 'device:remote-start': 1, 'device:remote-touch': 1, 'device:remote-key': 1, 'device:live-publish': 1, 'device:command': 1,
     'device:wifi-networks': 1, 'device:trigger-wire': 1, 'device:settings-pin': 1, 'device:content-delete': 1, 'device:screenshare-code': 1 };
@@ -200,6 +203,20 @@
     return h === 'screentinker.com' || /\.screentinker\.com$/.test(h);
   }
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  /* Is version a older than b? X.Y.Z, or X.Y.Z-rcN (or ~rcN), which comes before X.Y.Z. Unreadable counts as older. As check_update.py. */
+  function older(a, b) {
+    function key(v) {
+      var m = /^(\d+)\.(\d+)\.(\d+)(?:[-~]([0-9A-Za-z.]+))?$/.exec(String(v)); if (!m) return null;
+      return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ? 0 : 1].concat(((m[4] || '').match(/\d+|[A-Za-z]+/g) || []).map(function (x) { return /^\d/.test(x) ? Number(x) : x; }));
+    }
+    var p = key(a), q = key(b), i; if (!p || !q) return true;
+    for (i = 0; i < Math.max(p.length, q.length); i++) {
+      if (p[i] === q[i]) continue;
+      if (p[i] === undefined || q[i] === undefined) return p[i] === undefined;
+      return typeof p[i] === typeof q[i] ? p[i] < q[i] : typeof p[i] === 'string';
+    }
+    return false;
+  }
   function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 
   /** Each fingerprint with the revision of the file it is for. */
@@ -276,6 +293,17 @@
     if (ours(now)) s.hosted = true;
     if (JSON.stringify(s) !== before) this.save();
   };
+  /** Why an update package may not be installed, '' when it may: kind is what release-key.sh signed it as, sha256 the hash of the bytes held here. */
+  g.updateProblem = function (kind, offer, sha256, current) {
+    var m = isObj(offer) && typeof offer.manifest === 'string' ? offer.manifest : '', o;
+    if (!m) return 'the server sent no release signature';
+    if (!this.liveKeys().some(function (k) { return verify('st-update/1', m, offer.sig, k); })) return 'not signed by the ScreenTinker release key';
+    try { o = JSON.parse(m); } catch (e) { o = {}; }
+    if (o.kind !== kind || !/^[0-9a-f]{64}$/.test(String(o.sha256)) || o.sha256 !== String(sha256).toLowerCase()) return 'the signature is for a different package';
+    return older(o.version, current) ? 'it is older than what runs here (' + o.version + ')' : '';
+  };
+  /** Must an update for this kind of player be signed? Only where unsigned content is refused, and only once SIGNED_UPDATES says so. */
+  g.mustSign = function (kind) { return !!SIGNED_UPDATES[String(kind).split('-')[0]] && this.enforce(); };
   g.liveKeys = function () { return this.s.retired ? this.keys.release.slice(1) : this.keys.release; };
   g.onNote = function (n) {
     var m = n && typeof n.m === 'string' ? n.m : '', sig = n && n.sig, s = this.s, o;
@@ -519,7 +547,7 @@
     }); });
   };
 
-  var api = { Guard: Guard, Watch: Watch, Sha: Sha, hex: hex, verifyBytes: verifyBytes, KEYS: KEYS };
+  var api = { Guard: Guard, Watch: Watch, Sha: Sha, hex: hex, verifyBytes: verifyBytes, KEYS: KEYS, SIGNED_UPDATES: SIGNED_UPDATES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.StTrust = api;
 })(typeof window !== 'undefined' ? window : this);
