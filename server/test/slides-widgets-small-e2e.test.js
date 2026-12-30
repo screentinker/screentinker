@@ -90,6 +90,43 @@ describe('Slides editor and widget preview', { skip: SKIP }, () => {
     await page.keyboard.press('Escape');
   });
 
+  test('a text edit already open stays open when the visibility rules finish loading', async () => {
+    const deck = await srv.api('POST', '/slide-decks', { name: 'Slow load', doc: { aspect: '16:9', slides: [{
+      name: 'S1', dwell_sec: 10,
+      template: { background: '#000000', elements: [{ slot: 'a', kind: 'head', box: { x: 5, y: 10, w: 60 } }] },
+      fields: { a: 'Hello' },
+    }] } });
+    // Its own page, so the rules are not loaded yet; they are held back until the edit is open.
+    const p2 = await browser.newPage();
+    try {
+      await p2.setViewport({ width: 1440, height: 1000 });
+      p2.on('dialog', (d) => d.accept());
+      let held = null;
+      await p2.setRequestInterception(true);
+      p2.on('request', (r) => { if (/slide-vis/.test(r.url()) && !held) held = r; else r.continue(); });
+      await p2.goto(`${srv.base}/app#/slides`, { waitUntil: 'domcontentloaded' });
+      assert.ok(await waitFor(() => p2.evaluate((id) => {
+        const b = [...document.querySelectorAll('[data-open]')].find((x) => x.dataset.open === id);
+        if (b) { b.click(); return true; }
+        return false;
+      }, deck.id), 15000, 150), 'the deck opened');
+      assert.ok(await waitFor(() => p2.evaluate(() => !!document.querySelector('#stage [data-ei="0"]')), 15000, 100), 'the canvas painted');
+      assert.ok(await waitFor(() => !!held, 5000, 50), 'the rules were asked for');
+      const editing = () => p2.evaluate(() => document.querySelector('#stage [data-ei="0"]').dataset.editing === '1');
+      await p2.evaluate(() => {
+        const n = document.querySelector('#stage [data-ei="0"]');
+        const r = n.getBoundingClientRect();
+        n.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));
+      });
+      assert.equal(await editing(), true, 'the edit opened');
+      const loaded = p2.waitForResponse((r) => /slide-vis/.test(r.url()));
+      await held.continue(); await loaded;
+      await new Promise((r) => { setTimeout(r, 500); });
+      assert.equal(await editing(), true, 'the edit is still open after the rules loaded');
+      await p2.keyboard.press('Escape');
+    } finally { await p2.close(); }
+  });
+
   test('#1093: Duplicate on the deck list makes and lists an unpublished copy', async () => {
     const deck = await srv.api('POST', '/slide-decks', { name: 'Lobby', doc: { slides: [{ name: 'S1', dwell_sec: 5,
       template: { elements: [] }, fields: {} }] } });
