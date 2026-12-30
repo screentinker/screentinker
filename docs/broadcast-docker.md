@@ -167,11 +167,17 @@ does not know it, and its migrations may not match the next release's, so keep t
 - **Who can download a recording.** Everybody who may see the workspace's recordings: its members,
   viewers included, unless the Mixer page is hidden or view only for them or they are limited to some
   folders and playlists. API tokens cannot. Deleting one needs an editor.
-  A recording is large, so the browser fetches it by itself and the link carries the permission:
-  **whoever has the link can download that one recording, without signing in, for one minute.** It can
-  be used more than once in that minute, so an interrupted download can go on. It names neither the
-  file nor the workspace, opens nothing else, and ends early only when the recording is deleted or the
-  server restarts. A download that started in time runs to its end. Treat the link like the file.
+  A recording is large, so the browser fetches it by itself with a link instead of the session. **The link
+  works for one minute, only in the browser that asked for it and only from the network it was made on**,
+  so a copy of it is no use to anybody else. The browser is known by a cookie of that one link; the
+  network is the same IPv4 address or the same IPv6 /64. It opens that one recording and nothing else,
+  names neither the file nor the workspace, and can be used more than once in its minute, so an
+  interrupted download can go on. It ends early only when the recording is deleted or the server
+  restarts. A download that started in time runs to its end.
+  If a download is refused, start it again: some VPNs and mobile networks change your address between the
+  click and the download. The browser has to accept cookies from the server. Behind a reverse proxy, the
+  proxy has to pass the visitor's address on (`X-Forwarded-For`); without it the network check cannot
+  tell visitors apart, and the cookie alone protects the link.
 - **Resources.** Each running stream is its own browser plus an ffmpeg encoder, so size the host for
   the number of streams you run at once and watch CPU on the first one.
 - **Without Docker** (systemd installs): install the same packages on the host

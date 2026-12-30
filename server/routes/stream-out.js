@@ -10,7 +10,7 @@
  *   POST   /api/stream-out/:id/stop    GET /levels: the meters of this workspace's running outputs
  *   POST   /api/stream-out/:id/gfx     key a graphic over it    POST /:id/gfx/clear
  *   GET    /api/stream-out/recordings  this workspace's recordings
- *   POST   /api/stream-out/recordings/:name/link   a one-minute download link
+ *   POST   /api/stream-out/recordings/:name/link   a one-minute download link, for the caller's browser and network
  *   DELETE /api/stream-out/recordings/:name
  *
  * Session only (not reachable with an API token): it holds stream keys and starts encoders on the
@@ -141,8 +141,15 @@ router.get('/', async (req, res) => {
 
 // ── recordings ───────────────────────────────────────────────────────────────────────────────────
 // A recording is gigabytes, so the browser downloads it itself with a link, not through a session
-// request: the link is a random ticket for that one file, good for a minute.
-const tickets = new Map();   // ticket -> { file, name, until }
+// request: the link is a random ticket for that one file, good for a minute, and only
+//   - in the browser that asked for it: a cookie of its own for each link, which the page cannot read, and
+//   - from the network it was made on: the same IPv4 address, or the same IPv6 /64 (a browser changes its
+//     address inside that by itself).
+// So a link that was copied, logged or passed on is no use to anybody else.
+const REC_COOKIE = 'st_rec';
+const tickets = new Map();   // ticket -> { file, name, until, net, key }
+const { netKey } = require('../lib/pair-lockout');
+const { getClientIp } = require('../services/activity');
 // The meters: small, and asked for several times a second by an open desk.
 router.get('/levels', (req, res) => {
   const out = {};
@@ -157,8 +164,10 @@ router.post('/recordings/:name/link', (req, res) => {
   const file = streamOut.recordingPath(req.workspaceId, req.params.name);
   if (!file || !fs.existsSync(file)) return res.status(404).json({ error: 'Recording not found' });
   for (const [k, v] of tickets) if (v.until < Date.now()) tickets.delete(k);
-  const ticket = crypto.randomBytes(32).toString('base64url');
-  tickets.set(ticket, { file, name: req.params.name, until: Date.now() + 60000 });
+  const ticket = crypto.randomBytes(32).toString('base64url'), key = crypto.randomBytes(32).toString('base64url');
+  tickets.set(ticket, { file, name: req.params.name, until: Date.now() + 60000, net: netKey(getClientIp(req)), key });
+  // Its path is the link itself, so two downloads at once do not replace each other's cookie.
+  res.cookie(REC_COOKIE, key, { httpOnly: true, sameSite: 'strict', secure: req.protocol === 'https', maxAge: 60000, path: `/stream-recording/${ticket}` });
   res.json({ url: `/stream-recording/${ticket}` });
 });
 router.delete('/recordings/:name', requireFleetWrite, (req, res) => {
@@ -637,11 +646,12 @@ const bySecret = (secret) => (typeof secret === 'string' && secret.length >= 40 
  * (lib/stream-out.js FEED_COOKIE), never with the address: the secret is in no URL, so in no log,
  * history or Referer. HttpOnly, and only for this server's loopback address.
  */
-function feedSecretOf(req) {
+const feedSecretOf = (req) => cookieOf(req, streamOut.FEED_COOKIE);
+function cookieOf(req, name) {
   const raw = String((req.headers && req.headers.cookie) || '');
   for (const part of raw.split(';')) {
     const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === streamOut.FEED_COOKIE) { try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return null; } }
+    if (i > 0 && part.slice(0, i).trim() === name) { try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return null; } }
   }
   return null;
 }
@@ -724,6 +734,10 @@ function renderer({ sendPlayer }) {
     quiet(res);
     const t = tickets.get(req.params.ticket);
     if (!t || t.until < Date.now() || !fs.existsSync(t.file)) return res.status(404).type('text/plain').send('This download link has expired. Ask for it again from the mixer.');
+    const key = Buffer.from(cookieOf(req, REC_COOKIE) || ''), want = Buffer.from(t.key);
+    if (key.length !== want.length || !crypto.timingSafeEqual(key, want) || netKey(getClientIp(req)) !== t.net) {
+      return res.status(403).type('text/plain').send('This download link only works in the browser, and on the network, it was made in. Start the download again from the mixer.');
+    }
     res.download(t.file, t.name);
   });
   r.get('/api/stream-feed', (req, res) => {

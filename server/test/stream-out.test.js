@@ -488,8 +488,8 @@ test('recordings are listed, linked and deleted per workspace; a link is a ticke
   assert.equal((await call('GET', '/api/stream-out/recordings')).status, 401);
   const link = await call('POST', '/api/stream-out/recordings/Show-20261110-101500.mkv/link', A.jwt);
   assert.match(link.body.url, /^\/stream-recording\/[A-Za-z0-9_-]{43}$/);
-  const got = await call('GET', link.body.url);
-  assert.equal(got.status, 200); assert.equal(got.text, 'matroska-bytes');
+  const got = await fetch(BASE + link.body.url, { headers: { Cookie: link.headers.get('set-cookie').split(';')[0] } });   // as the browser that asked
+  assert.equal(got.status, 200); assert.equal(await got.text(), 'matroska-bytes');
   assert.equal((await call('GET', '/stream-recording/' + 'A'.repeat(43))).status, 404, 'a guessed ticket is nothing');
   assert.equal((await call('DELETE', '/api/stream-out/recordings/Show-20261110-101500.mkv', A.jwt)).status, 200);
   assert.ok(!fs.existsSync(path.join(dirA, 'Show-20261110-101500.mkv'))); assert.ok(fs.existsSync(path.join(dirA, 'notes.txt')), 'and nothing else is touched');

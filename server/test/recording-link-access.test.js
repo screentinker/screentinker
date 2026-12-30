@@ -3,9 +3,9 @@
 /*
  * WHO CAN GET A STREAM RECORDING, and what its download link is.
  *
- * A recording is gigabytes, so the browser downloads it by itself, without the session header. The link therefore
- * IS the permission: whoever holds it can download that one recording, signed in or not, as often as they like, for
- * one minute. That is intended (docs/broadcast-docker.md, "Who can download a recording"). What has to hold:
+ * A recording is gigabytes, so the browser downloads it by itself, without the session header. The link is good for
+ * that one recording, as often as they like, for one minute, in the browser that asked for it (a cookie of that link)
+ * and from the network it was made on. That is intended (docs/broadcast-docker.md, "Who can download a recording"). What has to hold:
  *   - only somebody who may see the workspace's recordings can make a link; a refusal gives no link
  *   - a link is one file, one minute, and nothing without the file; it opens nothing else
  *   - there is no other way to the file: no static address, no name in the link, nothing cached
@@ -33,7 +33,14 @@ async function call(method, p, token, { body, headers = {} } = {}) {
   const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ }
   return { status: r.status, text, body: json, headers: r.headers };
 }
-const link = (who, name = NAME, headers) => call('POST', `/api/stream-out/recordings/${encodeURIComponent(name)}/link`, who, { headers });
+const cookies = new Map();   // link -> the cookie its maker's browser got with it
+const link = async (who, name = NAME, headers) => {
+  const r = await call('POST', `/api/stream-out/recordings/${encodeURIComponent(name)}/link`, who, { headers });
+  if (r.body && r.body.url) cookies.set(r.body.url, (r.headers.get('set-cookie') || '').split(';')[0]);
+  return r;
+};
+/** Opens a link the way its maker's browser does. */
+const open = (url, { headers = {}, method = 'GET' } = {}) => call(method, url, null, { headers: { Cookie: cookies.get(url), ...headers } });
 const folderOf = (ws) => path.join(DATA_DIR, 'uploads', 'recordings', ws);
 function put(ws, name, bytes = BYTES) { fs.mkdirSync(folderOf(ws), { recursive: true }); fs.writeFileSync(path.join(folderOf(ws), name), bytes); }
 async function group(body) {
@@ -93,7 +100,7 @@ test('everybody who may see the recordings may download one: the owner, an edito
     assert.deepEqual(list.body.recordings.map((r) => r.name).sort(), [OTHER, NAME], who);
     const made = await link(U[who].jwt);
     assert.equal(made.status, 200, `${who}: ${made.text}`); assert.match(made.body.url, LINK);
-    assert.equal((await call('GET', made.body.url)).text, BYTES, who);
+    assert.equal((await open(made.body.url)).text, BYTES, who);
   }
 });
 
@@ -125,12 +132,52 @@ test('"view only" on the mixer lists the recordings and makes no link; nobody wh
   assert.ok(fs.existsSync(path.join(folderOf(U.owner.ws), NAME)));
 });
 
-test('the link is the permission: it works without a session, more than once, and in parts', async () => {
+test('a link works without the session header, more than once, and in parts', async () => {
   const { body: { url } } = await link(U.viewer.jwt);
-  assert.equal((await call('GET', url)).text, BYTES, 'nobody signed in');
-  assert.equal((await call('GET', url, U.stranger.jwt)).text, BYTES, 'somebody else');
-  const part = await call('GET', url, null, { headers: { Range: 'bytes=6-14' } });
+  for (let i = 0; i < 2; i++) assert.equal((await open(url)).text, BYTES);
+  const part = await open(url, { headers: { Range: 'bytes=6-14' } });
   assert.deepEqual([part.status, part.text], [206, 'recording'], 'a browser that resumes asks again');
+});
+
+test('a link works only in the browser that asked for it', async () => {
+  const made = await link(U.viewer.jwt), { url } = made.body, other = (await link(U.viewer.jwt)).body.url;
+  const set = made.headers.get('set-cookie') || '';
+  assert.match(set, /^st_rec=[A-Za-z0-9_-]{43};/); assert.match(set, /; HttpOnly/i); assert.match(set, /; SameSite=Strict/i); assert.match(set, /; Max-Age=60;/i);
+  assert.ok(set.includes(`; Path=${url};`), 'sent with this link only'); assert.ok(!/; Secure/i.test(set), 'plain http keeps working');
+  assert.ok(!made.text.includes(cookies.get(url).slice(7)), 'the page is not told');
+  assert.match((await link(U.viewer.jwt, NAME, { 'X-Forwarded-Proto': 'https' })).headers.get('set-cookie') || '', /; Secure/i, 'https only on https');
+  const refused = { 'nobody signed in': {}, 'somebody else, signed in': { Authorization: 'Bearer ' + U.stranger.jwt }, 'its maker in another browser': { Authorization: 'Bearer ' + U.viewer.jwt }, 'the cookie of another link': { Cookie: cookies.get(other) }, 'an empty one': { Cookie: 'st_rec=' }, 'a broken one': { Cookie: 'st_rec=%E0%A4%A' }, 'a part': { Range: 'bytes=0-4' } };
+  for (const [who, headers] of Object.entries(refused)) {
+    const r = await call('GET', url, null, { headers });
+    assert.equal(r.status, 403, who); assert.match(r.text, /only works in the browser/, who);
+    assert.ok(!r.text.includes(BYTES) && !r.text.includes('Show'), who); assert.match(r.headers.get('cache-control') || '', /no-store/, who);
+  }
+  assert.equal((await open(url)).text, BYTES, 'a refusal does not use the link up');
+  assert.equal((await open(url, { headers: { Cookie: 'a=1; ' + cookies.get(url) + '; b=2' } })).text, BYTES, 'among other cookies');
+});
+
+test('a link works only from the network it was made on', async () => {
+  const from = (ip) => ({ 'X-Forwarded-For': ip });
+  const get = (url, ip, extra) => open(url, { headers: { ...from(ip), ...extra } });   // always with the right cookie
+  const refused = async (url, ip, extra, why) => {
+    const r = await get(url, ip, extra);
+    assert.equal(r.status, 403, why); assert.match(r.text, /on the network/, why);
+    assert.ok(!r.text.includes(BYTES) && !r.text.includes('Show'), why);
+    assert.match(r.headers.get('cache-control') || '', /no-store/, why);
+  };
+  const v4 = (await link(U.viewer.jwt, NAME, from('203.0.113.7'))).body.url;
+  await refused(v4, '203.0.113.8', {}, 'the next address');
+  await refused(v4, '203.0.113.8', { Range: 'bytes=0-4' }, 'a part');
+  await refused(v4, '2001:db8:1:2::7', {}, 'IPv6 when it was made over IPv4');
+  await refused(v4, '203.0.113.8', { Authorization: 'Bearer ' + U.viewer.jwt }, 'not even signed in as its maker');
+  await refused(v4, '203.0.113.8', { 'CF-Connecting-IP': '203.0.113.7' }, 'a header anybody can send');
+  await refused(v4, '203.0.113.7, 203.0.113.8', {}, 'an address the client put in front of its own');
+  assert.equal((await open(v4, { method: 'HEAD', headers: from('203.0.113.8') })).status, 403, 'HEAD');
+  assert.equal((await get(v4, '203.0.113.7')).text, BYTES, 'a refusal does not use the link up');
+  assert.equal((await get(v4, '::ffff:203.0.113.7')).text, BYTES, 'the same address written as IPv6');
+  const v6 = (await link(U.viewer.jwt, NAME, from('2001:db8:1:2::7'))).body.url;
+  assert.equal((await get(v6, '2001:db8:1:2:aaaa:bbbb:cccc:dddd')).text, BYTES, 'a browser that changed its IPv6 address');
+  await refused(v6, '2001:db8:1:3::7', {}, 'the next IPv6 network');
 });
 
 test('a link is one recording and nothing more', async () => {
@@ -152,7 +199,7 @@ test('there is no other address for the file, and the answer is a download nobod
   for (const p of [`/uploads/recordings/${U.owner.ws}/${NAME}`, `/recordings/${U.owner.ws}/${NAME}`, `/uploads/content/../recordings/${U.owner.ws}/${NAME}`, `/uploads/content/%2e%2e/recordings/${U.owner.ws}/${NAME}`]) {
     for (const who of [null, U.owner.jwt]) assert.ok(!(await call('GET', p, who)).text.includes(BYTES), p);
   }
-  const r = await call('GET', (await link(U.owner.jwt)).body.url);
+  const r = await open((await link(U.owner.jwt)).body.url);
   assert.match(r.headers.get('cache-control') || '', /no-store/);
   assert.match(r.headers.get('content-disposition') || '', /^attachment; filename="?Show-20261110-101500\.mkv"?$/);
 });
@@ -160,9 +207,9 @@ test('there is no other address for the file, and the answer is a download nobod
 test('deleting the recording ends every link to it', async () => {
   put(U.owner.ws, 'Gone-20261110-121500.mkv');
   const { body: { url } } = await link(U.viewer.jwt, 'Gone-20261110-121500.mkv');
-  assert.equal((await call('GET', url)).status, 200);
+  assert.equal((await open(url)).status, 200);
   assert.equal((await call('DELETE', '/api/stream-out/recordings/Gone-20261110-121500.mkv', U.editor.jwt)).status, 200);
-  assert.equal((await call('GET', url)).status, 404);
+  assert.equal((await open(url)).status, 404);
 });
 
 test('somebody who leaves the workspace makes no more links; one they already have ends with its minute', async () => {
@@ -170,7 +217,7 @@ test('somebody who leaves the workspace makes no more links; one they already ha
   db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(U.owner.ws, U.editor.id);
   const r = await link(U.editor.jwt);
   assert.ok([401, 403, 404].includes(r.status), `${r.status} ${r.text}`); assert.doesNotMatch(r.text, /stream-recording/);
-  assert.equal((await call('GET', url)).status, 200, 'inside the minute the link still is the permission');
+  assert.equal((await open(url)).status, 200, 'inside the minute it still works in that browser');
 });
 
 test('after a minute the link is nothing, with the file still there', async () => {
@@ -184,8 +231,8 @@ test('after a minute the link is nothing, with the file still there', async () =
     const real = Date.now; let ahead = 0; Date.now = () => real() + ahead;
     const s = http.createServer(app).listen(0, '127.0.0.1', async () => {
       const base = 'http://127.0.0.1:' + s.address().port, out = [];
-      const { url } = await (await fetch(base + '/api/stream-out/recordings/${NAME}/link', { method: 'POST' })).json();
-      for (const ms of [0, 55000, 61000, 3600000]) { ahead = ms; out.push((await fetch(base + url)).status); }
+      const made = await fetch(base + '/api/stream-out/recordings/${NAME}/link', { method: 'POST' }), { url } = await made.json(), Cookie = made.headers.get('set-cookie').split(';')[0];
+      for (const ms of [0, 55000, 61000, 3600000]) { ahead = ms; out.push((await fetch(base + url, { headers: { Cookie } })).status); }
       console.log('RESULT ' + JSON.stringify(out)); process.exit(0);
     });`;
   try {
