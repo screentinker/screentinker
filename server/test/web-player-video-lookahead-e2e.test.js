@@ -87,11 +87,15 @@ function cls([r, g, b]) {
 let srv, browser, red, blue, fade;
 before(async () => {
   if (SKIP_ALL) return;
+  // Encoded before the server starts: ffmpeg blocks this process, and an upload after a long encode reused a
+  // connection the server had already closed for being idle (write EPIPE, Node 22.14.0 on a busy machine).
+  const redFile = clip('red', 'red', 640, 480);
+  const blueFile = clip('blue', 'blue', 360, 640);
   srv = await startServer('vid-ahead');
   browser = await launch(['--autoplay-policy=no-user-gesture-required', ...WEBGL_ARGS]);
   assert.ok(await webglAvailable(browser), 'this Chrome has no WebGL, so no full-screen transition can run (environment, not the player)');
-  red = await srv.upload(clip('red', 'red', 640, 480), 'video/webm');
-  blue = await srv.upload(clip('blue', 'blue', 360, 640), 'video/webm');
+  red = await srv.upload(redFile, 'video/webm');
+  blue = await srv.upload(blueFile, 'video/webm');
   fade = await srv.api('POST', '/widgets', {
     widget_type: 'transition', name: 'Crossfade',
     config: { shaders: ['Crossfade'], durationMs: 1000, scope: 'all' },

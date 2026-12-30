@@ -128,14 +128,18 @@ function reference() {
 let srv, browser, red, blue, fade, gpuLines = [];
 before(async () => {
   if (SKIP_ALL) return;
+  // Encoded before the server starts: ffmpeg blocks this process, and an upload after a long encode reused a
+  // connection the server had already closed for being idle (write EPIPE, Node 22.14.0 on a busy machine).
+  const redFile = clip('red', 'red');
+  const blueFile = clip('blue', 'blue');
   srv = await startServer('vid-tx');
   browser = await launch(['--autoplay-policy=no-user-gesture-required', ...WEBGL_ARGS]);
   gpuLines = gpuLog(browser);
   // The wipe is WebGL. Without it every change hard-cuts by design, which is a broken TEST
   // ENVIRONMENT, not a player bug: say so instead of failing on "letterbox []".
   assert.ok(await webglAvailable(browser), `this Chrome has no WebGL, so no transition can run (environment, not the player). Chrome said: ${gpuLines.slice(0, 12).join(' | ') || 'nothing'}`);
-  red = await srv.upload(clip('red', 'red'), 'video/webm');
-  blue = await srv.upload(clip('blue', 'blue'), 'video/webm');
+  red = await srv.upload(redFile, 'video/webm');
+  blue = await srv.upload(blueFile, 'video/webm');
   fade = await srv.api('POST', '/widgets', {
     widget_type: 'transition', name: 'Crossfade',
     config: { shaders: ['Crossfade'], durationMs: 1500, scope: 'all' },
