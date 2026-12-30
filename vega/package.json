@@ -1,6 +1,6 @@
 {
   "name": "screentinker-vega",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
   "license": "MIT",
   "description": "ScreenTinker player for Amazon Vega OS (Fire TV Stick 4K Select and Fire TV Stick HD 2026)",
@@ -10,12 +10,12 @@
     "prebuild:debug": "npm run signed-page",
     "prebuild:release": "npm run signed-page",
     "prebuild": "npm run signed-page",
-    "build:debug": "react-native build-vega --build-type Debug --target armv7 --build-number 30500",
-    "build:release": "react-native build-vega --build-type Release --target armv7 --build-number 30500",
+    "build:debug": "react-native build-vega --build-type Debug --target armv7 --build-number 30600",
+    "build:release": "react-native build-vega --build-type Release --target armv7 --build-number 30600",
     "install:debug": "vega device install-app --directory . --buildType Debug",
     "install:release": "vega device install-app --directory . --buildType Release",
     "launch": "vega device launch-app --directory .",
-    "build": "react-native build-vega --build-type Release --target armv7 --build-number 30500"
+    "build": "react-native build-vega --build-type Release --target armv7 --build-number 30600"
   },
   "dependencies": {
     "@amazon-devices/kepler-file-system": "~0.0.7",
