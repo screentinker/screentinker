@@ -8,6 +8,7 @@ import json
 import os
 import re
 import socket
+import tempfile
 import types
 
 import pytest
@@ -117,11 +118,18 @@ def test_a_screen_added_removed_or_moved_while_running(launcher):
     assert r.started[2][3].stopped and not r.started[1][3].stopped and len(r.started) == 3
 
 
-def test_desktop_alive_asks_the_compositor(launcher, tmp_path):
-    env = {"XDG_RUNTIME_DIR": str(tmp_path), "WAYLAND_DISPLAY": "wayland-0"}
+@pytest.fixture
+def short_dir():
+    """A socket's path may have about 100 characters, and pytest's own folder on macOS is longer than that."""
+    with tempfile.TemporaryDirectory(dir="/tmp") as d:
+        yield d
+
+
+def test_desktop_alive_asks_the_compositor(launcher, short_dir):
+    env = {"XDG_RUNTIME_DIR": short_dir, "WAYLAND_DISPLAY": "wayland-0"}
     assert not launcher.desktop_alive(env)
     s = socket.socket(socket.AF_UNIX)
-    s.bind(str(tmp_path / "wayland-0"))
+    s.bind(os.path.join(short_dir, "wayland-0"))
     s.listen()
     assert launcher.desktop_alive(env)
     s.close()                                    # the socket file stays behind after a crash
