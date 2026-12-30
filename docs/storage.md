@@ -190,6 +190,29 @@ import what you choose:
 - **Copy** — the object is downloaded into the workspace's own storage through the normal upload
   path (type check, bundle validation, thumbnail, duration), respecting `MAX_FILE_SIZE`.
 
+**Browse and import show your own files, not everything in the bucket.** What a person sees follows
+from their role, never from the folder they ask for, and not from which profile they look through:
+
+| Who | Media ScreenTinker stored (`st/`), on any profile | Other files in the bucket |
+|---|---|---|
+| Platform admin | everything | everything |
+| Organization owner or admin | their organization's, every workspace | on the organization's own profiles |
+| Workspace admin (when the organization lets workspaces choose their storage) | their own workspace's | on the profiles their workspace may use: the organization's shared one, or its own |
+| Editor, viewer | nothing | nothing |
+
+- **Sharing ordinary files** is what an organization's profile is for: put them next to `st/`, and
+  whoever may use the profile can import them. On the instance's storage such files are the
+  operator's; to share a folder of them with one organization, give that organization its own
+  read-only profile for it (a bucket or a prefix).
+- **Media ScreenTinker stored is never shared by a profile.** A workspace's own profile does not open
+  another workspace's media, even when both name one bucket.
+- **A deleted workspace's media** stays its organization's: the organization's admins reach it.
+- **Media nobody can be shown to own** (`st/_/...`, a deleted organization, an organization of another
+  server) is only shown to a platform admin, who can import it into the right workspace.
+
+A key outside your part answers "The object does not exist", as a missing key does. Nothing is moved,
+renamed or deleted by this rule, and items imported earlier keep working.
+
 A read-write profile only ever writes and deletes under its own `st/` prefix — enforced in the
 storage layer, not just the dashboard — so a bucket shared with your own objects is safe to use.
 
