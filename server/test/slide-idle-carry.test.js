@@ -84,21 +84,30 @@ test('browser: in a zone, a page opened from the home slide goes home after the 
     const page = await browser.newPage();
     await page.setViewport({ width: 640, height: 360 });
     await page.goto(`${base}/zone`, { waitUntil: 'load' });
-    const where = () => page.evaluate(() => { try { const l = document.getElementById('f').contentWindow.location; return l.pathname + l.search; } catch (e) { return ''; } });
-    const loaded = (id, timeout) => page.waitForFunction((w) => {
-      const f = document.getElementById('f');
-      try { return f.contentWindow.location.pathname === `/api/widgets/${w}/render` && f.contentDocument.readyState === 'complete'; } catch (e) { return false; }
-    }, { timeout, polling: 200 }, id);
+    // Read from the browser, not from the page around the frame: a slide is a null origin
+    // (Content-Security-Policy: sandbox), so that page may not look into it.
+    const frame = () => page.mainFrame().childFrames()[0];
+    const where = () => { const u = new URL(frame().url()); return u.pathname + u.search; };
+    const loaded = async (id, timeout) => {
+      const end = Date.now() + timeout;
+      while (Date.now() < end) {
+        try {
+          if (new URL(frame().url()).pathname === `/api/widgets/${id}/render` && await frame().evaluate(() => document.readyState) === 'complete') return;
+        } catch { /* between two pages */ }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      throw new Error(`${id} was not shown within ${timeout} ms; the frame shows ${frame() && frame().url()}`);
+    };
     await loaded('w-home-0001', 10000);
     await page.evaluate(() => document.getElementById('f').contentWindow.postMessage({ type: 'st:key', keyCode: 13 }, '*'));
     await loaded('w-two-0001', 10000);
-    assert.match(await where(), /st_home=w-home-0001/);
-    assert.match(await where(), /st_idle=15/);
+    assert.match(where(), /st_home=w-home-0001/);
+    assert.match(where(), /st_idle=15/);
     const opened = Date.now();
     await loaded('w-home-0001', 25000);
     const took = Date.now() - opened;
     assert.ok(took >= 14000, `went home after the idle time, not at once (${took} ms)`);
-    assert.doesNotMatch(await where(), /st_home|st_idle/, 'home is its own page again');
+    assert.doesNotMatch(where(), /st_home|st_idle/, 'home is its own page again');
   } finally {
     await browser.close();
   }

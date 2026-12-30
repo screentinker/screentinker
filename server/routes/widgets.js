@@ -1388,6 +1388,7 @@ router.get('/:id/render', (req, res) => {
           res.setHeader('Referrer-Policy', 'no-referrer');
           return res.send(out.html);
         }
+        if (linked.widget.widget_type === 'text' || linked.widget.widget_type === 'slide') res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');   // as below
         return res.send(out);
       });
     }
@@ -1403,7 +1404,10 @@ router.get('/:id/render', (req, res) => {
   }
   // A text widget is author HTML: the whole render is a null origin wherever it is opened (top-level
   // in an Android WebView, or a link someone clicks), not only when a player frames it.
-  if (widget.widget_type === 'text') res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
+  // A slide too: its text is escaped, and this is the second wall if that is ever wrong. Every player
+  // that frames one already gives it exactly this sandbox, and the Android player keeps the header
+  // with the page it holds for offline play (SlidePageCache cspFor).
+  if (widget.widget_type === 'text' || widget.widget_type === 'slide') res.setHeader('Content-Security-Policy', 'sandbox allow-scripts');
   res.send(renderWidgetHtml(widget.widget_type, config, {
     iframeSandbox,
     playerAudio: req.query.device && /^holidaytinker-/.test(widget.widget_type) ? require('../lib/festive-audio').playerOwnsAudio(req.query.device, widget.widget_type) : false,
