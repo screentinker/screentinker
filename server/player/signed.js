@@ -10,7 +10,7 @@
  * With blocking on the page is only ever told about items that are here and checked, so it never waits for one on screen.
  * A server that does not sign: everything plays as it always did. ES5: a BrightSign can be Chrome 65.
  */
-(function (root) {
+(function (root, main) { if (root.StKept) root.StKept.ready(function () { main(root); }); else main(root); })(window, function (root) {
   'use strict';
   var T = root.StTrust, SHELL = String(root.__stShell || ''), VERSION = String(root.__stVersion || ''), PACKED = root.__stPacked || {}, q = {};
   String(location.search || '').replace(/^\?/, '').split('&').forEach(function (x) { var i = x.indexOf('='); if (i > 0) try { q[x.slice(0, i)] = decodeURIComponent(x.slice(i + 1).replace(/\+/g, ' ')); } catch (e) { /* not ours */ } });
@@ -450,4 +450,4 @@
   }
   root.StGate = { checkPackage: checkPackage, trust: trust, files: files, pages: pages, standalone: standalone, parsePage: parsePage };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-})(window);
+});

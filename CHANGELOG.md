@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### BrightSign
+
+- With content signing, the player on the card keeps a second copy of its pairing, playlist and signing state.
+  Chrome sometimes opens a page from a file without its saved data. A player that started offline just then
+  showed nothing, and had forgotten that it must block unsigned content.
+
 ## 3.6.0
 
 3.6.0 makes the server steadier under load and safer by default. Reports and large deletes no longer
