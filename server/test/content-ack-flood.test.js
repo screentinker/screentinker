@@ -4,7 +4,7 @@
 // dedup misses) is rate-limited; an under-budget device passes every ack. Observed
 // via the server log: passing acks log `Device <id> content <cid>: ready`; over-
 // budget drops are silent except ONE `[content-ack] shedding device <id>` line.
-// Normal band (default lag thresholds), unique PORT 3985.
+// Normal band (lag thresholds out of reach), unique PORT 3985.
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -38,6 +38,9 @@ before(async () => {
     env: {
       ...process.env, DATA_DIR, SELF_HOSTED: 'true', PORT: String(PORT), NODE_ENV: 'test',
       CONTENT_ACK_MAX_PER_WINDOW: '5', CONTENT_ACK_RATE_WINDOW_MS: '10000', CONTENT_ACK_DEDUP_MS: '50',
+      // A busy test machine can lag past the critical mark, and the server then drops every ack on purpose
+      // (content-ack-valve.test.js covers that). These tests are about the per-device budget, so keep the valve shut.
+      LAG_ELEVATED_MS: '600000', LAG_CRITICAL_MS: '600000',
     },
     stdio: ['ignore', logFd, logFd],
   });
