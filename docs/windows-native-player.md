@@ -206,7 +206,8 @@ and the helper restarts them all on the new version.
 ```
 
 `ST_INSTANCE` and `ST_DISPLAY` are the environment-variable forms. The same options work on the
-macOS and Linux desktop players.
+macOS and Linux desktop players; on a Raspberry Pi use `screentinker-pi screens add`
+([pi-native-player.md](pi-native-player.md)).
 
 ## Web video: no H.264 in the web engine (#1281)
 

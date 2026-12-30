@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Raspberry Pi
+
+- One Pi can drive a TV on each HDMI port, each with its own player, pairing and playlist (or both in one
+  video wall): `sudo screentinker-pi screens add`. Desktop mode only. Turning one screen off leaves the
+  other TV on.
+- In desktop mode a player that dies is started again within seconds; before, the TV showed the desktop
+  until the next login. Closing the player from its own menu still keeps it closed. (#1304)
+- The Lite service no longer starts a second player, with a second pairing code, on a Pi that is set up
+  for desktop mode. (#1304)
+- `--display` no longer stops the player on an X11 desktop, where Qt took the name for an X server.
+
 ## 3.6.0
 
 3.6.0 makes the server steadier under load and safer by default. Reports and large deletes no longer
