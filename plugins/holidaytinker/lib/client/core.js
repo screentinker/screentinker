@@ -60,7 +60,7 @@ function safe(fn, label) {
 /* ---------------------------------------------------------------- feed and clock */
 
 var FEED = CFG.snapshot || null;
-var NET = { offset: 0, state: FEED ? 'snapshot' : 'init', fails: 0, revoked: false, everOk: false, lastOk: 0, seq: 0, applied: 0, inflight: false, timer: 0, soon: false };
+var NET = { offset: 0, state: FEED ? 'snapshot' : 'init', fails: 0, revoked: false, offNetwork: false, everOk: false, lastOk: 0, seq: 0, applied: 0, inflight: false, timer: 0, soon: false };
 /*
  * Memory paging (P3): the feed sends memories a page at a time. The memories scene calls
  * memAdvance() when it has shown every memory of the current page; the next poll asks for the page
@@ -117,6 +117,8 @@ function applyFeed(f, rtt) {
  *   denied    401/403/404/410     -> the code was rotated or revoked, the plugin is off, or the
  *                                    screen is outside the LAN fence: drop live content at once
  *   transient anything else       -> keep what we have, back off (doubling, capped at 5 minutes)
+ * A 403 with code network_not_allowed is a refusal of this screen's address, not of its code: it clears the
+ * screen like any other refusal and says so (#1319).
  * A stale answer (an older request finishing after a newer one) is ignored.
  */
 function poll() {
@@ -134,10 +136,10 @@ function poll() {
     NET.applied = my;
     NET.inflight = false;
     if (kind === 'ok') {
-      NET.fails = 0; NET.everOk = true; NET.lastOk = new Date().getTime(); NET.state = 'ok'; NET.revoked = false;
+      NET.fails = 0; NET.everOk = true; NET.lastOk = new Date().getTime(); NET.state = 'ok'; NET.revoked = false; NET.offNetwork = false;
       applyFeed(body, new Date().getTime() - t0);
     } else if (kind === 'denied') {
-      NET.revoked = true; NET.state = 'revoked';
+      NET.revoked = true; NET.state = 'revoked'; NET.offNetwork = !!(body && body.code === 'network_not_allowed');
       applyFeed(null, 0);
     } else {
       NET.fails++; NET.state = 'offline';
@@ -158,7 +160,11 @@ function poll() {
       var b = null;
       try { b = JSON.parse(x.responseText); } catch (e) { b = null; }
       done(b && b.v === 1 ? 'ok' : 'transient', b);
-    } else if (x.status === 401 || x.status === 403 || x.status === 404 || x.status === 410) done('denied');
+    } else if (x.status === 401 || x.status === 403 || x.status === 404 || x.status === 410) {
+      var why = null;
+      if (x.status === 403) { try { why = JSON.parse(x.responseText); } catch (e) { why = null; } }
+      done('denied', why);
+    }
     else done('transient');
   };
   try { x.send(); } catch (e) { done('transient'); }
