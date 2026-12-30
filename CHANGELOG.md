@@ -44,6 +44,8 @@ publish or sign files unless **Release Verification** passed for the exact commi
 
 ### Fixed
 
+- Slide editor: text opened for editing right after the slide appeared could close by itself and drop
+  what was being typed.
 - Microsoft 365: files sync when Microsoft leaves out the direct download address (#1340, #1343)
 - The sign-in page hides "Forgot your password?" when the server cannot send email (#1327)
 - HolidayTinker says when a screen's network is not on the allowed list, and where to change it (#1319)

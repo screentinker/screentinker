@@ -1321,7 +1321,12 @@ function renderEditor(container) {
   paintTabs(container);
   paintAll(container);
   // The screens' visibility evaluator, for the canvas preview and the Condition tab.
-  loadSlideVis().then((V) => { if (V && container.isConnected) { renderStage(container); renderLayers(container); } });
+  loadSlideVis().then((V) => {
+    if (!V || !container.isConnected) return;
+    // Not over a text being edited in place: a repaint would drop the typing. Ending the edit repaints.
+    if (!editingText) renderStage(container);
+    renderLayers(container);
+  });
 }
 
 /*
