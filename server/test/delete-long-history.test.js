@@ -35,6 +35,20 @@ before(async () => {
 });
 after(() => { server.close(); try { db.close(); } catch { /* closed */ } fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true }); });
 
+/*
+ * How many times other work saw the delete partway done. Counting timer ticks instead depended on the machine: a quick one is through
+ * before many fit in. Here the clock runs ahead, so every step looks slow and has to give the loop back, on any machine.
+ */
+async function during(column, id, work) {
+  const left = db.prepare(`SELECT COUNT(*) n FROM play_logs WHERE ${column} ${id ? '= ?' : 'IS NOT NULL'}`).pluck();
+  const count = () => (id ? left.get(id) : left.get());
+  const start = count(), seen = new Set(), clock = Date.now;
+  let on = true, ahead = 0;
+  const look = () => { if (on) { seen.add(count()); setImmediate(look); } };
+  Date.now = () => clock() + (ahead += 20);
+  setImmediate(look);
+  try { const result = await work(); seen.delete(start); seen.delete(count()); return { result, partway: seen.size }; } finally { on = false; Date.now = clock; }
+}
 
 test('bulk delete: plays keep their record, only the link goes, and the loop runs in between', async () => {
   db.prepare("INSERT INTO devices (id, name, user_id, workspace_id) VALUES ('live2', 'live2', 'u', 'w')").run();
@@ -47,13 +61,11 @@ test('bulk delete: plays keep their record, only the link goes, and the loop run
       for (let k = 0; k < 5000; k++) play.run(id, `f${i}.png`, now - k * 10, now - k * 10 + 10);
     }
   })();
-  let ticks = 0; const beat = setInterval(() => { ticks++; }, 1);
-  const r = await fetch(`${base}/content/batch/delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ids.slice(0, 5) }) });
-  clearInterval(beat);
+  const { result: r, partway } = await during('content_id', null, () => fetch(`${base}/content/batch/delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ids.slice(0, 5) }) }));
   const body = await r.json();
   assert.equal(r.status, 200, JSON.stringify(body));
   assert.equal(body.deleted, 5);
-  assert.ok(ticks >= 3, `other work ran during the delete (${ticks})`);
+  assert.ok(partway >= 20, `other work ran during the delete (${partway} of 24 steps)`);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM content').get().n, 1);
   assert.deepEqual({ ...db.prepare('SELECT COUNT(*) n, SUM(duration_sec) s, SUM(content_id IS NULL) c FROM play_logs').get() }, { n: 30000, s: 300000, c: 25000 });
   const one = await fetch(`${base}/content/${ids[5]}`, { method: 'DELETE' });
@@ -74,11 +86,9 @@ test('widget delete: the same, and another widget keeps its link', async () => {
   for (const id of [gone, kept]) db.prepare("INSERT INTO widgets (id, user_id, workspace_id, widget_type, name, config) VALUES (?, 'u', 'w', 'text', 'sign', '{}')").run(id);
   const play = db.prepare("INSERT INTO play_logs (device_id, widget_id, content_name, started_at, ended_at, duration_sec, workspace_id) VALUES ('live2', ?, 'sign', ?, ?, 10, 'w')");
   db.transaction(() => { for (let k = 0; k < 20000; k++) play.run(k % 10 ? gone : kept, now - k * 10, now - k * 10 + 10); })();
-  let ticks = 0; const beat = setInterval(() => { ticks++; }, 1);
-  const r = await fetch(`${base}/widgets/${gone}`, { method: 'DELETE' });
-  clearInterval(beat);
+  const { result: r, partway } = await during('widget_id', gone, () => fetch(`${base}/widgets/${gone}`, { method: 'DELETE' }));
   assert.equal(r.status, 200);
-  assert.ok(ticks >= 2, `other work ran during the delete (${ticks})`);
+  assert.ok(partway >= 15, `other work ran during the delete (${partway} of 17 steps)`);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM widgets WHERE id = ?').get(gone).n, 0);
   assert.deepEqual({ ...db.prepare("SELECT COUNT(*) n, SUM(widget_id IS NULL) c, SUM(widget_id = ?) k FROM play_logs WHERE content_name = 'sign'").get(kept) }, { n: 20000, c: 18000, k: 2000 });
 });
