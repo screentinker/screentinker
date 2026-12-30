@@ -1829,8 +1829,13 @@ function renderSlideHtml(rawConfig, opts = {}) {
     const cond = visConds[i];
     if (cond) {
       const shown = slideVis.evaluate(cond, visValues, visNow, visTz);
+      /*
+       * ⚠️ A FUNCTION, NOT A STRING, HERE AND FOR THE TWO BELOW. In a replacement string "$&", "$`" and
+       * "$'" are read as the match and the text around it, so an escaped value holding one put
+       * unescaped markup back into the page. What a function returns is inserted as it is.
+       */
       // security-ok(server-html-interp): the condition is normalizeSlide's output (allowlisted ops, tags matched by a strict regex, a 200-char value) and is escapeHtml'd as a whole
-      html = html.replace(/^<div class="e/, `<div data-st-vc="${escapeHtml(JSON.stringify(cond))}" class="e${shown ? '' : ' vh'}`);
+      html = html.replace(/^<div class="e/, () => `<div data-st-vc="${escapeHtml(JSON.stringify(cond))}" class="e${shown ? '' : ' vh'}`);
     }
     /*
      * An exit is carried as data and armed by EXIT_SCRIPT, never written into the style above: when
@@ -1848,7 +1853,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
       if (tap.action !== 'slide' || to) {
         // security-ok(server-html-interp): the action is one of three words and the target an http(s) URL checked by slide-tap.webUrl or a widget id matched by a strict regex, both escapeHtml'd
         // tabindex + role (QA tv2-6): a TV remote reaches it too; TAP_SCRIPT moves focus with the arrows.
-        html = html.replace(/^<div /, `<div data-st-tap="${escapeHtml(tap.action)}"${to ? ` data-st-to="${escapeHtml(to)}"` : ''} tabindex="0" role="button" `);
+        html = html.replace(/^<div /, () => `<div data-st-tap="${escapeHtml(tap.action)}"${to ? ` data-st-to="${escapeHtml(to)}"` : ''} tabindex="0" role="button" `);
       }
     }
     const x = slide.elements[i].exit;
@@ -1857,7 +1862,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
     const attr = `data-st-x="${EXIT_ANIMATIONS[x.animation]}" data-st-xd="${x.duration}" data-st-xl="${x.lead}"`
       + ` data-st-xe="${escapeHtml(EASINGS[x.easing])}" data-st-xi="${m ? m.delay + m.duration : 0}"`;
     // security-ok(server-html-interp): attr is built from normalizeSlide's output only: a name from the fixed EXIT_ANIMATIONS map, clamped numbers, and an escapeHtml'd easing
-    return html.replace(/^<div /, `<div ${attr} `);
+    return html.replace(/^<div /, () => `<div ${attr} `);
   }).join('\n    ');
 
   /*

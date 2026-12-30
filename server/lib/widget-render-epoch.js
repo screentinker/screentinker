@@ -34,5 +34,7 @@
  *  11  the same frame opens the map by itself on December 24 and 25 (10 went out as a manual patch to 3.5.0)
  *  12  Arabic: room displays carry its words and right-to-left layout, and slide text with right-to-left letters gets
  *      dir="auto"; a screen that cached the old page would keep it until someone saved the widget
+ *  13  a slide's condition, tap target and exit are written into its page as typed, and a slide opened on its own is
+ *      sandboxed; both are kept with the cached page, so a screen holding the old one would keep it
  */
-module.exports = 12;
+module.exports = 13;
