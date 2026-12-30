@@ -11,14 +11,14 @@
  * already counted, so the second sighting is free: no request is ever counted twice, and a router
  * mounted somewhere the app-wide one does not reach is still bounded.
  */
-const expressRateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const config = require('../config');
 const { backstopOptions } = require('./backstop-limit');
 const { getClientIp } = require('../services/activity');
 
 const isMcpPath = (p) => p === '/mcp' || p.startsWith('/mcp/');
 
-module.exports = expressRateLimit(backstopOptions({
+module.exports = rateLimit(backstopOptions({
   identityMax: config.rateLimitBackstop,
   anonMax: config.rateLimitBackstopAnon,
   getClientIp,
