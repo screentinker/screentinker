@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Android
+
+- Hisense commercial displays: Screen On, Screen Off and power schedules now switch the panel through the display's own IP Control.
+  On some models (DM66D) Android accepts the sleep command and stays awake, so nothing happened before. (#1305)
+
 ### Security
 
 - **ws 8.23.4** (GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525): without a login, someone

@@ -76,6 +76,11 @@
          ACTION_MANAGE_WRITE_SETTINGS grant; the app degrades gracefully without it. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
 
+    <!-- #1305: Hisense's own control app, only to see whether it is there (Android 11+ hides other apps otherwise). -->
+    <queries>
+        <package android:name="com.xbh.ipcontrol" />
+    </queries>
+
     <application
         android:name=".RemoteDisplayApp"
         android:allowBackup="false"

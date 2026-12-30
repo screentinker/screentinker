@@ -201,12 +201,15 @@ object PlayerCapabilities {
                 if (com.remotedisplay.player.audience.AudienceController.deviceHasCamera(context)) caps += "audience.camera"
             } catch (_: Throwable) {}
 
+            // #1305: a Hisense display that answers on its own IP Control has both halves with no grant at all.
+            val hisense = com.remotedisplay.player.power.HisensePanel.answered(context)
+
             // Display power is asymmetric and only honest when BOTH halves exist. screen_off needs
             // owner, device-admin FORCE_LOCK, or accessibility; screen_on now works anywhere via a
             // wake lock (WAKE_LOCK is a normal permission). So the binding constraint is the OFF
             // path — offering a control that sleeps a panel it cannot wake would be the worst
             // possible version of this feature.
-            if (isOwner || policy.isAdminActive() || accessibility) caps += "display.power"
+            if (isOwner || policy.isAdminActive() || accessibility || hisense) caps += "display.power"
 
             /*
              * An UNATTENDED weekly backlight schedule. Declared under the SAME condition as
@@ -224,7 +227,7 @@ object PlayerCapabilities {
              * The server gates set_power_schedule on this name rather than on display.power
              * precisely so a build that has one and not the other is never sent a schedule.
              */
-            if (isOwner || policy.isAdminActive() || accessibility) caps += "display.power_schedule"
+            if (isOwner || policy.isAdminActive() || accessibility || hisense) caps += "display.power_schedule"
 
             /*
              * Device-side REST. UNCONDITIONAL: performing an HTTP request needs only INTERNET,
