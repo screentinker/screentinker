@@ -1,4 +1,5 @@
 const express = require('express');
+const { detachPlays } = require('../lib/detach-plays');
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
@@ -1141,9 +1142,11 @@ function pushContentUpdates(req, deviceIds) {
   } catch (e) { /* silent */ }
 }
 
-// #213: batch delete. Validates + authorizes EVERY id first (atomic — the whole batch is
-// rejected if any id is malformed/missing/forbidden), then deletes in one transaction.
-router.post('/batch/delete', (req, res) => {
+// #213: batch delete. Validates + authorizes EVERY id first (the whole batch is rejected if any id is
+// malformed/missing/forbidden). Then one short transaction per item, with the loop free in between: one
+// transaction for up to 500 items stopped every player and dashboard until it finished. A failure
+// partway leaves whole items deleted and whole items untouched, and says how many.
+router.post('/batch/delete', async (req, res) => {
   const ids = Array.isArray(req.body.ids) ? req.body.ids : null;
   if (!ids || ids.length === 0) return res.status(400).json({ error: 'ids must be a non-empty array' });
   if (ids.length > 500) return res.status(400).json({ error: 'Too many items (max 500 per batch)' });
@@ -1162,11 +1165,21 @@ router.post('/batch/delete', (req, res) => {
   if (scopedDeleteRefused(req, rows)) return res.status(409).json(contentInUseBody());
 
   const affected = new Set();
-  db.transaction(() => {
-    for (const content of rows) for (const d of purgeContentRow(content)) affected.add(d);
-  })();
+  let deleted = 0;
+  try {
+    for (const { id } of rows) {
+      await detachPlays(db, 'content_id', id);
+      const content = db.prepare('SELECT * FROM content WHERE id = ?').get(id);   // may have gone while we waited
+      if (content) { for (const d of db.transaction(() => purgeContentRow(content))()) affected.add(d); deleted++; }
+      await new Promise((r) => setImmediate(r));
+    }
+  } catch (e) {
+    console.error(`[content] batch delete stopped after ${deleted} of ${rows.length}: ${e && e.message}`);
+    pushContentUpdates(req, affected);
+    return res.status(500).json({ error: `Deleted ${deleted} of ${rows.length} items, then stopped on an error. Reload and try the rest again.`, deleted });
+  }
   pushContentUpdates(req, affected);
-  res.json({ success: true, deleted: rows.length, affectedDevices: [...affected] });
+  res.json({ success: true, deleted, affectedDevices: [...affected] });
 });
 
 // #213: batch move. Reassigns folder_id for many items at once. Folder is organizational only
@@ -1877,8 +1890,8 @@ router.get('/:id/locations', (req, res) => {
 });
 
 // Delete content
-router.delete('/:id', (req, res) => {
-  const content = checkContentWrite(req, res);
+router.delete('/:id', async (req, res) => {
+  let content = checkContentWrite(req, res);
   if (!content) return;
   // Validate UUID format to prevent LIKE wildcard injection in the snapshot scrub.
   if (!UUID_RE.test(req.params.id)) return res.status(400).json({ error: 'Invalid content ID format' });
@@ -1891,6 +1904,9 @@ router.delete('/:id', (req, res) => {
   // Deleting the item deletes its history and retained bytes with it, consistent with the file
   // (purgeContentRow, so POST /batch/delete does too). One transaction: the row and its history
   // rows go together or not at all.
+  await detachPlays(db, 'content_id', content.id);
+  content = db.prepare('SELECT * FROM content WHERE id = ?').get(content.id);
+  if (!content) return res.json({ success: true, affectedDevices: [] });   // deleted meanwhile
   const affectedDevices = db.transaction(() => purgeContentRow(content))();
   pushContentUpdates(req, affectedDevices);
   res.json({ success: true, affectedDevices });
