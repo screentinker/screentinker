@@ -18,9 +18,9 @@ fetches its slides and widgets once more, because players keep those pages for a
   admin no longer sees other workspaces' media on the organization's own profile. (GHSA-7h7r-c86p-vc3q,
   reported by @ksparkbr)
 - Slides: values are inserted as text, and rendered slides are served in a sandbox without the
-  dashboard's origin. (GHSA-rh8w-r88p-96gj, reported by @ardaispartalioglu)
+  dashboard's origin. (GHSA-rh8w-r88p-96gj, reported by Arda Furkan İspartalıoğlu, @ardaispartalioglu)
 - Workspace import: imported playlists and translations arrive as drafts where the workspace
-  requires approval. (GHSA-2w7g-wjgh-7xqh, reported by @NotACop38)
+  requires approval. (GHSA-2w7g-wjgh-7xqh, reported by Tyler Graves, @NotACop38)
 - AI background pictures: the route needs editor access, checked before any provider is contacted,
   and is limited to ten a minute. (GHSA-vmp7-f2j8-3q4x, reported by @pacocartones)
 - Screenshot data, brand names and the base address of embedded pages are handled as data, not markup.
@@ -70,7 +70,7 @@ publish or sign files unless **Release Verification** passed for the exact commi
 
 Thanks to **@stoivo** (#1299, #1306, #1345), **@Howard20181** (#1310, and the reports behind #1325 and
 #1326), **@MashaWaleed** (#1336) and **@airsay** (#1300); to **@Kyks20** (#1340) and **@Omniflux**
-(#1327) for their reports; and to **@ardaispartalioglu**, **@ksparkbr**, **@NotACop38** and **@pacocartones**, who reported the
+(#1327) for their reports; and to **Arda Furkan İspartalıoğlu (@ardaispartalioglu)**, **@ksparkbr**, **Tyler Graves (@NotACop38)** and **@pacocartones**, who reported the
 security problems privately.
 
 ## 3.5.0
