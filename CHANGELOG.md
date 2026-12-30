@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Slides: tell the AI what to change.** Next to "Generate slide" there is now "Change this slide": type "make the headline
+  bigger" or "translate it to German" and only that changes. Pictures, animations, data fields and everything else on the slide
+  stay as they are. The change is shown at once, one press takes it back, and nothing is saved until you save. Follow-ups such
+  as "a bit more" work, and so does a selected element with "make this red". It works with your own AI endpoint, smaller local
+  models included, because the model only answers with a short list of changes. (#1342)
+
 ## 3.6.0
 
 3.6.0 makes the server steadier under load and safer by default. Reports and large deletes no longer
