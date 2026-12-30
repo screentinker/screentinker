@@ -54,6 +54,10 @@ const RULES = {
     owasp: 'A03 Injection (XSS)', side: 'server',
     help: 'Server-built HTML template with an interpolation not shown to be escaped. Wrap it in esc()/escapeHtml(), or JSON-encode it safely for <script>.',
   },
+  'replace-pattern': {
+    owasp: 'A03 Injection (XSS)', side: 'server',
+    help: 'Markup put into a page as the second argument of String#replace, from a value not shown to be constant. `$&`, `$\'` and `` $` `` in that value copy parts of the page into it, and escaping does not remove them. Pass a function: .replace(x, () => value).',
+  },
   'code-eval': {
     owasp: 'A03 Injection', side: 'any',
     help: 'eval / new Function / string timers / vm.runIn*. Do not run strings as code.',
@@ -238,7 +242,7 @@ function parse(code) {
  *   mode 'const': safe = built only from constants (escaping does NOT count). Used for SQL.
  * Identifiers and same-file functions are followed one hop at a time with a cycle guard.
  * ---------------------------------------------------------------------------------------------- */
-const ESCAPERS = /^(esc|escape|escHtml|escapeHtml|escapeHTML|htmlEscape|escapeAttr|escAttr|escapeXml|xmlEscape|escXml|attr|escapeAttribute|sanitizeHtml|sanitize|DOMPurify\.sanitize|encodeURIComponent|encodeURI|safeJson|jsonForScript|scriptJson|JSON_for_script|cssEscape|CSS\.escape|qrSvg|safeHtml)$/;
+const ESCAPERS = /^(esc|escape|escHtml|escapeHtml|escapeHTML|escapeHtmlAttr|htmlEscape|escapeAttr|escAttr|escapeXml|xmlEscape|escXml|attr|escapeAttribute|sanitizeHtml|sanitize|DOMPurify\.sanitize|encodeURIComponent|encodeURI|safeJson|jsonForScript|scriptJson|JSON_for_script|cssEscape|CSS\.escape|qrSvg|safeHtml)$/;
 const NUMERIC_CALLS = /^(Number|parseInt|parseFloat|Math\.\w+|Date\.now|isFinite|Boolean|String\.fromCharCode)$/;
 const NUMERIC_METHODS = /^(toFixed|toPrecision|getTime|valueOf|indexOf|lastIndexOf|findIndex|getFullYear|getMonth|getDate|getHours|getMinutes|getSeconds|getDay|getUTCHours|getUTCMinutes|getTimezoneOffset)$/;
 const NUMERIC_PROPS = /^(length|size|width|height|naturalWidth|naturalHeight|byteLength|count|total|duration|index|idx|i|n|x|y|w|h|left|top|right|bottom|opacity|zIndex|z|r|percent|pct|progress|offsetWidth|offsetHeight|clientWidth|clientHeight|scrollTop|scrollHeight)$/;
@@ -569,6 +573,14 @@ function scanSource({ rel, side, code, lineOffset, ast, comments }) {
       }
       if ((name === 'window.open' || name === 'open' && side === 'client') && a0 && !fixedPath(a0) && !an.safety(a0, 'const') && !urlChecked(a0, anc)) report('url-sink', n);
       if (/(^|\.)location\.(assign|replace)$/.test(name) && a0 && !fixedPath(a0) && !an.safety(a0, 'const') && !urlChecked(a0, anc)) report('url-sink', n);
+
+      // --- replacement patterns in markup (server) ---
+      if (/^replace(All)?$/.test(last) && n.callee.type === 'MemberExpression' && n.arguments.length === 2) {
+        const by = n.arguments[1];
+        const markup = /<\/?[a-z!]/i.test(code.slice(a0.start, by.end));
+        const fn = /Function/.test(by.type) || (by.type === 'Identifier' && (an.functions.has(by.name) || (an.bindings.get(by.name) || []).some((v) => v && /Function/.test(v.type))));
+        if (markup && !fn && !an.safety(by, 'const')) report('replace-pattern', n);
+      }
 
       // --- code eval ---
       if (name === 'eval' || name === 'window.eval' || name === 'Function') report('code-eval', n);

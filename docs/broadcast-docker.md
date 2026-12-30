@@ -164,6 +164,14 @@ does not know it, and its migrations may not match the next release's, so keep t
 - **Capture mode.** With Xvfb and an ffmpeg that has `x11grab`, each stream gets its own virtual
   display. Set `STREAM_OUT_CAPTURE=screencast` to force the browser's screencast capture instead
   (no Xvfb needed).
+- **Who can download a recording.** Everybody who may see the workspace's recordings: its members,
+  viewers included, unless the Mixer page is hidden or view only for them or they are limited to some
+  folders and playlists. API tokens cannot. Deleting one needs an editor.
+  A recording is large, so the browser fetches it by itself and the link carries the permission:
+  **whoever has the link can download that one recording, without signing in, for one minute.** It can
+  be used more than once in that minute, so an interrupted download can go on. It names neither the
+  file nor the workspace, opens nothing else, and ends early only when the recording is deleted or the
+  server restarts. A download that started in time runs to its end. Treat the link like the file.
 - **Resources.** Each running stream is its own browser plus an ffmpeg encoder, so size the host for
   the number of streams you run at once and watch CPU on the first one.
 - **Without Docker** (systemd installs): install the same packages on the host

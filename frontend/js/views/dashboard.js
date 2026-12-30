@@ -1174,8 +1174,13 @@ export function render(container) {
       if (img) {
         img.src = imgSrc;
       } else {
-        const statusHtml = preview.querySelector('.device-card-status')?.outerHTML || '';
-        preview.innerHTML = `<img src="${imgSrc}" alt="${esc(t('dashboard.screenshot_alt'))}" loading="lazy">${statusHtml}`;
+        // Built as an element, never as markup: the picture is text a screen sent.
+        const shotImg = document.createElement('img');
+        shotImg.alt = t('dashboard.screenshot_alt');
+        shotImg.loading = 'lazy';
+        shotImg.src = imgSrc;
+        const status = preview.querySelector('.device-card-status');
+        preview.replaceChildren(shotImg, ...(status ? [status] : []));
       }
       frameCard(preview);   // the branch above can swap the img element out from under us
     });
