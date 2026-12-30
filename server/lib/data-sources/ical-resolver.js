@@ -97,6 +97,9 @@ function ruleDensity(opts, freq) {
   return rulePerDayBound(opts, freq) * Math.min(1, share) / interval;
 }
 
+// STATUS:CANCELLED (RFC 5545 3.8.1.11), on an event, a series or one changed occurrence of it.
+const isCancelled = (ev) => String(ev?.status || '').toUpperCase() === 'CANCELLED';
+
 /**
  * Fetch a calendar feed over HTTPS/HTTP with the project's SSRF guard applied.
  *
@@ -270,8 +273,9 @@ async function resolveIcalData(config = {}, nowRef = new Date()) {
   startOfToday.setHours(0, 0, 0, 0);
   const SPAN_MS = { HOURLY: 60 * 86400000, MINUTELY: 2 * 86400000, SECONDLY: 2 * 3600000 };
 
-  // Whether the feed's filters keep this event: null if not, else whether it is all-day.
+  // Whether the event is on and the feed's filters keep it: null if not, else whether it is all-day.
   const keptEvent = (ev) => {
+    if (isCancelled(ev)) return null;
     // Filter by text if configured (case-insensitive substring match; deliberately NOT a
     // regular expression so user-supplied patterns cannot cause ReDoS on adversarial input).
     const summaryLower = (ev.summary || '').toLowerCase();
@@ -424,11 +428,16 @@ async function resolveIcalData(config = {}, nowRef = new Date()) {
 
           if (exdateKeys.has(dateKeyIso) || exdateKeys.has(occStart.getTime()) || (isAllDay && exdateKeys.has(dayKey))) continue;
 
+          // One cancelled occurrence. node-ical files a change with a time under its instant and also
+          // under its date, where it can belong to another occurrence: only the instant counts. A pure
+          // date has just the date key. (isAllDay also covers midnight-to-midnight times, so not that.)
+          if (isCancelled(ev.recurrences?.[ev.start?.dateOnly ? dayKey : occStart.toISOString()])) continue;
+
           let occSummary = summary;
           let occLocation = location;
           let occDescription = description;
-          if (ev.recurrences && (ev.recurrences[dateKeyIso] || ev.recurrences[occStart.toISOString()])) {
-            const rec = ev.recurrences[dateKeyIso] || ev.recurrences[occStart.toISOString()];
+          const rec = ev.recurrences && (ev.recurrences[occStart.toISOString()] || ev.recurrences[dateKeyIso]);
+          if (rec && !isCancelled(rec)) {
             if (rec.summary && !hidePrivate) occSummary = rec.summary;
             if (rec.location) occLocation = rec.location;
             if (rec.description && !hidePrivate) occDescription = rec.description;
