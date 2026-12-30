@@ -49,6 +49,15 @@ test('a file with no readable version falls back to the server version', () => {
   put({ 'config.xml': config('2.5') }); assert.equal(ver(), OWN);
 });
 
+test('a file made to be slow to read is not', () => {
+  const t = Date.now();
+  for (const xml of ['<!--' + '--><!--'.repeat(50000), '<?xml ?>' + '<!-- -->'.repeat(50000) + '<other version="9.9.9"/>', '<widget ' + ' version='.repeat(50000)]) {
+    put({ 'config.xml': xml });
+    assert.equal(ver(), OWN);
+  }
+  assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms`);
+});
+
 test('an unchanged file is not read again', () => {
   put({ 'config.xml': config('2.5.1') });
   const first = wgt.refresh();

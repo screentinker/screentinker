@@ -78,7 +78,14 @@ function readWgtVersion(file) {
   try {
     const xml = readEntrySync(file, 'config.xml').toString('utf8');
     // The root element, after the XML declaration and any comments: a <widget> inside a comment is not it.
-    const tag = /^\s*(?:<\?[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*(<widget\b[^>]*>)/.exec(xml)[1];
+    let at = xml.indexOf('<');
+    while (xml.startsWith('<?', at) || xml.startsWith('<!--', at)) {
+      const close = xml[at + 1] === '?' ? '?>' : '-->', end = xml.indexOf(close, at);
+      if (end < 0) return null;
+      at = xml.indexOf('<', end + close.length);
+    }
+    if (at < 0 || !/^<widget\s/.test(xml.slice(at, at + 8))) return null;
+    const tag = xml.slice(at, xml.indexOf('>', at) + 1);
     return /\sversion\s*=\s*["'](\d+\.\d+\.\d+)["']/.exec(tag)[1];
   } catch (_) { return null; }
 }
