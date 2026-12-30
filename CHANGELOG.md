@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- **ws 8.23.4** (GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525): without a login, someone
+  could use up a server's memory or processor time over its live connection. No data could be read. Please update.
+
 ## 3.6.0
 
 3.6.0 makes the server steadier under load and safer by default. Reports and large deletes no longer
