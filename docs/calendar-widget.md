@@ -31,6 +31,8 @@ both are in the source's advanced options. *Add a calendar* creates the source w
 events, or 365 days when you tick the birthdays and holidays box. For a busy calendar with daily repeating events, keep the countdown dates (birthdays,
 holidays, trips) in a calendar of their own so they are not crowded out of the 200.
 
+Cancelled events are left out, and so is a single cancelled date of a repeating event.
+
 Repeating events are expanded on the server within a fixed budget per calendar (about 20000
 occurrences). An ordinary calendar never comes near it. When a calendar does (an event that repeats
 every minute, or thousands of daily ones), only the densest series are cut, each to a shorter window

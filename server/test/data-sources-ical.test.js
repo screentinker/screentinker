@@ -5,6 +5,7 @@
 process.env.TZ = 'UTC';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const { resolveIcalData } = require('../lib/data-sources/ical-resolver');
 const { renderSlideHtml, interpolateDataSources } = require('../lib/slide-render');
 
@@ -898,5 +899,108 @@ test('existing keys keep their exact formats (the ISO keys are additive)', async
   assert.deepEqual(Object.keys(data).filter((k) => k.startsWith('event_1_')), [
     'event_1_title', 'event_1_summary', 'event_1_date', 'event_1_time', 'event_1_location', 'event_1_organizer',
     'event_1_start_iso', 'event_1_end_iso', 'event_1_all_day',
+  ]);
+});
+
+const vcal = (...events) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ScreenTinker Test//EN',
+  ...events.flatMap((lines) => ['BEGIN:VEVENT', ...lines, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+const resolveAt = (ics, iso, extra) => resolveIcalData({ raw_data: ics, timezone: 'UTC', locale: 'en', ...extra }, new Date(iso));
+
+test('a cancelled event is not listed and does not make the room busy', async () => {
+  const review = ['UID:review', 'SUMMARY:Review', 'DTSTART:20260904T090000Z', 'DTEND:20260904T100000Z'];
+  const later = ['UID:later', 'SUMMARY:Later', 'DTSTART:20260904T140000Z', 'DTEND:20260904T150000Z'];
+  for (const status of ['CANCELLED', 'cancelled']) {
+    const data = await resolveAt(vcal([...review, `STATUS:${status}`], later), '2026-09-04T09:30:00Z');
+    assert.equal(data.is_busy, false, status);
+    assert.equal(data.status, 'AVAILABLE', status);
+    assert.equal(data.current_title, '', status);
+    assert.equal(data.event_count, 1, status);
+    assert.equal(data.events_today_count, 1, status);
+    assert.equal(data.event_0_title, 'Later', status);
+    assert.equal(data.agenda_text, '02:00 PM: Later', status);
+  }
+  // Only CANCELLED frees the room: a tentative, confirmed or unmarked event still counts.
+  for (const line of [['STATUS:TENTATIVE'], ['STATUS:CONFIRMED'], []]) {
+    const data = await resolveAt(vcal([...review, ...line], later), '2026-09-04T09:30:00Z');
+    assert.equal(data.is_busy, true, String(line));
+    assert.equal(data.current_title, 'Review', String(line));
+    assert.equal(data.event_count, 2, String(line));
+  }
+});
+
+test('one cancelled occurrence of a series is dropped, the others stay', async () => {
+  const weekly = ['UID:weekly', 'SUMMARY:Weekly', 'DTSTART:20260828T090000Z', 'DTEND:20260828T100000Z', 'RRULE:FREQ=WEEKLY;COUNT=4'];
+  const change = (status) => ['UID:weekly', 'RECURRENCE-ID:20260904T090000Z', 'SUMMARY:Weekly', 'DTSTART:20260904T090000Z', 'DTEND:20260904T100000Z', `STATUS:${status}`];
+  // Either order: a feed may list the changed occurrence before its series.
+  for (const ics of [vcal(weekly, change('CANCELLED')), vcal(change('cancelled'), weekly)]) {
+    const data = await resolveAt(ics, '2026-09-04T09:30:00Z');
+    assert.equal(data.is_busy, false);
+    assert.equal(data.event_count, 2);
+    assert.equal(data.event_0_start_iso, '2026-09-11T09:00:00.000Z');
+    assert.equal((await resolveAt(ics, '2026-09-11T09:30:00Z')).is_busy, true);
+    // The meeting-room displays (lib/rooms/ics.js) read this list.
+    const raw = await resolveAt(ics, '2026-09-04T09:30:00Z', { raw_events: true });
+    assert.deepEqual(raw.map((e) => e.start.toISOString()), ['2026-09-11T09:00:00.000Z', '2026-09-18T09:00:00.000Z']);
+  }
+  const tentative = await resolveAt(vcal(weekly, change('TENTATIVE')), '2026-09-04T09:30:00Z');
+  assert.equal(tentative.is_busy, true);
+  assert.equal(tentative.event_count, 3);
+});
+
+test('a cancelled series is dropped as a whole', async () => {
+  const ics = vcal(['UID:daily', 'SUMMARY:Daily', 'DTSTART:20260901T090000Z', 'DTEND:20260901T100000Z', 'RRULE:FREQ=DAILY;COUNT=10', 'STATUS:CANCELLED']);
+  const data = await resolveAt(ics, '2026-09-04T09:30:00Z');
+  assert.equal(data.is_busy, false);
+  assert.equal(data.event_count, 0);
+});
+
+test('a cancelled occurrence of an all-day series is dropped', async () => {
+  const ics = vcal(
+    ['UID:allday', 'SUMMARY:Pickup', 'DTSTART;VALUE=DATE:20260828', 'DTEND;VALUE=DATE:20260829', 'RRULE:FREQ=WEEKLY;COUNT=3'],
+    ['UID:allday', 'RECURRENCE-ID;VALUE=DATE:20260904', 'SUMMARY:Pickup', 'DTSTART;VALUE=DATE:20260904', 'DTEND;VALUE=DATE:20260905', 'STATUS:CANCELLED'],
+  );
+  const data = await resolveAt(ics, '2026-09-04T09:30:00Z');
+  assert.equal(data.events_today_count, 0);
+  assert.equal(data.event_count, 1);
+  assert.equal(data.event_0_start_iso, '2026-09-11T00:00:00.000Z');
+});
+
+test('a cancelled day of an all-day series is the right one in any server zone', () => {
+  // The server's zone decides which day local midnight is in UTC, so each zone gets its own process.
+  const series = (start, end, rid, cs, ce) => vcal(
+    ['UID:d', 'SUMMARY:Day', `DTSTART${start}`, `DTEND${end}`, 'RRULE:FREQ=DAILY;COUNT=4'],
+    ['UID:d', 'SUMMARY:Day', `RECURRENCE-ID${rid}`, `DTSTART${cs}`, `DTEND${ce}`, 'STATUS:CANCELLED'],
+  );
+  const feeds = {
+    dates: series(';VALUE=DATE:20260903', ';VALUE=DATE:20260904', ';VALUE=DATE:20260905', ';VALUE=DATE:20260905', ';VALUE=DATE:20260906'),
+    midnights: series(':20260903T000000', ':20260904T000000', ':20260905T000000', ':20260905T000000', ':20260906T000000'),
+  };
+  const script = `
+    const { resolveIcalData } = require(${JSON.stringify(require.resolve('../lib/data-sources/ical-resolver'))});
+    (async () => {
+      const out = {};
+      for (const [name, ics] of Object.entries(${JSON.stringify(feeds)})) {
+        const list = await resolveIcalData({ raw_data: ics, raw_events: true }, new Date(2026, 8, 2, 12));
+        out[name] = list.map((e) => e.dayKey);
+      }
+      console.log(JSON.stringify(out));
+    })();`;
+  for (const TZ of ['UTC', 'Europe/Berlin', 'Asia/Tokyo', 'America/Los_Angeles']) {
+    const out = execFileSync(process.execPath, ['-e', script], { env: { ...process.env, TZ }, encoding: 'utf8' });
+    const days = ['2026-09-03', '2026-09-04', '2026-09-06'];
+    assert.deepEqual(JSON.parse(out), { dates: days, midnights: days }, TZ);
+  }
+});
+
+test('a cancelled occurrence leaves the other occurrences of the same day alone', async () => {
+  const ics = vcal(
+    ['UID:twice', 'SUMMARY:Round', 'DTSTART:20260904T090000Z', 'DTEND:20260904T093000Z', 'RRULE:FREQ=DAILY;COUNT=3;BYHOUR=9,11,15'],
+    ['UID:twice', 'RECURRENCE-ID:20260904T110000Z', 'SUMMARY:Round (moved)', 'DTSTART:20260904T120000Z', 'DTEND:20260904T123000Z'],
+    ['UID:twice', 'RECURRENCE-ID:20260904T090000Z', 'SUMMARY:Round', 'DTSTART:20260904T090000Z', 'DTEND:20260904T093000Z', 'STATUS:CANCELLED'],
+  );
+  const raw = await resolveAt(ics, '2026-09-04T08:00:00Z', { raw_events: true });
+  assert.deepEqual(raw.map((e) => [e.start.toISOString(), e.summary]), [
+    ['2026-09-04T12:00:00.000Z', 'Round (moved)'],
+    ['2026-09-04T15:00:00.000Z', 'Round'],
   ]);
 });
