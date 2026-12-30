@@ -210,10 +210,11 @@ function renderWidget(type, config, ctx, svc, opts = {}) {
     questions,
     s: STRINGS,
   };
-  let body;
+  let body, qrCss = '';
   const head = `<div class="hd"><div class="title" id="ttl">${esc(title)}</div>${c.demo ? `<div class="badge">${esc(STRINGS.demo)}</div>` : ''}</div>`;
   if (kind === 'participate') {
     const svgMarkup = codes.submit_url ? qr.svg(codes.submit_url) : '';
+    qrCss = qr.minBox(svgMarkup, '3vmin');   // .qr pads 1.5vmin on each side, 1vmin over the globe
     body = `<div id="tt" class="${esc(b.theme || 'classic')}">${head}<div class="main"><div class="part">`
       // security-ok(server-html-interp): svgMarkup is lib/qr.js output: numbers and validated colors only
       + (svgMarkup ? `<div class="qr" id="qr">${svgMarkup}</div>` : '')
@@ -226,7 +227,7 @@ function renderWidget(type, config, ctx, svc, opts = {}) {
   }
   if (globe && !tcfg.still) body += DUST;
   const extra = globe ? letterStyle() + (tcfg.still ? ' .festive .card:not(.state){animation:none}' : '') : '';
-  return page({ title, css: baseCss(colors) + extra, body, cfg: tcfg, esc });
+  return page({ title, css: baseCss(colors) + extra + qrCss, body, cfg: tcfg, esc });
 }
 
 // Golden dust drifting past the globe: fixed, decorative, hidden from assistive technology.

@@ -284,4 +284,36 @@ describe('snow globe in a browser', { skip: SKIP }, () => {
       assert.equal(out, want, `${w}x${h}: decodes (QR ${px} px)`);
     }
   });
+
+  /*
+   * Whether a code smaller than two pixels per module can be read depends on the address in it, so the test
+   * above, with its random code, failed about one run in five. These thirteen addresses could never be read at
+   * 480x270 before the box got a minimum size (qr.minBox); one screenshot each, no retry.
+   */
+  test('scan to take part: at 480x270 the addresses that could not be read decode, and the box stays on screen', { skip: !zbar && 'zbarimg is not installed' }, async () => {
+    world();
+    const c = campaign('christmas');
+    const real = svc.campaignCodes.bind(svc);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tt-globe-qr-small-'));
+    const address = (i) => `http://127.0.0.1:${40000 + i}/plugins/timetinker/submit.html#c=tts_${crypto.createHash('md5').update('a' + i).digest('hex')}_${crypto.createHash('sha256').update('b' + i).digest('base64url').slice(0, 32)}`;
+    const missed = [];
+    for (const i of [2, 5, 10, 12, 20, 31, 37, 40, 43, 48, 50, 56, 59]) {
+      svc.campaignCodes = (...a) => ({ ...real(...a), submit_url: address(i) });
+      const page = await open('timetinker-participate', { display_code: c.code }, 480, 270);
+      await page.waitForFunction(() => /sealed|open|Scan/i.test(document.getElementById('tt').innerText) && !!document.querySelector('#qr svg'), { timeout: 8000 });
+      await sleep(150);
+      const file = path.join(dir, `${i}.png`);
+      await page.screenshot({ path: file });
+      const box = await page.evaluate(() => {
+        const q = document.getElementById('qr').getBoundingClientRect(), v = document.querySelector('#qr svg');
+        return { left: q.left, top: q.top, right: q.right, bottom: q.bottom, module: v.getBoundingClientRect().width / Number(v.getAttribute('viewBox').split(' ')[2]) };
+      });
+      await page.close();
+      assert.ok(box.left >= 0 && box.top >= 0 && box.right <= 480 && box.bottom <= 270, `inside the screen: ${JSON.stringify(box)}`);
+      let out = '';
+      try { out = execFileSync(zbar, ['-q', '--raw', file], { encoding: 'utf8' }).trim(); } catch { out = ''; }
+      if (out !== address(i)) missed.push(`${i} (${box.module.toFixed(2)} px a module)`);
+    }
+    assert.deepEqual(missed, [], 'every address decodes');
+  });
 });
