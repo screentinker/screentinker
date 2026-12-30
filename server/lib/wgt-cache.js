@@ -76,8 +76,9 @@ const VERSION = (() => {
 /** The release a .wgt says it is, from the <widget version="..."> of its config.xml, or null. Never throws. */
 function readWgtVersion(file) {
   try {
-    const xml = readEntrySync(file, 'config.xml').toString('utf8').replace(/<!--[\s\S]*?-->/g, '');
-    const tag = /<widget\b[^>]*>/.exec(xml)[0];
+    const xml = readEntrySync(file, 'config.xml').toString('utf8');
+    // The root element, after the XML declaration and any comments: a <widget> inside a comment is not it.
+    const tag = /^\s*(?:<\?[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*(<widget\b[^>]*>)/.exec(xml)[1];
     return /\sversion\s*=\s*["'](\d+\.\d+\.\d+)["']/.exec(tag)[1];
   } catch (_) { return null; }
 }
