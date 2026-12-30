@@ -42,4 +42,18 @@ function svg(text, { dark = '#000000', light = '#ffffff', margin = 2 } = {}) {
     + `<rect width="${dim}" height="${dim}" fill="${safe(light)}"/><path d="${d}" fill="${safe(dark)}"/></svg>`;
 }
 
-module.exports = { svg, available: () => !!qrcode() };
+/*
+ * CSS for the smallest box that keeps a code readable: two whole pixels for each module, however small the
+ * screen. Below that the browser draws some modules one pixel wide and others two, and whether a scanner can
+ * still read the code depends on the address in it (at 480x270 about one address in five could not be read).
+ * `padding` is the box's own padding, both sides together.
+ */
+const MIN_MODULE_PX = 2;
+function minBox(markup, padding) {
+  const m = /viewBox="0 0 (\d{1,4}) /.exec(markup || '');
+  if (!m) return '';
+  const side = `calc(${Number(m[1]) * MIN_MODULE_PX}px + ${padding})`;
+  return `.qr{min-width:${side};min-height:${side}}`;
+}
+
+module.exports = { svg, minBox, MIN_MODULE_PX, available: () => !!qrcode() };
