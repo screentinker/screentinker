@@ -160,7 +160,8 @@ export async function render(container) {
               ${PASSKEY_ICON} ${esc(t('passkey.signin'))}
             </button>
             ` : ''}
-            ${!isSetup ? `
+            ${/* #1327: no link to a reset email this server cannot send. An older server does not say: keep the link. */ ''}
+            ${!isSetup && config.password_reset_email !== false ? `
             <p style="text-align:center;margin-top:10px">
               <a href="#" id="forgotLink" style="color:var(--text-secondary);font-size:12px;text-decoration:none">${t('auth.forgot_password')}</a>
             </p>

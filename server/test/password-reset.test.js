@@ -201,3 +201,9 @@ test('an SSO account has no local password to reset', async () => {
   const row = db.prepare('SELECT password_reset_hash FROM users WHERE id = ?').get(id);
   assert.equal(row.password_reset_hash, null, 'but no reset token is minted for an SSO identity');
 });
+
+test('#1327: /config says whether a reset email can be sent', async () => {
+  // The request itself answers the same whatever this says: see the no-enumeration tests above.
+  const cfg = await jfetch('/api/auth/config');
+  assert.equal(cfg.body.password_reset_email, false, 'this server has no email transport');
+});

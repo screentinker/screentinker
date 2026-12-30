@@ -1789,6 +1789,9 @@ router.get('/config', (req, res) => {
     // 3.0: whether new accounts here start on a trial (hosted only), so the login page does not
     // advertise one on a self-hosted server that gives every account the full plan.
     trial_offered: !config.selfHosted,
+    // #1327: whether a password reset email can be sent at all. One bit about the instance, the same for
+    // everyone; POST /forgot-password still answers identically whatever this says.
+    password_reset_email: emailSvc.isConfigured(),
     // 3.0: whether "Sign in with a passkey" can work here, and at which address (lib/passkeys.js).
     // The page compares `origin` with its own: on any other address the browser would refuse.
     passkeys: (() => {
