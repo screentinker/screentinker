@@ -34,9 +34,9 @@
 const crypto = require('crypto');
 const { db } = require('../db/database');
 
-const DWELL_LABELS = ['<2s', '2-5s', '5-15s', '15-30s', '30-60s', '60s+'];
+const audienceReport = require('./audience-report');
+const { DWELL_LABELS } = audienceReport;
 // Midpoints for an AVERAGE dwell estimate from the histogram (the 60s+ bucket is counted as 90s).
-const DWELL_MID_SEC = [1, 3.5, 10, 22.5, 45, 90];
 const ITEM_KINDS = new Set(['content', 'widget', 'none']);
 const BUCKET_KEYS = new Set(['id', 'start', 'seconds', 'item_kind', 'item_id', 'playlist_id',
   'present_max', 'present_avg_x100', 'arrivals', 'impressions', 'dwell', 'segment', 'observed_ms']);
@@ -262,85 +262,8 @@ function ingest(deviceId, data, nowS = Math.floor(Date.now() / 1000)) {
 
 /* ============================== reports ============================== */
 
-const avgDwellSql = `(${DWELL_MID_SEC.map((m, i) => `SUM(d${i}) * ${m}`).join(' + ')}) * 1.0 / NULLIF(${DWELL_MID_SEC.map((_, i) => `SUM(d${i})`).join(' + ')}, 0)`;
-const metricsSql = `SUM(arrivals) AS arrivals, SUM(impressions) AS impressions, MAX(present_max) AS peak_present,
-  ${avgDwellSql} AS avg_dwell_sec, ${DWELL_MID_SEC.map((_, i) => `SUM(d${i}) AS d${i}`).join(', ')},
-  SUM(present_avg_x100 * observed_ms) / 100000.0 AS person_seconds, SUM(observed_ms) / 1000.0 AS observed_sec`;
-
-function shapeMetrics(r) {
-  const n = (v) => Number(v) || 0;
-  return {
-    arrivals: n(r.arrivals), impressions: n(r.impressions), peak_present: n(r.peak_present),
-    avg_dwell_sec: r.avg_dwell_sec == null ? 0 : Math.round(r.avg_dwell_sec * 10) / 10,
-    dwell: DWELL_LABELS.map((label, i) => ({ label, count: n(r[`d${i}`]) })),
-    /*
-     * Average people in view, weighted by how long each bucket was actually watched: an item on
-     * screen for 10 s of a minute weighs 10 s, not 60, and a bucket that only carries departures
-     * (observed_ms 0) adds no time at all. Minutes are the sum of that time, not one per bucket.
-     */
-    avg_present: n(r.observed_sec) ? Math.round((n(r.person_seconds) / n(r.observed_sec)) * 100) / 100 : 0,
-    observed_minutes: Math.round((n(r.observed_sec) / 60) * 10) / 10,
-  };
-}
-
-/**
- * The Audience report for one workspace. `tzOffsetMin` shifts hour-of-day and days into the viewer's
- * time zone (as Date.getTimezoneOffset() reports it: minutes BEHIND UTC, so UTC-5 is 300).
- */
-function report(workspaceId, { start, end, deviceId = null, tzOffsetMin = 0 }) {
-  const empty = { overall: shapeMetrics({}), by_item: [], by_device: [], by_playlist: [], by_hour: [], by_day: [] };
-  if (!workspaceId) return empty;
-  const shift = -Math.trunc(tzOffsetMin) * 60;   // seconds to ADD to UTC for local time
-  const where = 'ab.workspace_id = ? AND ab.bucket_start >= ? AND ab.bucket_start <= ?' + (deviceId ? ' AND ab.device_id = ?' : '');
-  const p = [workspaceId, start, end, ...(deviceId ? [deviceId] : [])];
-
-  const overall = shapeMetrics(db.prepare(`SELECT ${metricsSql} FROM audience_buckets ab WHERE ${where}`).get(...p) || {});
-  const byItem = db.prepare(`SELECT ab.item_kind, ab.item_id, COALESCE(c.filename, w.name) AS item_name, ${metricsSql}
-      FROM audience_buckets ab
-      LEFT JOIN content c ON ab.item_kind = 'content' AND c.id = ab.item_id
-      LEFT JOIN widgets w ON ab.item_kind = 'widget' AND w.id = ab.item_id
-      WHERE ${where} GROUP BY ab.item_kind, ab.item_id ORDER BY impressions DESC LIMIT 200`).all(...p);
-  /*
-   * Proof-of-play beside the counts: impressions per play is the number a buyer asks for. Only plays
-   * that STARTED on a screen in a minute it was counting are the denominator — a play on a screen
-   * with no camera, or while the camera was off, had no chance to make an impression, and counting
-   * it would make one counting screen among ten look a tenth as good.
-   */
-  const plays = db.prepare(`SELECT pl.content_id, COUNT(*) AS plays FROM play_logs pl
-      WHERE pl.workspace_id = ? AND pl.started_at >= ? AND pl.started_at <= ?${deviceId ? ' AND pl.device_id = ?' : ''}
-        AND EXISTS (SELECT 1 FROM audience_buckets ab WHERE ab.device_id = pl.device_id
-          AND ab.bucket_start > pl.started_at - 3600 AND ab.bucket_start <= pl.started_at
-          AND ab.bucket_start + ab.bucket_sec > pl.started_at)
-      GROUP BY pl.content_id`).all(...p);
-  const playsBy = new Map(plays.map((r) => [r.content_id, r.plays]));
-  const byDevice = db.prepare(`SELECT ab.device_id, d.name AS device_name, ${metricsSql}
-      FROM audience_buckets ab LEFT JOIN devices d ON d.id = ab.device_id
-      WHERE ${where} GROUP BY ab.device_id ORDER BY impressions DESC`).all(...p);
-  const byPlaylist = db.prepare(`SELECT ab.playlist_id, pl.name AS playlist_name, ${metricsSql}
-      FROM audience_buckets ab LEFT JOIN playlists pl ON pl.id = ab.playlist_id
-      WHERE ${where} AND ab.playlist_id IS NOT NULL GROUP BY ab.playlist_id ORDER BY impressions DESC`).all(...p);
-  const byHour = db.prepare(`SELECT CAST(strftime('%H', ab.bucket_start + ?, 'unixepoch') AS INTEGER) AS hour, ${metricsSql}
-      FROM audience_buckets ab WHERE ${where} GROUP BY hour ORDER BY hour`).all(shift, ...p);
-  const byDay = db.prepare(`SELECT date(ab.bucket_start + ?, 'unixepoch') AS day, ${metricsSql}
-      FROM audience_buckets ab WHERE ${where} GROUP BY day ORDER BY day`).all(shift, ...p);
-
-  return {
-    overall,
-    by_item: byItem.map((r) => {
-      const m = shapeMetrics(r);
-      const pl = r.item_id ? (playsBy.get(r.item_id) || 0) : 0;
-      return { item_kind: r.item_kind, item_id: r.item_id || null, item_name: r.item_name || null, plays: pl,
-        impressions_per_play: pl ? Math.round((m.impressions / pl) * 100) / 100 : null, ...m };
-    }),
-    by_device: byDevice.map((r) => ({ device_id: r.device_id, device_name: r.device_name || null, ...shapeMetrics(r) })),
-    by_playlist: byPlaylist.map((r) => ({ playlist_id: r.playlist_id, playlist_name: r.playlist_name || null, ...shapeMetrics(r) })),
-    by_hour: Array.from({ length: 24 }, (_, h) => {
-      const r = byHour.find((x) => x.hour === h);
-      return { hour: h, ...(r ? shapeMetrics(r) : shapeMetrics({})) };
-    }),
-    by_day: byDay.map((r) => ({ day: r.day, ...shapeMetrics(r) })),
-  };
-}
+// Computed in lib/audience-report.js (which takes its connection), so the report worker can run it too.
+const report = (workspaceId, opts) => audienceReport.report(db, workspaceId, opts);
 
 /** Per-minute rows for CSV export. Numbers and names only — nothing else exists to export. */
 function exportRows(workspaceId, { start, end, deviceId = null }) {
