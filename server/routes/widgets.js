@@ -770,7 +770,7 @@ router.get('/:id/bi-token', async (req, res) => {
 });
 
 // Delete widget
-router.delete('/:id', (req, res) => {
+router.delete('/:id', async (req, res) => {
   const widget = checkWidgetWrite(req, res);
   if (!widget) return;
   if (corpMediaRefused(req, res, widget)) return;
@@ -781,6 +781,7 @@ router.delete('/:id', (req, res) => {
    */
   const refusal = require('../lib/release-policy').liveDeleteRefusal(db, { workspaceId: widget.workspace_id, kind: 'widget', id: widget.id, label: widget.name, user: req.user });
   if (refusal) return res.status(403).json({ error: refusal, code: 'review_required' });
+  await require('../lib/detach-plays').detachPlays(db, 'widget_id', widget.id);   // its plays, without stopping every screen
   db.prepare('DELETE FROM widgets WHERE id = ?').run(req.params.id);
   require('../lib/library-folders').forget(db, 'widget', req.params.id);   // #796: where it was filed
   res.json({ success: true });
