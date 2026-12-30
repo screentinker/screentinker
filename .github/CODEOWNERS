@@ -19,3 +19,21 @@
 # CI, release and repository settings.
 /.github/ @screentinker
 /VERSION @screentinker
+
+# The security gate and everything it trusts (docs/security-gate.md). Named one by one, so a later
+# line for another area cannot take them over by accident.
+/server/scripts/security-*.js @screentinker
+/server/scripts/security-*.mjs @screentinker
+/server/scripts/scope-inventory.js @screentinker
+/server/test/security-*.js @screentinker
+/server/test/security-*.json @screentinker
+/server/test/handler-classes.* @screentinker
+/server/test/helpers/write-handlers.js @screentinker
+/server/lib/page-access.js @screentinker
+/server/lib/resource-scope.js @screentinker
+/server/package.json @screentinker
+/scripts/release-gate.js @screentinker
+/scripts/finalize-release.sh @screentinker
+/scripts/bump-version.sh @screentinker
+/ops/ @screentinker
+/docs/security-gate.md @screentinker

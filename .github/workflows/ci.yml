@@ -8,8 +8,10 @@ on:
     # and a config-gated code path no test exercised taking production down. A branch nobody tests
     # is a branch nobody can trust to merge.
     branches: [main, 2.0.0, v3.0]
+  # Every pull request, whatever it targets, and every merge group: "ScreenTinker Security Gate" below is
+  # meant to be a required check, and a required check that never runs is either stuck or not there.
   pull_request:
-    branches: [main, 2.0.0, v3.0]
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -630,3 +632,32 @@ jobs:
   # upgrade-path job. Restore a db created by the previous tagged release, boot
   # the current code against it, and assert migrations complete and /api/status
   # is healthy. Add once a prior release tag exists.
+
+  security:
+    name: CI security checks
+    uses: ./.github/workflows/security-checks.yml
+
+  # ⚠️ THE ONE CHECK TO REQUIRE. The name is contractual: the ruleset, scripts/release-gate.js and
+  # docs/security-gate.md use it, and no other workflow may have a job called this. `if: always()` because a skipped required check counts as passing, and
+  # every job is compared with success: failed, cancelled, skipped and missing are all a no.
+  # Not needed here, on purpose: unit-node-sqlite, whose runtime sometimes aborts on its own (see above).
+  security-gate:
+    name: ScreenTinker Security Gate
+    needs: [security, test, test-floor, smoke, sssp3-native, openapi, licenses, node-pins, android-test, roku]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every required job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          REQUIRED: security test test-floor smoke sssp3-native openapi licenses node-pins android-test roku
+        run: |
+          bad=0
+          for job in $REQUIRED; do
+            result="$(jq -r --arg j "$job" '.[$j].result // "missing"' <<<"$NEEDS")"
+            echo "$job: $result"
+            [ "$result" = success ] || bad=1
+          done
+          exit "$bad"

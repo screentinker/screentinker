@@ -1,0 +1,54 @@
+name: Security checks
+
+# The security gate's own run (server/scripts/security-gate.js, docs/security-gate.md), called by ci.yml
+# for every change and by release.yml for the tag, so a release passes exactly what a pull request passes.
+# Called only: it has no trigger of its own, no secret and a read-only token, so a fork's pull request runs it too.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: npm run security:gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # the baseline is compared with the branch being merged into
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+        working-directory: server
+      # What the scan's list and the gate's own manifest are compared with. A change is compared with what it is
+      # merged into. A tag, a run started by hand and a new branch are compared with the release before,
+      # so what a release drops is seen at the release too. No answer is a failure, never a skipped comparison.
+      - name: Earlier revision to compare with
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          previous_release() { git describe --tags --abbrev=0 --match 'v[0-9]*' "$GITHUB_SHA^"; }
+          case "$EVENT:$GITHUB_REF" in
+            pull_request:*)     base="$PR_BASE" ;;
+            merge_group:*)      base="$QUEUE_BASE" ;;
+            push:refs/heads/*)  base="$BEFORE"; [ -n "${base//0/}" ] || base="$(previous_release)" ;;
+            *)                  base="$(previous_release)" ;;
+          esac
+          if ! git cat-file -e "$base^{commit}"; then
+            echo "::error::The revision to compare with (${base:-none}) is not here. After a forced push, start this workflow by hand."; exit 1
+          fi
+          echo "GATE_BASE_REF=$(git rev-parse "$base^{commit}")" >> "$GITHUB_ENV"
+          echo "comparing with $base"
+      # --expect-sha: the result is about the commit this run was started for, or it is no result.
+      - name: Security gate
+        working-directory: server
+        run: npm run security:gate -- --expect-sha "$GITHUB_SHA" --require-base

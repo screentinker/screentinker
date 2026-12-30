@@ -55,6 +55,8 @@ If you discover a security vulnerability, please report it privately as describe
 - **No user data into HTML without escaping.** Use `textContent`, or wrap every `${...}` in `esc()`. For anything that becomes a URL (`href`, `src`, `location`, `window.open`), escaping is not enough: allow only `http:`/`https:` or build it from a fixed path.
 - **Every server-side fetch of a URL a user, tenant or upstream API supplied goes through `server/lib/ssrf-guard.js`.**
 
+Before you open a pull request, run `cd server && npm run security:gate`: the scan and every security suite, the same as the required CI check (`docs/security-gate.md`).
+
 Run `cd server && node scripts/security-scan.js` to see new findings locally. If one is genuinely safe, put `// security-ok(<rule>): <why it is safe>` on or above the line. The reason is the review record, so make it specific. CI also runs `npm audit` on production dependencies and fails on high or critical.
 
 ### Checked-in binaries

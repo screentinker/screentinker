@@ -62,9 +62,59 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  security:
+    name: Release security checks
+    needs: verify
+    uses: ./.github/workflows/security-checks.yml
+
+  # The jobs a pull request must pass and this workflow does not repeat (Android, Roku, Samsung, the boot test,
+  # licences) already ran in CI for this same commit: this looks up that result, and waits for it, because
+  # the tag is usually pushed together with the commit. Cancelled by a later push to main? Re-run that CI
+  # run, then the failed jobs here (docs/security-gate.md).
+  ci-evidence:
+    name: CI passed for this commit
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read   # read the result of the CI run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/release-gate.js --commit --wait 60
+
+  # Nothing below runs, and scripts/finalize-release.sh signs nothing, unless this job of this run succeeded.
+  # ⚠️ Not the name of the CI check: that one is about a commit on a branch and is what the ruleset
+  # requires. Two jobs of one name on one commit would let either stand for the other.
+  release-verification:
+    name: Release Verification
+    needs: [verify, test, security, ci-evidence]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every required job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          REQUIRED: verify test security ci-evidence
+        run: |
+          bad=0
+          for job in $REQUIRED; do
+            result="$(jq -r --arg j "$job" '.[$j].result // "missing"' <<<"$NEEDS")"
+            echo "$job: $result"
+            [ "$result" = success ] || bad=1
+          done
+          exit "$bad"
+
   artifacts:
     name: Tarball + Tizen .wgt + GitHub Release
-    needs: test
+    needs: release-verification
     runs-on: ubuntu-latest
     permissions:
       contents: write       # create the GitHub Release and upload its assets
@@ -259,22 +309,33 @@ jobs:
           # which also keeps the /releases/latest API pointing at the last stable.
           PRERELEASE_FLAG=""
           [ "${{ steps.ver.outputs.prerelease }}" = "true" ] && PRERELEASE_FLAG="--prerelease"
-          gh release create "${{ steps.ver.outputs.tag }}" \
-            $PRERELEASE_FLAG \
-            --title "ScreenTinker ${{ steps.ver.outputs.tag }}" \
-            --notes-file RELEASE_NOTES.md \
-            "${TARBALL}" \
-            autorun.zip \
-            autorun-server.zip \
-            server-payload.zip \
-            server-payload.json \
-            "screentinker-sbom-${{ steps.ver.outputs.version }}.cdx.json" \
-            tizen/ScreenTinker.wgt \
-            ScreenTinker.ipk \
+          TAG="${{ steps.ver.outputs.tag }}"
+          FILES=(
+            "${TARBALL}"
+            autorun.zip
+            autorun-server.zip
+            server-payload.zip
+            server-payload.json
+            "screentinker-sbom-${{ steps.ver.outputs.version }}.cdx.json"
+            tizen/ScreenTinker.wgt
+            ScreenTinker.ipk
             com.lg.app.signage.ipk
+          )
+          # A re-run of this job (the provenance step below failed) finds its release already there: replace the
+          # files, so what is published is what gets signed. Not once finalize-release.sh has added
+          # its own: their signatures and the complete tarball belong to the files that are there.
+          if HAVE="$(gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null)"; then
+            if grep -qx 'ScreenTinker.apk' <<<"$HAVE"; then
+              echo "::error::$TAG is already finalized; its files are not replaced"; exit 1
+            fi
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" $PRERELEASE_FLAG --title "ScreenTinker $TAG" --notes-file RELEASE_NOTES.md "${FILES[@]}"
+          fi
 
       # ⚠️ AFTER the release is published, so a Sigstore outage cannot block a release: a failure
       # here leaves the release up and this job red, and re-running the job adds the provenance.
+      # finalize-release.sh signs none of these files without it (scripts/release-gate.js --artifact).
       # OpenSSF Scorecard (Signed-Releases) reads it from the uploaded bundle; anyone can verify a
       # file with `gh attestation verify`, which reads the attestation store instead.
       - name: Sign build provenance for the release assets
@@ -303,7 +364,7 @@ jobs:
 
   docker:
     name: Docker image (amd64 + arm64) -> ghcr
-    needs: test
+    needs: release-verification
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -322,6 +383,9 @@ jobs:
             *)   TAGS="${TAGS}"$'\n'"ghcr.io/screentinker/screentinker:latest" ;;
           esac
           { echo "tags<<__EOF__"; printf '%s\n' "$TAGS"; echo "__EOF__"; } >> "$GITHUB_OUTPUT"
+          # What this image was built from. finalize-release.sh adds the players layer only to an image that says
+          # this commit and this run (scripts/release-gate.js --image).
+          { echo "labels<<__EOF__"; echo "org.opencontainers.image.revision=$GITHUB_SHA"; echo "io.screentinker.release.run=$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"; echo "__EOF__"; } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -347,6 +411,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.ver.outputs.tags }}
+          labels: ${{ steps.ver.outputs.labels }}
 
       - name: Pause before retrying the push
         if: steps.push.outcome == 'failure'
@@ -361,6 +426,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.ver.outputs.tags }}
+          labels: ${{ steps.ver.outputs.labels }}
 
   # TODO (deferred): build + sign the Android APK in CI. Requires the release
   # keystore + passwords as encrypted Actions secrets. For now the maintainer

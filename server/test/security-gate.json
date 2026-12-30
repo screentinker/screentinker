@@ -1,0 +1,229 @@
+{
+  "_readme": "The suites the security gate requires, by area, with the number of tests each must run. OWASP ASVS 5.0.0 requirement numbers say what an area is about; they are not a claim that the requirement is met in full. scripts/security-gate.js, docs/security-gate.md.",
+  "areas": [
+    {
+      "id": "scan",
+      "what": "The static scan, the gate itself and the workflows and scripts that depend on it",
+      "asvs": [
+        "15.2.1",
+        "1.2.1",
+        "1.2.4",
+        "1.2.5"
+      ],
+      "suites": {
+        "security-static.test.js": 20,
+        "security-gate.test.js": 31
+      }
+    },
+    {
+      "id": "rendering",
+      "what": "What a screen, a person or a file supplies is shown as text, in the dashboard, in slides and on the player",
+      "asvs": [
+        "1.2.1",
+        "1.2.3",
+        "3.2.2",
+        "3.4.3"
+      ],
+      "suites": {
+        "xss-sinks.test.js": 8,
+        "dashboard-stored-xss-sinks.test.js": 9,
+        "inline-handlers-under-dashboard-csp.test.js": 3,
+        "player-preview-banner-xss.test.js": 2,
+        "kiosk-page-xss.test.js": 5,
+        "widget-render-xss.test.js": 21,
+        "slide-condition-markup.test.js": 27,
+        "slide-deck-stored-xss.test.js": 12,
+        "slide-render.test.js": 26,
+        "brand-name-plain-text.test.js": 4,
+        "pairing-code-format.test.js": 8,
+        "screenshot-persist-path.test.js": 2,
+        "security-boundaries.test.js": 13,
+        "device-owner-qr-origin.test.js": 3,
+        "news-feed-widget-reference.test.js": 3,
+        "embedded-base-address.test.js": 2,
+        "slide-tap-remote.test.js": 8,
+        "slide-tap-srcdoc.test.js": 6,
+        "slide-idle-carry.test.js": 5,
+        "slide-media-offline-e2e.test.js": 1,
+        "tizen-slide-cache.test.js": 29
+      }
+    },
+    {
+      "id": "authorization",
+      "what": "Who may do what, asked at the server",
+      "asvs": [
+        "8.2.1",
+        "8.3.1",
+        "2.2.2"
+      ],
+      "suites": {
+        "handler-classes.test.js": 3,
+        "ai-write-access.test.js": 10,
+        "viewer-write-gates.test.js": 8,
+        "viewer-create-gates.test.js": 3,
+        "page-access.test.js": 7,
+        "page-access-readonly.test.js": 10,
+        "member-groups-e2e.test.js": 7,
+        "member-groups-readonly-e2e.test.js": 7,
+        "member-groups-readonly-xws.test.js": 2,
+        "member-groups-zapier-agency.test.js": 5,
+        "admin-only-commands.test.js": 5,
+        "shell-output-admins-only.test.js": 1,
+        "http-result-admin-only.test.js": 3,
+        "talk-write-access.test.js": 4,
+        "device-credentials-by-role.test.js": 5,
+        "device-secrets-for-tokens.test.js": 10,
+        "device-controls-hidden.test.js": 65,
+        "wall-sync-leader-only.test.js": 1,
+        "admin-users.test.js": 29,
+        "api.test.js": 118,
+        "stripe-checkout-owner-only.test.js": 18,
+        "org-payment.test.js": 18,
+        "ai-credits.test.js": 31,
+        "screen-share-multi.test.js": 9,
+        "recording-link-access.test.js": 9
+      }
+    },
+    {
+      "id": "scoped-roles",
+      "what": "A person limited to some folders and playlists stays inside them",
+      "asvs": [
+        "8.2.2",
+        "8.2.3"
+      ],
+      "suites": {
+        "scoped-roles-classification.test.js": 5,
+        "scoped-roles-bypass.test.js": 25,
+        "scoped-roles-e2e.test.js": 17,
+        "scoped-roles-inprocess.test.js": 5,
+        "scoped-roles-replica.test.js": 4,
+        "scoped-roles-frontend.test.js": 8
+      }
+    },
+    {
+      "id": "tenancy",
+      "what": "One organization or workspace never reaches another",
+      "asvs": [
+        "8.4.1",
+        "8.2.2"
+      ],
+      "suites": {
+        "storage-object-scope.test.js": 23,
+        "cross-tenant-404-sweep.test.js": 7,
+        "cross-tenant-404-sweep-devices.test.js": 12,
+        "cross-tenant-404-public-content.test.js": 4,
+        "widget-cross-tenant-404.test.js": 5,
+        "data-sources-tenancy.test.js": 7,
+        "kiosk-page-tenant.test.js": 8,
+        "slide-image-scope.test.js": 8,
+        "slide-deck-delete-tenant.test.js": 9,
+        "content-subtitles.test.js": 4,
+        "content-file-refcount.test.js": 9,
+        "agency-scope.test.js": 1,
+        "mesh-hub-api.test.js": 18
+      }
+    },
+    {
+      "id": "approval",
+      "what": "Nothing goes live past a review that the workspace requires",
+      "asvs": [
+        "2.3.1",
+        "2.3.5"
+      ],
+      "suites": {
+        "import-approval.test.js": 5,
+        "approvals-history.test.js": 33,
+        "approval-live-delete.test.js": 6,
+        "approval-nested-child-draft.test.js": 32,
+        "approval-reviewer-gap.test.js": 8,
+        "kiosk-edit-approval.test.js": 4,
+        "schedule-edit-approval.test.js": 2
+      }
+    },
+    {
+      "id": "isolation",
+      "what": "Active content runs in a sandbox, and no tenant setting relaxes it on a hosted server",
+      "asvs": [
+        "3.2.1",
+        "3.5.4"
+      ],
+      "suites": {
+        "widget-isolation-hosted.test.js": 7,
+        "widget-sandbox-isolation-setting.test.js": 3,
+        "widget-sandbox-ui-guardrails.test.js": 2,
+        "widget-sssp3-linked-template-csp.test.js": 1,
+        "bundle-sandbox-csp.test.js": 2,
+        "bundle-inline-dos.test.js": 12,
+        "templates-security-api.test.js": 31,
+        "templates-security-crypto.test.js": 46,
+        "templates-sandbox-browser.test.js": 8,
+        "sssp3-fit-rendition-security.test.js": 21
+      }
+    },
+    {
+      "id": "sessions",
+      "what": "Sessions, tickets, pairing and enrolment credentials",
+      "asvs": [
+        "7.4.1",
+        "6.5.1",
+        "6.3.1",
+        "14.2.1",
+        "16.2.5"
+      ],
+      "suites": {
+        "session-token-resolution.test.js": 8,
+        "session-revoke-sockets-e2e.test.js": 1,
+        "export-ticket.test.js": 3,
+        "screenshot-url-no-token.test.js": 4,
+        "trigger-get-not-logged.test.js": 4,
+        "auth-me-password-lockout.test.js": 3,
+        "pair-lockout.test.js": 6,
+        "pair-lockout-keys.test.js": 6,
+        "pairing-race.test.js": 4,
+        "token-pair-827.test.js": 9,
+        "enrol-key.test.js": 16,
+        "enrol-key-integration.test.js": 15,
+        "simple-home-live-preview.test.js": 5
+      }
+    },
+    {
+      "id": "outbound",
+      "what": "Every address the server connects to is vetted when it is used, and costs are bounded",
+      "asvs": [
+        "1.3.6",
+        "13.2.4",
+        "2.4.1"
+      ],
+      "suites": {
+        "ssrf-guard.test.js": 19,
+        "ssrf-redirect-strip.test.js": 3,
+        "ai-ssrf.test.js": 6,
+        "ai-outbound-hops.test.js": 4,
+        "ai-model-discovery.test.js": 24,
+        "ai-model-discovery-hosted.test.js": 2,
+        "ai-timeout.test.js": 18,
+        "ai-design.test.js": 7,
+        "image-gen-size-retry.test.js": 12,
+        "private-ai.test.js": 20,
+        "embedded-render-ssrf.test.js": 3,
+        "brightsign-update-url-policy.test.js": 19,
+        "brightsign-package.test.js": 15,
+        "remote-input-rate-limit.test.js": 1,
+        "command-queue-size-caps.test.js": 5
+      }
+    },
+    {
+      "id": "hardening",
+      "what": "Regressions of earlier security passes",
+      "asvs": [
+        "15.2.2",
+        "16.5.1"
+      ],
+      "suites": {
+        "security-fixes.test.js": 4,
+        "security-v3-hardening.test.js": 6
+      }
+    }
+  ],
+  "exceptions": []
+}

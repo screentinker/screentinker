@@ -43,12 +43,23 @@ jobs:
           APP: ${{ matrix.app }}
         run: scripts/ios-testflight.sh "$APP"
 
+  security:
+    if: github.event_name == 'workflow_dispatch'
+    name: TestFlight security checks
+    uses: ./.github/workflows/security-checks.yml
+
+  # Without a status function in `if`, this job is skipped unless the checks succeeded. The upload script asks
+  # for the CI result of this commit as well (scripts/release-gate.js --commit).
   testflight:
     if: github.event_name == 'workflow_dispatch'
+    needs: security
     name: TestFlight upload (${{ matrix.app }})
     runs-on: macos-15
     timeout-minutes: 60
     environment: testflight
+    permissions:
+      contents: read
+      actions: read   # read the CI result of this commit
     concurrency:
       group: testflight-${{ matrix.app }}
       cancel-in-progress: false
@@ -67,6 +78,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
             [ -n "${!v}" ] || { echo "::error::Secret $v is missing from the testflight environment (docs/ios-testflight.md)"; exit 1; }

@@ -185,6 +185,10 @@ test('one share on two screens: one leg per screen, one share id, each screen to
   assert.equal(st.body.session.share_id, r.body.share_id);
   assert.equal(st.body.session.screens, 2);
   assert.equal(st.body.max_targets, 3);
+  // Someone who may only look, or is from another workspace, cannot stop it.
+  assert.equal((await call('viewer', 'DELETE', `/api/screen-share/shares/${r.body.share_id}`)).status, 403);
+  assert.equal((await call('outsider', 'DELETE', `/api/screen-share/shares/${r.body.share_id}`)).status, 404);
+  assert.equal((await call('viewer', 'GET', `/api/screen-share/devices/${D.B.id}`)).body.session.share_id, r.body.share_id, 'it is still up');
   // Audit: one start row per screen, all naming the share.
   const rows = all("SELECT details FROM activity_log WHERE action = 'screen_share.start'").map((x) => JSON.parse(x.details || '{}'));
   assert.equal(rows.filter((d) => d.share_id === r.body.share_id).length, 2);
