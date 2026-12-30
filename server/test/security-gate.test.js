@@ -470,3 +470,14 @@ test('a checkout with a file changed, deleted, added, hidden or ignored in a bui
   }
   put('server/a.js', '2\n'); g('commit', '-qam', 'two'); no(/this checkout is/, good());
 });
+
+test('the files finalize-release.sh makes in the checkout are ones its own check does not refuse', () => {
+  // 3.6.0: ScreenTinker.apk.version was not ignored, so the script stopped on a file it had just written.
+  const root = require('node:path').join(__dirname, '..', '..');
+  const script = require('node:fs').readFileSync(`${root}/scripts/finalize-release.sh`, 'utf8');
+  const made = /^cleanup\(\) \{.*?rm -f ([^;]+);/m.exec(script)[1].replace(/\$VERSION/g, '9.9.9').split(/\s+/)
+    .map((f) => f.replace(/"/g, '')).filter((f) => f && !f.includes('$'));
+  assert.ok(made.includes('ScreenTinker.apk.version') && made.includes('screentinker-9.9.9.built-from.json'), made.join(' '));
+  const seen = made.filter((f) => require('node:child_process').spawnSync('git', ['check-ignore', '-q', '--no-index', f], { cwd: root }).status !== 0);
+  assert.deepEqual(seen, []);
+});

@@ -35,6 +35,10 @@ android/app/build/
 android/local.properties
 android/release-key.jks
 *.apk
+# Made by scripts/finalize-release.sh in the release checkout; its own check refuses files git can see.
+/ScreenTinker.apk.version
+/screentinker-*.built-from.json
+/screentinker-roku.zip
 *.aab
 *.wgt
 *.tar.gz
