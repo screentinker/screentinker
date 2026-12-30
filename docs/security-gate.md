@@ -97,7 +97,7 @@ else can grant it:
 | An AI server on the LAN | the operator, one exact host | that host only, metadata addresses never | `private-ai`, `ai-outbound-hops` |
 | Ordinary files in a connected bucket | whoever connected it, by sharing the profile | the people the profile is shared with; never media ScreenTinker stored there | `storage-object-scope` |
 | Media ScreenTinker stored in a bucket | nobody has to: it follows the owner | a workspace admin their workspace, an organization admin their organization, on every kind of profile | `storage-object-scope` |
-| A recording's download link works without signing in | a member who may see the workspace's recordings | one recording, one minute, nothing without the file ([details](broadcast-docker.md#notes)) | `recording-link-access` |
+| A recording's download link works without signing in | a member who may see the workspace's recordings | one recording, one minute, only in the browser and on the network it was made in, nothing without the file ([details](broadcast-docker.md#notes)) | `recording-link-access` |
 | Commands that reach past the player | a workspace admin | editors and viewers are refused | `admin-only-commands` |
 
 ## Merging
