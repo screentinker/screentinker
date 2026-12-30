@@ -49,6 +49,7 @@
   "demo": "Demo",
   "not_configured": "HolidayTinker: paste a display code from Plugins > HolidayTinker > Screens into this widget.",
   "unavailable": "This display is not available right now.",
+  "off_network": "This screen's network is not trusted by this site. A workspace admin can add it under Settings, Trusted networks. If the server is behind a reverse proxy, it also needs VIEW_TRUSTED_PROXIES.",
   "loading": "Getting ready...",
   "np_title": "NORTH POLE OPERATIONS",
   "np_simulated": "A playful holiday simulation",

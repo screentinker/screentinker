@@ -1138,7 +1138,7 @@ function stopAudio() {
 /* ---------------------------------------------------------------- the controller */
 
 function desired() {
-  if (NET.revoked && !CFG.preview) return { scene: 'unavailable', key: 'unavailable' };
+  if (NET.revoked && !CFG.preview) return { scene: 'unavailable', offNetwork: NET.offNetwork, key: NET.offNetwork ? 'unavailable|network' : 'unavailable' };
   var e = exp(), forced = CFG.scene && CFG.scene !== 'auto' ? CFG.scene : null;
   var a = forced ? { scene: forced, theme: null, since: null, sections: null } : TM.activeScene(e, now(), offsetMin());
   if (forced === 'demo' || a.scene === 'demo') {
@@ -1158,7 +1158,7 @@ function desired() {
 
 function build(d) {
   var name = d.scene;
-  if (name === 'unavailable') return { bg: function () { return backgroundFor('classic'); }, mount: function (r) { var s = el('div', 'scene'), m = el('div', 'main center'); m.appendChild(el('div', 'sub muted', str('unavailable'))); s.appendChild(m); r.appendChild(s); }, second: function () {}, update: function () {}, unmount: function () {} };
+  if (name === 'unavailable') return { bg: function () { return backgroundFor('classic'); }, mount: function (r) { var s = el('div', 'scene'), m = el('div', 'main center'); m.appendChild(el('div', 'sub muted', str(d.offNetwork ? 'off_network' : 'unavailable'))); s.appendChild(m); r.appendChild(s); }, second: function () {}, update: function () {}, unmount: function () {} };
   if (name === 'arrival') return SCENES.northpole();
   if (name === 'delivery') return SCENES.morning(0);
   if (name === 'reveal') return SCENES.morning(0);

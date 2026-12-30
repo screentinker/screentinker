@@ -38,6 +38,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 let srv, base, browser, store, svc, codes, expId;
 const feedRequests = [];
+let refusal = null;   // [status, body]: what the screen's poll gets instead of the feed
 
 function world() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ht-browser-'));
@@ -60,6 +61,7 @@ function handler(req, res) {
   }
   if (u.pathname === '/api/plugin-kiosk/holidaytinker/display') {
     feedRequests.push(u.searchParams.get('mem_after'));
+    if (refusal) { res.writeHead(refusal[0], { 'Content-Type': 'application/json' }); return res.end(refusal[1]); }
     const s = store.load(WS);
     const e = s.experiences.find((x) => x.id === expId);
     const body = F.display(s, e, PACKS.get(e.pack), Date.now(), svc.codesFor, { memAfter: u.searchParams.get('mem_after') });
@@ -144,6 +146,34 @@ describe('HolidayTinker screen engine in a browser', { skip: SKIP }, () => {
     });
     await page.close();
     assert.ok(lit > 50, `the moving layer (flames, logs glow, sparks) has paint: ${lit} sampled pixels`);
+  });
+
+  test('#1319: a refused network says so on the screen; every other refusal keeps the plain text; both recover', async () => {
+    world();
+    const page = await open('holidaytinker-experience', {}, { scene: 'countdown' });
+    const text = () => page.evaluate(() => document.getElementById('stage').innerText);
+    // Settled: the wanted text alone. While one scene fades into the next, both are on the stage.
+    const until = async (re, not, why) => {
+      let t = '';
+      for (let i = 0; i < 160; i++) { t = await text(); if (re.test(t) && !not.test(t)) return t; await sleep(50); }
+      assert.fail(`${why}: ${t.slice(0, 200)}`);
+    };
+    const NETWORK = /Trusted networks/, PLAIN = /This display is not available right now/;
+    try {
+      refusal = [403, JSON.stringify({ error: 'x', code: 'network_not_allowed' })];
+      const t = await until(NETWORK, PLAIN, 'network refused');
+      assert.match(t, /VIEW_TRUSTED_PROXIES/, 'and hints at the reverse proxy');
+      // The same scene, another reason: the text has to change without a reload, both ways.
+      for (const other of [[401, '{"error":"Unauthorized"}'], [403, '{"error":"no"}'], [403, 'not json'], [404, '{"code":"network_not_allowed"}']]) {
+        refusal = other;
+        await until(PLAIN, NETWORK, String(other));
+        refusal = [403, JSON.stringify({ code: 'network_not_allowed' })];
+        await until(NETWORK, PLAIN, 'refused again');
+      }
+      refusal = null;
+      for (let i = 0; i < 160 && (NETWORK.test(await text()) || PLAIN.test(await text())); i++) await sleep(50);
+      assert.equal(NETWORK.test(await text()) || PLAIN.test(await text()), false, 'back to the scene once the network is trusted');
+    } finally { refusal = null; await page.close(); }
   });
 
   test('C4 and stability: quick scene changes leave one scene; timers and listeners stay bounded', async () => {
