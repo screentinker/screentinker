@@ -66,6 +66,10 @@ def packaged():
     return bool(getattr(sys, "frozen", False))
 
 
+def input_pin(pin, active_low):
+    raise FileNotFoundError("no GPIO header")
+
+
 def extra_capabilities(brightness_supported):
     caps = []
     if brightness_supported:

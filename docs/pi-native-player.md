@@ -251,3 +251,20 @@ The player declares `audience.camera` only when the optional audience-counting a
 and a USB webcam is present. The add-on is OpenCV and the YuNet face model, chosen at install time
 and off by default. It counts with the same rules and wire format as Android (`device:audience`,
 acked by `device:audience-ack`). See [audience-counting.md](audience-counting.md#the-add-on-for-raspberry-pi-and-windows).
+
+## Presence sensor (#1311)
+
+A sensor with a digital output, on the 40-pin header: 3.3 V or 5 V, ground, and its output on a free GPIO. **The output must not be
+above 3.3 V** (the common HC-SR501 PIR and LD2410 mmWave modules give 3.3 V, also when fed with 5 V). Then choose the pin and the
+minutes on the screen's **Controls** tab.
+
+- The minutes start when the sensor says the room is empty. An mmWave sensor keeps its output on for somebody who sits still; a PIR
+  only gives pulses, so give it more minutes.
+- Nothing lights the screen in an "off" window of its power schedule, or after somebody switched it off by hand (until it is switched
+  on again, or the schedule does).
+- An alert, a call or a shared screen counts as somebody being there.
+- If the sensor cannot be read the screen stays on, and the Controls tab says why. The pin can belong to one program only: with a
+  player on each of two TVs, wire the sensor's output to two pins and give each player its own.
+- The status screen uses GPIO 8, 9, 10, 11, 18, 24 and 25.
+- The setting is kept on the player and works with the network down. Command: `set_presence_sensor`, capability
+  `display.presence_sensor`.
