@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const config = require('../config');
+const { readEntrySync } = require('./apk-version');
 
 function candidates() {
   return [
@@ -38,9 +39,14 @@ function candidates() {
  * OM55B / SSSP v6, where it had to be patched by hand for every build to keep panels updating.
  * The same silent shape as the <size> unit bug in #329, and it shipped in the same file.
  *
- * Derived from the app version rather than counted: no state to keep, identical in CI and on a
+ * Derived from the version rather than counted: no state to keep, identical in CI and on a
  * workstation, and it reads back (2.0.8 -> 20008, 1.9.40 -> 10940). Monotonic while minor and
  * patch stay under 100.
+ *
+ * ⚠️ THE VERSION IS THE ONE INSIDE THE FILE, not the server's. The signed package is made by hand and
+ * stays put while the server moves on: production served a signed 2.5.1 as 30600. Panels then
+ * installed the same package again after every server update, and one that had recorded 30600 would
+ * refuse the real 3.6.0 when it came. The server's own version is only for a file we cannot read.
  *
  * TIZEN_WGT_VER stays as the escape hatch for an operator hosting a differently-versioned signed
  * build, but it must now BE the integer, and an unparseable one is refused rather than passed to a
@@ -54,10 +60,11 @@ function ssspVer(semver) {
   return major * 10000 + minor * 100 + patch;
 }
 
+let overridden = false;
 const VERSION = (() => {
   const override = process.env.TIZEN_WGT_VER;
   if (override !== undefined && override !== '') {
-    if (/^\d+$/.test(override.trim())) return Number(override.trim());
+    if (/^\d+$/.test(override.trim())) { overridden = true; return Number(override.trim()); }
     console.warn(`[tizen] ignoring TIZEN_WGT_VER="${override}": <ver> must be a positive integer`);
   }
   let v = null;
@@ -66,17 +73,33 @@ const VERSION = (() => {
   return v === null ? 1 : v;
 })();
 
-let cache = { path: null, exists: false, size: 0, mtime: 0, version: VERSION };
+/** The release a .wgt says it is, from the <widget version="..."> of its config.xml, or null. Never throws. */
+function readWgtVersion(file) {
+  try {
+    const xml = readEntrySync(file, 'config.xml').toString('utf8').replace(/<!--[\s\S]*?-->/g, '');
+    const tag = /<widget\b[^>]*>/.exec(xml)[0];
+    return /\sversion\s*=\s*["'](\d+\.\d+\.\d+)["']/.exec(tag)[1];
+  } catch (_) { return null; }
+}
+
+const NONE = { path: null, exists: false, size: 0, mtime: 0, version: VERSION, release: null };
+let cache = NONE;
 
 function refresh() {
   for (const p of candidates()) {
     try {
       const st = fs.statSync(p);
-      cache = { path: p, exists: true, size: st.size, mtime: st.mtimeMs, version: VERSION };
+      // Read the file again only when it changed: this runs on a timer.
+      if (cache.path === p && cache.size === st.size && cache.mtime === st.mtimeMs) return cache;
+      const release = readWgtVersion(p);
+      const inside = ssspVer(release);
+      if (inside === null) console.warn(`[tizen] cannot read a version in ${p}; advertising the server's`);
+      else if (inside !== VERSION && !overridden) console.log(`[tizen] serving a ${release} .wgt from ${p}, and advertising it as that`);
+      cache = { path: p, exists: true, size: st.size, mtime: st.mtimeMs, version: overridden || inside === null ? VERSION : inside, release };
       return cache;
     } catch (_) { /* next candidate */ }
   }
-  cache = { path: null, exists: false, size: 0, mtime: 0, version: VERSION };
+  cache = NONE;
   return cache;
 }
 
@@ -115,4 +138,4 @@ function ssspConfigXml(wgt = cache) {
 `;
 }
 
-module.exports = { ssspVer, start, refresh, get, ssspConfigXml, sizeKb, candidates, WIDGET_NAME: 'ScreenTinker' };
+module.exports = { ssspVer, readWgtVersion, start, refresh, get, ssspConfigXml, sizeKb, candidates, WIDGET_NAME: 'ScreenTinker' };

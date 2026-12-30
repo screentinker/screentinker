@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Samsung
+
+- The server tells a Samsung panel the version inside the app package it hands out, not the server's own.
+  With an older signed package in place, panels installed the same app again after every server update,
+  and could then skip the real new version.
+
 ## 3.6.0
 
 3.6.0 makes the server steadier under load and safer by default. Reports and large deletes no longer
