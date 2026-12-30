@@ -81,13 +81,15 @@ the group can look but not change anything. The server is the boundary, not the 
   stock media, ONVIF cameras and the import from another CMS, and Screens (`dashboard`) owns
   `/api/devices`, `/api/groups`, assignments, picture in picture, power schedules, Wi-Fi, LED settings,
   pairing, screen verification and screen share.
-- Three mounts are split by their first path segment (`WRITE_BY_SEGMENT`; the segment is decoded and
+- These mounts are split by their first path segment (`WRITE_BY_SEGMENT`; the segment is decoded and
   lower-cased first, so `%63ontent` and `Content` count as `content`): version history
   (`/api/revisions/<type>/...`, so restoring a playlist is Playlists and restoring content is Content),
   library folders (`/api/library-folders/<kind>/...`) and the private AI (`/api/ai/private`: translating
   signs and approving, editing or deleting translations is Slides, a screen's language under `screens/`
   is Screens). A segment that is not listed is not gated; on the private AI those are its admin-only
-  settings, test, allowed hosts and policy, and `starter`, which only returns proposals.
+  settings, test, allowed hosts and policy, and `starter`, which only returns proposals. On `/api/ai` and
+  `/api/ai/hosted` the tools that save a picture to the library (`generate-background`,
+  `generate-layered`, hosted `generate`) are Content; the others answer with a design and save nothing.
 - The workspace import (`POST /api/status/import`) is mounted at app level, outside the tenant
   routers, so the write gate never sees it. It checks for itself: when any area it writes (Screens,
   Content, Kiosk, Widgets, Layouts, Playlists, Schedule, Walls, Alerts, Settings) is view only or
@@ -122,7 +124,6 @@ Mounts no area owns the writes of (`WRITE_UNGATED`, each with its reason in the 
 | --- | --- |
 | `/api/member-groups` | the groups themselves: workspace admins only, and an admin always keeps Members |
 | `/api/teams` | disabled, every method answers 503 |
-| `/api/ai`, `/api/ai/hosted` | AI tools used from several editors; what they make is saved through the owning area |
 | `/api/news-feeds` | its POSTs are previews that change nothing |
 | `/api/plugin-submissions`, `/api/plugin-pages` | plugins (see below); the pages list is read only |
 | `/api/zapier` | its actions change several areas, so each one checks its own: the data action is Data sources, the emergency and playlist actions are Screens, the trigger action is Triggers, subscribing and unsubscribing is Automation (403 `area_read_only` with that area) |

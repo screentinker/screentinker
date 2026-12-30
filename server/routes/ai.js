@@ -1221,6 +1221,8 @@ async function generateAndIngest({ row, prompt, width, height, name, userId, wor
 }
 
 router.post('/generate-background', async (req, res) => {
+  // Before anything else: it spends the workspace's image provider and saves a file to its library.
+  if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
   const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 500);
   if (!prompt) return res.status(400).json({ error: 'Prompt required' });
 
