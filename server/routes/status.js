@@ -1187,6 +1187,7 @@ function importSlideDecks(data, { userId, workspaceId, idMap, stats, followSlugs
         JSON.stringify(pub), JSON.stringify(mappedVariants), typeof d.published_aspect === 'string' ? d.published_aspect.slice(0, 20) : null, d.created_at || ts, ts);
     stats.slide_decks = (stats.slide_decks || 0) + 1;
   }
+  const needsReview = require('../lib/release-policy').approvalRequired(db, workspaceId);
   for (const t of (Array.isArray(data.sign_translations) ? data.sign_translations : [])) {
     if (!t || typeof t !== 'object' || !deckMap[t.source_deck_id]) continue;
     const lang = String(t.lang || '').slice(0, 20);
@@ -1196,11 +1197,18 @@ function importSlideDecks(data, { userId, workspaceId, idMap, stats, followSlugs
     const mappedWm = {};
     for (const [a, b] of Object.entries(wm && typeof wm === 'object' ? wm : {})) if (idMap.widgets[a] && idMap.widgets[b]) mappedWm[idMap.widgets[a]] = idMap.widgets[b];
     const ts = Math.floor(Date.now() / 1000);
+    /*
+     * An approved translation changes what a screen set to its language shows, with no playlist
+     * publish, so where review is required only a reviewer or an admin approves one (routes/
+     * ai-private.js). The file's "approved" is not that: here it is a draft, and its widgets are not
+     * used until it is approved.
+     */
     db.prepare(`INSERT OR IGNORE INTO sign_translations (id, workspace_id, source_deck_id, lang, status, doc, notes, widget_map, created_by, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(uuid.v4(), workspaceId, deckMap[t.source_deck_id], lang, t.status === 'approved' ? 'approved' : 'draft', JSON.stringify(mapDoc(t.doc)),
-        typeof t.notes === 'string' ? t.notes : '[]', JSON.stringify(mappedWm), userId, t.created_at || ts, ts);
+      .run(uuid.v4(), workspaceId, deckMap[t.source_deck_id], lang, t.status === 'approved' && !needsReview ? 'approved' : 'draft', JSON.stringify(mapDoc(t.doc)),
+        typeof t.notes === 'string' ? t.notes : '[]', JSON.stringify(needsReview ? {} : mappedWm), userId, t.created_at || ts, ts);
     stats.sign_translations = (stats.sign_translations || 0) + 1;
+    if (needsReview && t.status === 'approved') stats.sign_translations_held = (stats.sign_translations_held || 0) + 1;
   }
 }
 
@@ -1231,11 +1239,18 @@ function importGroupSettings(g, groupId, { idMap, canAdmin }) {
  * workspace uses to rebuild a release (publishPlaylist fromPublishedStructure). The device-facing
  * snapshot is then built here from this server's rows, never copied from the file. A smart playlist
  * is published from its rules; an older export with no structure from its imported rows.
- * Returns { done, failed }.
+ *
+ * ⚠️ NOT IN A WORKSPACE THAT REQUIRES APPROVAL. "Published" in the file is a decision made in another
+ * workspace, or typed into a file. publishPlaylist is the last step AFTER the approval gate
+ * (lib/release-policy.js), so calling it here put the file's playlists on screens nobody here had
+ * reviewed. They stay the drafts the import wrote, for everyone, admins included, as a publish by
+ * hand would (lib/releases.js releasePlaylist): submit, approve, publish.
+ * Returns { done, failed, held }.
  */
 function republishImported(list, req) {
   let done = 0, failed = 0;
-  if (!list.length) return { done, failed };
+  if (!list.length) return { done, failed, held: 0 };
+  if (require('../lib/release-policy').approvalRequired(db, req.importAuth.workspaceId)) return { done, failed, held: list.length };
   const playlists = require('./playlists');
   const io = req.app && req.app.get('io');
   const order = (v) => (['shuffle', 'weighted', 'sequential'].includes(String(v || '').toLowerCase()) ? String(v).toLowerCase() : 'sequential');
@@ -1265,7 +1280,7 @@ function republishImported(list, req) {
       try { db.prepare("UPDATE playlists SET status = 'draft', published_snapshot = NULL, published_structure = NULL WHERE id = ? AND published_snapshot = '[]'").run(p.id); } catch (_) { /* left as is */ }
     }
   }
-  return { done, failed };
+  return { done, failed, held: 0 };
 }
 
 async function handleImport(req, res) {
@@ -2067,7 +2082,9 @@ async function handleImport(req, res) {
         stats.files_restored ? `${stats.files_restored} content files restored from export.` : 'File-based content needs to be re-uploaded. Remote URL content works immediately.',
         'All IDs have been regenerated to avoid conflicts.',
         ...(republished.done ? [`${republished.done} playlist(s) were published as they were on the old server.`] : []),
-        ...(drafts > 0 ? [`${drafts} playlist(s) arrived as drafts (they were not published in the export, or the export is from an older version): publish each one in Playlists before its screens can play it.`] : []),
+        ...(republished.held ? [`This workspace requires approval, so nothing imported was published. ${republished.held} playlist(s) that were published on the old server are drafts here: submit each one for review, and publish it once it is approved.`] : []),
+        ...(stats.sign_translations_held ? [`${stats.sign_translations_held} slide translation(s) that were approved on the old server are drafts here. They are not submitted: a reviewer or an admin approves each one in Slides, and until then screens show the original words.`] : []),
+        ...(drafts > 0 && !republished.held ? [`${drafts} playlist(s) arrived as drafts (they were not published in the export, or the export is from an older version): publish each one in Playlists before its screens can play it.`] : []),
         ...(republished.failed ? [`${republished.failed} playlist(s) could not be published automatically: publish them in Playlists.`] : []),
         ...(stats.data_sources_need_credentials ? [`${stats.data_sources_need_credentials} data source(s) need their credentials entered again (exports never carry passwords or keys): open Data sources and edit each one.`] : []),
         ...(Object.keys(slugMap).length ? [`${Object.keys(slugMap).length} data source(s) got a new short name because this workspace already used theirs; the imported slides and widgets follow it.`] : []),
