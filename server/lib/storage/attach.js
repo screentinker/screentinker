@@ -7,6 +7,7 @@ const config = require('../../config');
 const { db } = require('../../db/database');
 const storage = require('./index');
 const locations = require('./locations');
+const objectScope = require('./object-scope');
 const { checkEndpoint } = require('./endpoint-guard');
 const { StorageError, StorageRefusedError } = require('./errors');
 const { sniffMime, MIME_TO_EXT, SNIFF_BYTES } = require('../upload-sniff');
@@ -25,6 +26,9 @@ const { sniffMime, MIME_TO_EXT, SNIFF_BYTES } = require('../upload-sniff');
  *              path (sniff, bundle validation, ffprobe, thumbnail, digest), so a copied object is
  *              indistinguishable from an upload.
  */
+
+// One sentence for a missing key and for one that is not the caller's: they must not be told apart.
+const NO_SUCH_OBJECT = 'The object does not exist.';
 
 const REF_ACCEPT = new Set(Object.keys(MIME_TO_EXT).filter((m) => m !== 'application/zip'));
 const EXT_TO_MIME = Object.fromEntries(Object.entries(MIME_TO_EXT).map(([m, e]) => [e, m]));
@@ -74,17 +78,26 @@ async function testConnection(profile) {
   }
 }
 
-/** One page of a prefix. Folders via the delimiter. Page size capped at 200. */
-async function listObjects(profile, { prefix = '', cursor = null, limit = 200 } = {}) {
-  const p = String(prefix || '');
-  if (p) storage.assertSafeKey(p.replace(/\/$/, '') || 'x');
+/**
+ * One page of a prefix. Folders via the delimiter. Page size capped at 200.
+ * `who` (from the session) decides what is in it: lib/storage/object-scope.js. A folder outside the
+ * caller's scope is answered as an empty one, without asking the bucket.
+ */
+async function listObjects(profile, who, { prefix = '', cursor = null, limit = 200 } = {}) {
+  const asked = String(prefix || '');
+  if (asked) storage.assertSafeKey(asked.replace(/\/$/, '') || 'x');
+  const scope = objectScope.scopeFor(profile, who);
+  const p = scope.clamp(asked);
+  if (p === null) return { prefix: asked, root: scope.root, folders: [], objects: [], cursor: null };
+  const from = objectScope.openCursor(cursor, profile, p, scope, who);
   await vetProfileEndpoint(profile);
-  const out = await storage.backendFor(profile).list(p, { cursor: cursor || null, limit: Math.min(200, Math.max(1, Number(limit) || 200)), delimiter: '/' });
+  const out = await storage.backendFor(profile).list(p, { cursor: from, limit: Math.min(200, Math.max(1, Number(limit) || 200)), delimiter: '/' });
   return {
     prefix: p,
-    folders: out.prefixes,
-    objects: out.items.map((o) => ({ ...o, importable: !!guessMime(o.key), st_internal: /^st\//.test(o.key) })),
-    cursor: out.cursor,
+    root: scope.root,
+    folders: out.prefixes.filter(scope.allows),
+    objects: out.items.filter((o) => scope.allows(o.key)).map((o) => ({ ...o, importable: !!guessMime(o.key), st_internal: /^st\//.test(o.key) })),
+    cursor: objectScope.sealCursor(out.cursor, profile, p, scope, who),
   };
 }
 
@@ -104,17 +117,21 @@ async function sniffRemote(profile, key) {
 /**
  * Import keys into a workspace. Returns { imported: [rows], errors: [{key, error}] }.
  * reference: never put, never delete — only head + a ranged get.
+ * `who` as in listObjects: a key outside the caller's scope answers like a missing one, and nothing
+ * is asked of the bucket or written here.
  */
-async function importKeys(profile, { keys, mode, workspaceId, userId, folderId = null }) {
+async function importKeys(profile, who, { keys, mode, workspaceId, userId, folderId = null }) {
   if (!Array.isArray(keys) || !keys.length) throw Object.assign(new StorageRefusedError('No keys to import.'), { status: 400 });
   if (keys.length > 200) throw Object.assign(new StorageRefusedError('Import at most 200 keys at a time.'), { status: 400 });
   if (mode !== 'reference' && mode !== 'copy') throw Object.assign(new StorageRefusedError('mode must be "reference" or "copy".'), { status: 400 });
   await vetProfileEndpoint(profile);
+  const scope = objectScope.scopeFor(profile, who);
   const imported = [], errors = [];
   for (const raw of keys) {
     let key;
     try { key = storage.assertSafeKey(raw); }
     catch (e) { errors.push({ key: String(raw).slice(0, 200), error: e.message }); continue; }
+    if (!scope.allows(key)) { errors.push({ key, error: NO_SUCH_OBJECT }); continue; }
     try {
       const row = mode === 'reference'
         ? await importReference(profile, key, { workspaceId, userId, folderId })
@@ -131,7 +148,7 @@ async function importKeys(profile, { keys, mode, workspaceId, userId, folderId =
 async function importReference(profile, key, { workspaceId, userId, folderId }) {
   const be = storage.backendFor(profile);
   const h = await be.head(key);
-  if (!h) throw new StorageError('not_found', 'The object does not exist.', { profileId: profile.id, key });
+  if (!h) throw new StorageError('not_found', NO_SUCH_OBJECT, { profileId: profile.id, key });
   if (h.size != null && h.size > config.maxFileSize) throw Object.assign(new StorageRefusedError('That object is larger than this server\'s maximum file size.'), { status: 413 });
   const sniffed = await sniffRemote(profile, key);
   const mime = (sniffed && REF_ACCEPT.has(sniffed) ? sniffed : null) || (sniffed ? null : guessMime(key));
@@ -186,7 +203,7 @@ async function deriveReferenceMetadata(contentId) {
 async function importCopy(profile, key, { workspaceId, userId, folderId }) {
   const be = storage.backendFor(profile);
   const h = await be.head(key);
-  if (!h) throw new StorageError('not_found', 'The object does not exist.', { profileId: profile.id, key });
+  if (!h) throw new StorageError('not_found', NO_SUCH_OBJECT, { profileId: profile.id, key });
   if (h.size != null && h.size > config.maxFileSize) throw Object.assign(new StorageRefusedError('That object is larger than this server\'s maximum file size.'), { status: 413 });
   // Staged exactly as a finished resumable upload is (lib/upload-session.stageForIngest): a `.part`
   // in contentDir, unsniffed, one statement before the sniffer reads it.

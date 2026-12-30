@@ -211,10 +211,12 @@ export async function mountStorageSettings(host) {
     let page;
     try { page = await api.get(`${BASE}/${encodeURIComponent(p.id)}/objects?prefix=${encodeURIComponent(prefix)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`); }
     catch (err) { box.innerHTML = `<p style="color:var(--danger);font-size:13px">${esc(err.message)}</p>`; return; }
+    // The server opens the caller's own folder when asked for one above it, and says where that is.
+    prefix = page.prefix;
     const up = prefix.replace(/[^/]+\/$/, '');
     box.innerHTML = `<div style="border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin-top:12px">
       <h4 style="margin-bottom:8px">${esc(p.name)}: /${esc(prefix)}</h4>
-      ${prefix ? `<button type="button" class="btn btn-secondary btn-sm" data-dir="${esc(up)}">↑ ${esc(t('storage.up'))}</button>` : ''}
+      ${prefix && prefix !== page.root ? `<button type="button" class="btn btn-secondary btn-sm" data-dir="${esc(up)}">↑ ${esc(t('storage.up'))}</button>` : ''}
       <div class="table-wrap" style="margin-top:6px"><table class="corp-table"><tbody>
         ${page.folders.map((f) => `<tr><td colspan="3"><a href="#" data-dir="${esc(f)}">📁 ${esc(f.slice(prefix.length))}</a></td></tr>`).join('')}
         ${page.objects.map((o) => `<tr><td><label><input type="checkbox" data-key="${esc(o.key)}" ${o.importable ? '' : 'disabled'}> ${esc(o.key.slice(prefix.length))}</label>${o.st_internal ? ' <span style="font-size:11px;color:var(--text-muted)">(ScreenTinker)</span>' : ''}</td><td style="font-size:12px">${esc(fmtSize(o.size))}</td><td style="font-size:11px;color:var(--text-muted)">${o.importable ? '' : esc(t('storage.not_media'))}</td></tr>`).join('')}

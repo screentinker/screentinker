@@ -70,12 +70,24 @@ class MemoryBackend {
     return true;
   }
 
-  async list(prefix = '', { limit = 200 } = {}) {
+  // As the S3 and Azure backends list: keys below the delimiter are folded into folders, and a full
+  // page returns a continuation token. The token is the last key, so a test can tell one that leaks.
+  async list(prefix = '', { limit = 200, cursor = null, delimiter = null } = {}) {
     if (this.down) this._fail('list', prefix);
-    this.calls.push({ op: 'list', key: prefix, limit });
-    const items = [...this.objects.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit)
-      .map((k) => ({ key: k, size: this.objects.get(k).body.length, lastModified: null }));
-    return { items, prefixes: [], cursor: null };
+    this.calls.push({ op: 'list', key: prefix, limit, cursor });
+    const items = [], prefixes = [];
+    let last = null, more = false;
+    for (const k of [...this.objects.keys()].filter((x) => x.startsWith(prefix)).sort()) {
+      const cut = delimiter ? k.indexOf(delimiter, prefix.length) : -1;
+      const folder = cut >= 0 ? k.slice(0, cut + 1) : null;
+      if (cursor && k <= cursor) continue;
+      if (folder && cursor && cursor.startsWith(folder)) continue;
+      if (folder && prefixes.includes(folder)) { last = k; continue; }
+      if (items.length + prefixes.length >= limit) { more = true; break; }
+      if (folder) prefixes.push(folder); else items.push({ key: k, size: this.objects.get(k).body.length, lastModified: null });
+      last = k;
+    }
+    return { items, prefixes, cursor: more ? last : null };
   }
 
   async copy(from, to) {

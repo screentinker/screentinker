@@ -70,6 +70,9 @@ function loadProfile(req, res, a = accessOf(req)) {
   return p;
 }
 
+/** Whose objects this caller may list and import (lib/storage/object-scope.js). Session values only. */
+const whoOf = (req, a) => ({ isPlatformAdmin: !!req.isPlatformAdmin, orgAdmin: !!a.org, orgId: req.organizationId || null, workspaceId: req.workspaceId || null });
+
 /** Instance rows are platform-admin territory; org rows the org admin's; a workspace's own row its admin's too. */
 function mayEdit(req, p, a = accessOf(req)) {
   if (p.synthetic) return false;
@@ -252,7 +255,7 @@ router.get('/', (req, res) => {
   const list = [storage.LOCAL_PROFILE, ...(env && env.id === storage.ENV_ID ? [env] : []), ...rows.map(storage.rowToProfile)];
   res.json({
     profiles: list.map((p) => ({
-      ...storage.publicView(p), editable: mayEdit(req, p, a), in_use: inUse(p),
+      ...storage.publicView(p), editable: mayEdit(req, p, a), in_use: inUseShown(req, p),
       workspace_name: p.workspace_id ? names[p.workspace_id] || null : null,
       // Can the CURRENT workspace write here? (an org admin also sees other workspaces' profiles)
       usable_here: !!(req.workspaceId && storage.profileForWorkspace(p.id, req.workspaceId)),
@@ -284,6 +287,14 @@ router.get('/instance', (req, res) => {
 function inUse(p) {
   const n = db.prepare('SELECT COUNT(*) AS n FROM content_locations WHERE storage_profile_id IS ?').get(storage.normId(p.id)).n;
   return n;
+}
+
+/** The count a caller is shown. On storage every organization shares, a tenant's is their own organization's. */
+function inUseShown(req, p) {
+  if (p.org_id != null || req.isPlatformAdmin) return inUse(p);
+  return db.prepare(`SELECT COUNT(*) AS n FROM content_locations l
+                       JOIN content c ON c.id = l.content_id JOIN workspaces w ON w.id = c.workspace_id
+                      WHERE l.storage_profile_id IS ? AND w.organization_id = ?`).get(storage.normId(p.id), req.organizationId || '').n;
 }
 
 router.post('/', async (req, res) => {
@@ -340,7 +351,7 @@ function loadForRoute(req, res) {
 router.get('/:id', (req, res) => {
   const r = loadForRoute(req, res);
   if (!r) return;
-  res.json({ ...storage.publicView(r.p), editable: mayEdit(req, r.p, r.a), in_use: inUse(r.p) });
+  res.json({ ...storage.publicView(r.p), editable: mayEdit(req, r.p, r.a), in_use: inUseShown(req, r.p) });
 });
 
 router.put('/:id', async (req, res) => {
@@ -393,7 +404,7 @@ router.get('/:id/objects', async (req, res) => {
   const p = r.p;
   if (p.provider === 'local') return res.status(400).json({ error: 'Local disk is not listed here' });
   try {
-    res.json(await attach.listObjects(p, { prefix: String(req.query.prefix || ''), cursor: req.query.cursor ? String(req.query.cursor) : null, limit: req.query.limit }));
+    res.json(await attach.listObjects(p, whoOf(req, r.a), { prefix: String(req.query.prefix || ''), cursor: req.query.cursor ? String(req.query.cursor) : null, limit: req.query.limit }));
   } catch (e) { sendErr(res, e); }
 });
 
@@ -411,7 +422,7 @@ router.post('/:id/import', async (req, res) => {
     if (!f || f.workspace_id !== req.workspaceId) return res.status(400).json({ error: 'Invalid folder_id for this workspace' });
   }
   try {
-    const out = await attach.importKeys(p, { keys, mode, workspaceId: req.workspaceId, userId: req.user.id, folderId });
+    const out = await attach.importKeys(p, whoOf(req, a), { keys, mode, workspaceId: req.workspaceId, userId: req.user.id, folderId });
     audit(req, 'storage_import', `${out.imported.length} object(s) by ${mode} from profile ${p.id}${out.errors.length ? `, ${out.errors.length} refused` : ''}`);
     res.status(out.imported.length ? 201 : 400).json(out);
   } catch (e) { sendErr(res, e); }
