@@ -145,6 +145,10 @@ async function importKeys(profile, who, { keys, mode, workspaceId, userId, folde
   return { imported, errors };
 }
 
+const running = new Set();   // imports whose thumbnail and dimensions are still being made
+/** Resolves once none is left. */
+async function idle() { while (running.size) await Promise.all(running); }
+
 async function importReference(profile, key, { workspaceId, userId, folderId }) {
   const be = storage.backendFor(profile);
   const h = await be.head(key);
@@ -165,7 +169,8 @@ async function importReference(profile, key, { workspaceId, userId, folderId }) 
   })();
   try { require('../plugins/hooks').emit('content.uploaded', { content_id: id, workspace_id: workspaceId, mime }); } catch (_) { /* hooks never fail an import */ }
   try { require('../smart-playlist').notifyContentChanged(workspaceId); } catch (_) {}
-  setImmediate(() => { deriveReferenceMetadata(id).catch(() => {}); });
+  const job = new Promise((ok) => setImmediate(ok)).then(() => deriveReferenceMetadata(id)).catch(() => {}).then(() => running.delete(job));
+  running.add(job);
   return db.prepare('SELECT * FROM content WHERE id = ?').get(id);
 }
 
@@ -230,4 +235,4 @@ async function importCopy(profile, key, { workspaceId, userId, folderId }) {
   }
 }
 
-module.exports = { testConnection, listObjects, importKeys, deriveReferenceMetadata, vetProfileEndpoint, guessMime };
+module.exports = { testConnection, listObjects, importKeys, deriveReferenceMetadata, vetProfileEndpoint, guessMime, idle };

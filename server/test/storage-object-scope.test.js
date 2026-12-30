@@ -89,7 +89,8 @@ async function call(who, method, p, body) {
 const list = (who, profile, q = {}) => call(who, 'GET', `/${profile}/objects?${new URLSearchParams(q)}`);
 const imp = (who, profile, keys, mode = 'reference') => call(who, 'POST', `/${profile}/import`, { keys, mode });
 const contentCount = () => db.prepare('SELECT (SELECT COUNT(*) FROM content) + (SELECT COUNT(*) FROM content_locations) AS n').get().n;
-const settle = () => new Promise((r) => setTimeout(r, 150));   // a background thumbnail job would run here
+// The background thumbnail jobs, however long they take. The pause is for anything else a request might have started.
+const settle = async () => { await new Promise((r) => setTimeout(r, 150)); await require('../lib/storage/attach').idle(); };
 
 /** Every key and folder a caller can reach by opening folders and following pages. */
 async function walk(who, profile) {
