@@ -108,3 +108,18 @@ test('a text widget render is a null origin even when opened top-level', async (
   db.prepare('UPDATE organizations SET widget_sandbox_isolation_disabled = 0 WHERE id = ?').run('org-a');
   appConfig.selfHosted = false;
 });
+
+test('hosted: a screen is not told to frame a widget same-origin, whatever flag the organization has', () => {
+  const { __refreshWidgetRevs: refresh } = require('../ws/deviceSocket');
+  db.prepare('UPDATE organizations SET widget_sandbox_isolation_disabled = 1 WHERE id = ?').run('org-a');
+  const told = () => { const items = [{ widget_id: 'w-text', widget_type: 'text' }]; refresh(items); return items[0].widget_allow_same_origin; };
+  try {
+    appConfig.selfHosted = false;
+    assert.equal(told(), false);
+    appConfig.selfHosted = true;
+    assert.equal(told(), true, 'the operator of their own server may');
+  } finally {
+    appConfig.selfHosted = false;
+    db.prepare('UPDATE organizations SET widget_sandbox_isolation_disabled = 0 WHERE id = ?').run('org-a');
+  }
+});

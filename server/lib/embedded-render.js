@@ -476,14 +476,7 @@ async function renderWidgetOrHtml(html, profile, widgetType = '', options = {}) 
       await applyBackdrop(page, options.backdrop || null);
 
       const staticStyle = '<style>*, *::before, *::after { animation: none !important; transition: none !important; }</style>';
-      let finalHtml = html;
-      if (/<head[^>]*>/i.test(finalHtml)) {
-        finalHtml = finalHtml.replace(/(<head[^>]*>)/i, `$1\n<base href="${baseUrl}/">\n${staticStyle}`);
-      } else if (/<html[^>]*>/i.test(finalHtml)) {
-        finalHtml = finalHtml.replace(/(<html[^>]*>)/i, `$1\n<head><base href="${baseUrl}/">\n${staticStyle}</head>`);
-      } else {
-        finalHtml = `<!DOCTYPE html><html><head><base href="${baseUrl}/">\n${staticStyle}</head><body>${finalHtml}</body></html>`;
-      }
+      const finalHtml = withBase(html, baseUrl, '\n' + staticStyle);
 
       // For layout compositions, wait for domcontentloaded so slow/hung zones don't abort whole layout.
       // Single-widget / slide / webpage items wait for 'load'.
@@ -840,13 +833,11 @@ async function captureAnimationFrames(html, profile, { fps = 10, maxMs = SLIDE_C
       await guardRasterRequests(page, new URL(baseUrl).origin);   // tenant HTML: same SSRF rule as stills
       await page.setViewport({ width: profile.width, height: profile.height });
       await applyBackdrop(page, backdrop);
-      let finalHtml = html;
       // Tiny LED canvases (a matrix is often 8 or 16 px tall): at 5-7 px per glyph, anti-aliased
       // letters run into each other, so open up the tracking; and a text that comes to rest half a
       // pixel off splits its 1 px stems into two dim columns, so thicken the strokes a little.
       const ledTracking = profile.height <= 32 ? '<style>.stage, .stage * { letter-spacing: 0.12em !important; text-indent: 0.12em; -webkit-text-stroke: 0.2px currentColor; }</style>' : '';
-      if (/<head[^>]*>/i.test(finalHtml)) finalHtml = finalHtml.replace(/(<head[^>]*>)/i, `$1\n<base href="${baseUrl}/">${ledTracking}`);
-      else finalHtml = `<!DOCTYPE html><html><head><base href="${baseUrl}/"></head><body>${finalHtml}</body></html>`;
+      const finalHtml = withBase(html, baseUrl, ledTracking);
       await page.setContent(finalHtml, { waitUntil: 'load', timeout: 8000 });
       const endMs = await page.evaluate(async (cap) => {
         try { await document.fonts.ready; } catch (_) {}
@@ -976,6 +967,23 @@ async function render(item, content, screenProfile, options = {}) {
   }
 
   return { unsupported: true, reason: 'No renderable content' };
+}
+
+/** Where the page's relative addresses go: this server. Every page built here gets it from this one place. */
+const baseTag = (baseUrl) => `<base href="${escapeHtmlAttr(baseUrl)}/">`;
+
+/**
+ * `html` (a document or a fragment) with the base, and `extra` head markup, first in its head.
+ * Inserted by callback: `$&` in a string would be read as a replacement pattern.
+ */
+function withBase(html, baseUrl, extra = '') {
+  const inHead = baseTag(baseUrl) + extra;
+  // security-ok(server-html-interp): html is the finished page this server rendered, completed here and not escaped again; inHead is baseTag's escaped address and a fixed <style> from this file
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (tag) => `${tag}\n${inHead}`);
+  // security-ok(server-html-interp): as above; tag is that page's own <html> tag
+  if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (tag) => `${tag}\n<head>${inHead}</head>`);
+  // security-ok(server-html-interp): as above; html is a fragment of the same kind
+  return `<!DOCTYPE html><html><head>${inHead}</head><body>${html}</body></html>`;
 }
 
 function escapeHtmlAttr(str) {
@@ -1221,11 +1229,12 @@ async function renderLayout(layout, zoneEntries, screenProfile, options = {}) {
 
   const baseUrl = localBaseUrl();
   const compositeBg = safeHexColor(options?.backgroundColor || options?.device?.background_color, '#000000');
+  // security-ok(server-html-interp): the size is numbers from the panel's profile, the colour passed safeHexColor (a #hex or the default), the base is escaped, and each zone was built escaped above
   const compositeHtml = `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<base href="${baseUrl}/">
+${baseTag(baseUrl)}
 <style>
   html, body {
     margin: 0; padding: 0;
@@ -1307,6 +1316,7 @@ async function renderAnimation(item, content, screenProfile, cap, options = {}) 
 
 module.exports = {
   render,
+  withBase,
   transparentBackdrop,
   renderAnimation,
   slideHasMotion,

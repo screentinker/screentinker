@@ -819,12 +819,13 @@ app.get('/app', (req, res) => {
     const brand = publicBranding(resolveBranding(db, { domain: (req.hostname || '').toString() }));
     const attr = JSON.stringify(brand)
       .replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    // The insertion is a callback, so `$&` and the like in a brand name are text and not replacement patterns.
     // Same kill switch as the player (PLAYER_DEBUG_REPORTING), delivered the same way branding is:
     // the dashboard CSP has no 'unsafe-inline', so a flag cannot ride in an inline <script> the way
     // it does on the player, whose render paths run without CSP. Absent meta = on.
     const errorReporting = String(process.env.PLAYER_DEBUG_REPORTING || 'on').toLowerCase() !== 'off';
     const html = fs.readFileSync(file, 'utf8')
-      .replace('</head>', '  <meta name="ssr-brand" content="' + attr + '">\n'
+      .replace('</head>', () => '  <meta name="ssr-brand" content="' + attr + '">\n'
         + '  <meta name="st-error-reporting" content="' + (errorReporting ? 'on' : 'off') + '">\n</head>');
     res.type('html').send(html);
   } catch (e) {
@@ -1015,11 +1016,12 @@ function sendPlayer(res, file, opts) {
     // Inject right before the debug-overlay.js script tag. If for any reason
     // the tag isn't present (e.g. file edited out), fall back to injecting
     // before </head> so the flag still lands.
+    // Callbacks here and below: `$&` and the like in a brand name are text, not replacement patterns.
     let modified;
     if (html.indexOf('<script src="/player/debug-overlay.js"') >= 0) {
-      modified = html.replace('<script src="/player/debug-overlay.js"', inject + '  <script src="/player/debug-overlay.js"');
+      modified = html.replace('<script src="/player/debug-overlay.js"', () => inject + '  <script src="/player/debug-overlay.js"');
     } else {
-      modified = html.replace('</head>', inject + '</head>');
+      modified = html.replace('</head>', () => inject + '</head>');
     }
 
     // Stamp the page's own version, so client_version tracks the release that served it instead of
@@ -1029,7 +1031,7 @@ function sendPlayer(res, file, opts) {
     // a stale version and looks fine.
     const stamped = modified.replace(
       /(const PLAYER_VERSION\s*=\s*)['"][^'"]*['"]/,
-      `$1'${String(VERSION).replace(/'/g, '')}'`
+      (_m, head) => `${head}'${String(VERSION).replace(/'/g, '')}'`
     );
     if (stamped === modified) {
       console.warn('[player] ST_PLAYER_VERSION marker not found — page will report a stale client_version');
@@ -1039,9 +1041,9 @@ function sendPlayer(res, file, opts) {
     // when a paired screen's workspace brand differs). Hidden = the heading is left empty.
     const brandHtml = escapeHtmlText(brand.name);
     modified = modified
-      .replace('<title>ScreenTinker Player</title>', '<title>' + (brand.name ? brandHtml + ' Player' : 'Player') + '</title>')
-      .replace('<h1 data-brand>ScreenTinker</h1>', '<h1 data-brand>' + brandHtml + '</h1>')
-      .replace('<h2 data-brand>ScreenTinker</h2>', '<h2 data-brand>' + brandHtml + '</h2>');
+      .replace('<title>ScreenTinker Player</title>', () => '<title>' + (brand.name ? brandHtml + ' Player' : 'Player') + '</title>')
+      .replace('<h1 data-brand>ScreenTinker</h1>', () => '<h1 data-brand>' + brandHtml + '</h1>')
+      .replace('<h2 data-brand>ScreenTinker</h2>', () => '<h2 data-brand>' + brandHtml + '</h2>');
     // A viewer page carries its access token in the URL: never stored by a cache on the way.
     res.type('html').setHeader('Cache-Control', viewer ? 'no-store' : 'no-cache');
     res.send(modified);
@@ -2701,6 +2703,7 @@ app.use('/api/ai/generate-design', rateLimit(60000, 10));
  * generations a minute from a held Enter key.
  */
 app.use('/api/ai/generate-layered', rateLimit(60000, 3));
+app.use('/api/ai/generate-background', rateLimit(60000, 10));   // one paid image per call
 /*
  * Hosted images spend real money on a PLATFORM key, so they get the same cap as the BYO image
  * routes. The ledger already refuses to overdraw; this stops a loop from burning a balance down.

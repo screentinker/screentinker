@@ -130,6 +130,15 @@ test('A03 XSS: server-html-interp', () => {
   assert.ok(!S('function msg(n) { return `found ${n} items`; }')('server-html-interp'), 'not HTML');
 });
 
+test('A03 XSS: replace-pattern (escaping does not remove `$&` from a replacement string)', () => {
+  assert.ok(S('function f(html, v) { return html.replace(/^<div /, `<div data-c="${escapeHtml(v)}" `); }')('replace-pattern'));
+  assert.ok(S('function f(page, brand) { return page.replace("</head>", "<meta content=\'" + brand + "\'></head>"); }')('replace-pattern'));
+  assert.ok(S('function f(page, tag) { return page.replace("</head>", tag); }')('replace-pattern'));
+  assert.ok(!S('function f(html, v) { return html.replace(/^<div /, () => `<div data-c="${escapeHtml(v)}" `); }')('replace-pattern'));
+  assert.ok(!S('function f(html) { return html.replace("<", "&lt;"); }')('replace-pattern'), 'a constant is fine');
+  assert.ok(!S('function f(name, v) { return name.replace("{n}", v); }')('replace-pattern'), 'not markup');
+});
+
 test('A03 injection: code-eval, sql-dynamic, cmd-injection, regex-dynamic', () => {
   assert.ok(S('function f(s) { return eval(s); }')('code-eval'));
   assert.ok(S('function f(s) { return new Function(s); }')('code-eval'));

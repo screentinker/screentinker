@@ -85,3 +85,13 @@ test('discovery, Test and Save-with-check never reach a private address on a hos
   assert.equal(t.json.ok, false);
   assert.deepEqual(hits, [], 'the private network was never reached');
 });
+
+test('an endpoint saved before the checks existed is refused when it is used', async () => {
+  for (const base of [`http://localhost:${PORT}/v1`, `http://127.0.0.1:${PORT}/v1`]) {
+    db.prepare('DELETE FROM ai_settings WHERE workspace_id = ?').run(WS);
+    db.prepare("INSERT INTO ai_settings (workspace_id, base_url, model) VALUES (?, ?, 'gpt-5.1')").run(WS, base);
+    const r = await call('POST', '/api/ai/generate-design', { prompt: 'a welcome sign' });
+    assert.ok(r.status >= 400, `${base}: ${r.status} ${JSON.stringify(r.json)}`);
+  }
+  assert.deepEqual(hits, [], 'the private network was never reached');
+});

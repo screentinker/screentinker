@@ -2287,9 +2287,11 @@ function applyPreviewMode(io, deviceId, mode) {
 }
 
 function ingestScreenshot(deviceId, imageB64) {
-  if (!deviceId || !imageB64) return false;
+  if (!deviceId || typeof imageB64 !== 'string' || !imageB64) return false;
   // Same cap as the socket path enforced: max 2MB base64 (~1.5MB image).
   if (imageB64.length > 2 * 1024 * 1024) return false;
+  // Base64 and nothing else: this text goes to every dashboard of the workspace as an image address.
+  if (/[^A-Za-z0-9+/=\s]/.test(imageB64)) return false;
   if (!_dashboardNsRef) return false;
   // A display whose preview is 'off' (lib/device-preview.js) is never pictured: a frame it sends
   // anyway (an old player, a Remote session left open) is dropped, not stored, relayed or analysed.
