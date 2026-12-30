@@ -12,8 +12,9 @@
  *
  * ⚠️ HOSTS ARE FIXED. The token endpoint is login.microsoftonline.com and every API call goes to
  * graph.microsoft.com; nothing here takes a host from a user or from a response, with one exception
- * that is checked: the pre-authenticated @microsoft.graph.downloadUrl Graph hands back for a file's
- * bytes, which must be https and pass lib/remote-url validateRemoteUrl (no private addresses).
+ * that is checked: the pre-authenticated link Graph hands back for a file's bytes (its
+ * @microsoft.graph.downloadUrl, or where /content redirects to when that is missing), which must be
+ * https and pass lib/remote-url validateRemoteUrl (no private addresses), and never gets the token.
  */
 
 const fs = require('fs');
@@ -217,17 +218,24 @@ async function listFolder(orgId, driveId, itemId, { maxMedia = 1000 } = {}) {
 /**
  * Download one file's bytes to `destDir`, refusing anything over `maxBytes`. Returns the temp path.
  * Asks Graph for a fresh item (the downloadUrl is short-lived) and checks that URL before using it.
+ * Graph leaves @microsoft.graph.downloadUrl out for some SharePoint libraries and app permissions
+ * (Sites.Selected among them); then the bytes come from the item's /content endpoint instead.
  */
 async function downloadFile(orgId, driveId, itemId, { destDir, maxBytes }) {
-  const item = await graphGet(orgId, `/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}?$select=id,name,size,@microsoft.graph.downloadUrl`);
+  const itemPath = `/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}`;
+  const item = await graphGet(orgId, `${itemPath}?$select=id,name,size,@microsoft.graph.downloadUrl`);
   const dl = item && item['@microsoft.graph.downloadUrl'];
-  if (!dl) throw new M365Error('Microsoft did not offer a download for that file.', { status: 502 });
-  checkDownloadUrl(dl);
-  if (maxBytes && Number(item.size) > maxBytes) throw new M365Error('The file is larger than this server accepts.', { status: 413, code: 'too_large' });
+  if (dl) checkDownloadUrl(dl);
+  if (maxBytes && Number(item && item.size) > maxBytes) throw new M365Error('The file is larger than this server accepts.', { status: 413, code: 'too_large' });
   // No redirects: a pre-authenticated download URL answers with the bytes. A redirect would be a
   // second, unchecked destination.
-  const res = await timed(dl, { redirect: 'manual', timeoutMs: 10 * 60 * 1000 });
-  if (res.status !== 200 || !res.body) throw new M365Error(`The download failed (HTTP ${res.status}).`, { status: 502 });
+  const res = dl
+    ? await timed(dl, { redirect: 'manual', timeoutMs: DOWNLOAD_TIMEOUT_MS })
+    : await contentDownload(orgId, itemPath);
+  if (res.status !== 200 || !res.body) {
+    await discard(res);
+    throw new M365Error(`The download failed (HTTP ${res.status}).`, { status: 502 });
+  }
   const dest = path.join(destDir, `${crypto.randomUUID()}.part`);
   const out = fs.createWriteStream(dest);
   let total = 0;
@@ -250,6 +258,46 @@ async function downloadFile(orgId, driveId, itemId, { destDir, maxBytes }) {
     throw e;
   }
   return { path: dest, size: total };
+}
+
+const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+/*
+ * GET the item's /content with the app token. Graph answers with a redirect to a pre-authenticated
+ * download link (or, rarely, with the bytes). The redirect is followed here, by hand, exactly once:
+ * the target is checked like a downloadUrl and is fetched WITHOUT the token, which is only ever
+ * sent to graph.microsoft.com.
+ */
+async function contentDownload(orgId, itemPath) {
+  const url = `${GRAPH}${itemPath}/content`;
+  const attempt = async (force) => {
+    const token = await getToken(orgId, { force });
+    return timed(url, { headers: { Authorization: `Bearer ${token}` }, redirect: 'manual', timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  };
+  let res = await attempt(false);
+  if (res.status === 401) {
+    await discard(res);
+    res = await attempt(true);   // a token revoked early: one fresh try
+  }
+  if (REDIRECTS.has(res.status)) {
+    const loc = res.headers.get('location');
+    await discard(res);
+    if (!loc) throw new M365Error('Microsoft did not offer a download for that file.', { status: 502 });
+    let target;
+    try { target = new URL(loc, url).toString(); } catch { throw new M365Error('Microsoft returned an unreadable download link.', { status: 502 }); }
+    checkDownloadUrl(target);
+    return timed(target, { redirect: 'manual', timeoutMs: DOWNLOAD_TIMEOUT_MS });
+  }
+  if (res.status === 200) return res;
+  let body = null;
+  try { body = await res.json(); } catch { body = null; }
+  throw new M365Error(graphErrorMessage(res.status, body), { status: res.status === 404 ? 404 : 502, code: `graph_${res.status}` });
+}
+
+/* Let go of a response we will not read, so its connection is freed. */
+async function discard(res) {
+  try { if (res.body) await res.body.cancel(); } catch { /* already closed */ }
 }
 
 function checkDownloadUrl(url) {

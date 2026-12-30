@@ -161,6 +161,7 @@ syncs.
 | *The app is not allowed to read this* | Grant the app the site (Sites.Selected) or Files.Read.All, and give admin consent. |
 | *Microsoft could not find that item* | The link is wrong, or the app cannot see that site. |
 | *not enough storage left on the plan* | The plan's storage is full. Those files are skipped until there is room. |
+| *Microsoft did not offer a download for that file* | Update the server. Versions up to 3.5.0 could not sync a file that Graph listed without a download link (seen with Sites.Selected on SharePoint libraries). Newer versions fetch it through Graph's `/content` instead. |
 
 ---
 
