@@ -8,6 +8,7 @@ const { resourceAccess } = require('../lib/tenancy');
 const deckLib = require('../lib/slide-deck');
 const slideRender = require('../lib/slide-render');
 const slideLimits = require('../lib/slide-limits');
+const slidePreview = require('../lib/slide-preview');
 
 /*
  * Slide decks — the authoring surface for PowerPoint-style slides.
@@ -353,6 +354,34 @@ function publishDeckNow(deck, req) {
   }
   return out;
 }
+
+/*
+ * #1344: play the deck as it is in the editor, without saving or publishing it (lib/slide-preview.js). Reading is enough: nothing
+ * is written. The player loads the payload with the session that asked for it; the id alone is not enough.
+ */
+router.post('/:id/preview-session', (req, res) => {
+  const deck = checkDeckAccess(req, res);
+  if (!deck) return;
+  const b = req.body || {}, doc = b.doc === undefined ? parseDoc(deck) : b.doc;
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return res.status(400).json({ error: 'doc must be a deck document', field: 'doc' });
+  if (refuseOversized(res, doc)) return;
+  try {
+    const out = slidePreview.create({ deck, doc, userId: req.user.id, aspect: typeof b.aspect === 'string' ? b.aspect : null });
+    res.status(201).json({ id: out.id, slides: out.slides, player_url: `/player?preview=1&deck_preview=${out.id}` });
+  } catch (e) {
+    console.error('[slide-deck] preview failed:', e && e.message);
+    res.status(500).json({ error: 'Could not preview this deck.' });
+  }
+});
+
+router.get('/preview-session/:sid/preview-payload', (req, res) => {
+  const s = slidePreview.get(String(req.params.sid));
+  if (!s || s.userId !== req.user.id) return res.status(410).json({ error: 'This preview has expired. Open it again.' });
+  req.params.id = s.deckId;
+  if (!checkDeckAccess(req, res)) return;
+  res.set('Cache-Control', 'no-store');
+  res.json(s.payload);
+});
 
 router.post('/:id/publish', (req, res) => {
   const deck = checkDeckAccess(req, res, true);

@@ -7028,8 +7028,7 @@ export default {
   // ---- slides ----
   'slides.editor.untitled_deck': 'عرض بلا عنوان',
   'slides.editor.leave_confirm': 'هل تريد المغادرة دون حفظ؟ ستضيع تغييراتك.',
-  'slides.editor.preview_unpublished': 'انشر العرض أولًا: تعرض المعاينة قائمة التشغيل التي ينشئها النشر.',
-  'slides.editor.preview_dirty_confirm': 'في هذا العرض تغييرات غير محفوظة. تُظهر المعاينة آخر نسخة منشورة. هل تريد المتابعة؟',
+  'slides.editor.preview_new_tab': 'فتح في علامة تبويب جديدة',
   'slides.editor.add_kind': 'إضافة {kind}',
   'slides.editor.countdown_default': 'افتُتح الآن',
   'slides.editor.ph_photo': 'صورة',

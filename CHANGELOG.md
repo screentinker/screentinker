@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Slides
+
+- **Preview shows the deck as it is in the editor** (#1344), before it is saved or published, in a window on the same page.
+  Screens and the version history are not touched.
+
 ## 3.6.0
 
 3.6.0 makes the server steadier under load and safer by default. Reports and large deletes no longer
