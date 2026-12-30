@@ -3922,7 +3922,6 @@ function bootPreview(qs) {
   const deviceId = qs.get("device");
   let url;
   if (qs.get("deck_preview")) {
-    // #1344: a slide deck as it is in the editor (server/lib/slide-preview.js).
     url = "/api/slide-decks/preview-session/" + encodeURIComponent(qs.get("deck_preview")) + "/preview-payload";
   } else if (playlistId) {
     const orientation = qs.get("orientation");
