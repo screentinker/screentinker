@@ -148,11 +148,13 @@ function range(req, res) {
     deviceId: typeof req.query.device_id === 'string' && req.query.device_id ? req.query.device_id : null };
 }
 
-router.get('/report', (req, res) => {
+router.get('/report', async (req, res) => {
   if (!canRead(req)) return res.status(403).json({ error: 'Workspace access required' });
   const r = range(req, res);
   if (!r) return;
-  res.json({ period: { start: r.start, end: r.end }, ...audience.report(req.workspaceId, r) });
+  const report = await require('../lib/report-runner').defaultRunner().run('audience', { workspaceId: req.workspaceId, ...r });
+  if (!report) return res.status(503).json({ error: 'The report could not be prepared right now. Please try again in a minute.' });
+  res.json({ period: { start: r.start, end: r.end }, ...report });
 });
 
 router.get('/export.csv', (req, res) => {

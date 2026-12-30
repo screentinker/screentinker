@@ -44,7 +44,8 @@
  * UTC-keyed rollup. Intl.DateTimeFormat does real zone conversion, including DST.
  */
 
-const { db } = require('../db/database');
+// Loaded on use: lib/report-worker.js runs this file on a worker thread with its own read-only connection.
+const mainDb = () => require('../db/database').db;
 const { effectiveDeviceTz } = require('./device-timezone');
 
 const HOUR = 3600;
@@ -54,7 +55,7 @@ const QUARTER = 900;
  * The oldest raw play still on disk. null when play_logs is empty, in which case every hour in
  * range must come from the rollup.
  */
-function rawFloor() {
+function rawFloor(db = mainDb()) {
   const row = db.prepare('SELECT MIN(started_at) AS t FROM play_logs').get();
   return row && row.t != null ? row.t : null;
 }
@@ -64,7 +65,7 @@ function rawFloor() {
  * pruned), but only as far as the rollup has written (its watermark names the last hour written):
  * an hour the rollup does not hold yet is better read from whatever raw is left than not at all.
  */
-function rawCompleteFrom() {
+function rawCompleteFrom(db = mainDb()) {
   try {
     const r = db.prepare('SELECT raw_floor_hour, rolled_through_hour FROM play_log_rollup_state WHERE id = 1').get() || {};
     const rolledUntil = r.rolled_through_hour > 0 ? r.rolled_through_hour + HOUR : 0;
@@ -84,6 +85,39 @@ const ALERT_NAME_SQL = `CASE WHEN content_id IS NULL AND (content_name LIKE 'Eme
     OR widget_id IN (SELECT id FROM widgets WHERE widget_type = 'cap_alert')) THEN content_name END`;
 
 /**
+ * The whole hours in [from, endEpoch] the rollup can answer exactly as raw would, as { from, to } (to
+ * exclusive), or null. Stops before the first hour waiting to be recomputed (a late or changed play).
+ */
+function wholeRolledHours(db, { from, endEpoch, workspaceId, deviceId }) {
+  try {
+    const st = db.prepare('SELECT rolled_through_hour AS h FROM play_log_rollup_state WHERE id = 1').get();
+    if (!st || !(st.h > 0)) return null;
+    const lo = Math.ceil(from / HOUR) * HOUR;
+    let hi = Math.min(st.h + HOUR, Math.floor((endEpoch + 1) / HOUR) * HOUR);
+    const dirty = db.prepare('SELECT MIN(hour_utc) AS h FROM play_log_rollup_dirty WHERE hour_utc >= ?').get(lo);
+    if (dirty && dirty.h != null) hi = Math.min(hi, dirty.h);
+    if (hi <= lo) return null;
+    const one = deviceId ? ' AND device_id = ?' : '';
+    const p = [workspaceId, ...(deviceId ? [deviceId] : []), lo, hi];
+    if (db.prepare(`SELECT 1 FROM play_log_hourly WHERE workspace_id = ?${one} AND hour_utc >= ? AND hour_utc < ?
+                      AND ((content_id = '' AND content_name LIKE 'Emergency alert: %')
+                        OR widget_id IN (SELECT id FROM widgets WHERE widget_type = 'cap_alert')) LIMIT 1`).get(...p)) return null;
+    const zones = deviceZones(db);
+    const ids = db.prepare(`SELECT DISTINCT device_id FROM play_log_hourly WHERE workspace_id = ?${one} AND hour_utc >= ? AND hour_utc < ?`).all(...p);
+    for (const { device_id: id } of ids) if (!wholeHourZone(zones.get(id) || 'UTC', lo) || !wholeHourZone(zones.get(id) || 'UTC', hi)) return null;
+    return { from: lo, to: hi };
+  } catch (_) { return null; }   // no rollup tables: raw, as before
+}
+
+/** Is `zone` a whole number of hours from UTC at `epoch`? An unknown zone is bucketed as UTC, which is. */
+function wholeHourZone(zone, epoch) {
+  try {
+    const m = new Intl.DateTimeFormat('en-US', { timeZone: zone, minute: 'numeric' }).format(new Date(Math.floor(epoch / HOUR) * HOUR * 1000));
+    return Number(m) === 0;
+  } catch (_) { return true; }
+}
+
+/**
  * Hourly-grained rows for [startEpoch, endEpoch], combining rollup and raw with no overlap.
  *
  * ⚠️ TENANCY IS FILTERED ON THE SNAPSHOTTED workspace_id, NOT ON CURRENT DEVICE MEMBERSHIP.
@@ -98,7 +132,7 @@ const ALERT_NAME_SQL = `CASE WHEN content_id IS NULL AND (content_name LIKE 'Eme
  * deleted before the backfill ran) match no tenant and are therefore invisible to tenant-scoped
  * reports. Showing them to an arbitrary workspace would be worse than omitting them.
  */
-function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null }) {
+function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null }, db = mainDb()) {
   const scope = [];
   const scopeParams = [];
   // A request with no workspace context matches nothing, mirroring getWorkspaceDeviceSubquery's
@@ -108,21 +142,32 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
   scopeParams.push(workspaceId);
   if (deviceId) { scope.push('device_id = ?'); scopeParams.push(deviceId); }
   const scopeSql = scope.length ? ` AND ${scope.join(' AND ')}` : '';
-  const floor = rawFloor();
+  const floor = rawFloor(db);
 
   // Where the two sources meet. Everything below `split` comes from the rollup, everything at or
   // above it from raw. floor === null => no raw at all => rollup covers the whole range.
   // The seam is on an hour boundary (see the header): the oldest raw row's hour, or the first hour
   // raw still holds whole if a legacy prune left that one partial.
-  const seam = floor == null ? null : Math.max(Math.floor(floor / HOUR) * HOUR, rawCompleteFrom());
+  const seam = floor == null ? null : Math.max(Math.floor(floor / HOUR) * HOUR, rawCompleteFrom(db));
   const split = floor == null ? endEpoch + 1 : Math.max(startEpoch, seam);
 
+  // One row at a time: push(...rows) overflows the stack on a busy workspace (over ~120k rows).
   const out = [];
+  const add = (rows) => { for (const r of rows) out.push(r); };
+
+  /*
+   * The hours both sources hold are read from the ROLLUP where that gives the same answer. Raw has no
+   * workspace index, so reading seven days of it to answer for one workspace reads every workspace's
+   * plays (prod 2026-12-28: 1.4 GB from disk, 50 s). Same answer means: no screen here in a :30 or :45
+   * zone (time-7 above needs the quarter hour) and no emergency-alert card (devices-p8-3 needs the
+   * name). Otherwise the raw rows are read as before.
+   */
+  const whole = floor == null ? null : wholeRolledHours(db, { from: split, endEpoch, workspaceId, deviceId });
 
   if (split > startEpoch) {
     // Rollup side. hour_utc is the START of the hour, so an hour is in range when its start is
     // below `split`; it cannot straddle the seam because `split` is itself derived from raw rows.
-    out.push(...db.prepare(`
+    add(db.prepare(`
       SELECT workspace_id, device_id,
              NULLIF(content_id, '') AS content_id,
              NULLIF(widget_id, '') AS widget_id,
@@ -131,11 +176,22 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
              duration_sec AS seconds
         FROM play_log_hourly
        WHERE hour_utc >= ? AND hour_utc < ?${scopeSql}
-    `).all(startEpoch, split, ...scopeParams));
+    `).iterate(startEpoch, split, ...scopeParams));
+  }
+  if (whole) {
+    add(db.prepare(`
+      SELECT workspace_id, device_id, NULLIF(content_id, '') AS content_id, NULLIF(widget_id, '') AS widget_id,
+             content_name, hour_utc, play_count AS plays, duration_sec AS seconds
+        FROM play_log_hourly
+       WHERE hour_utc >= ? AND hour_utc < ?${scopeSql}
+    `).iterate(whole.from, whole.to, ...scopeParams));
   }
 
-  if (floor != null && endEpoch >= split) {
-    out.push(...db.prepare(`
+  // What is left for raw: everything from `split`, or the part hours either side of the rolled ones.
+  const rawRanges = floor == null ? [] : whole ? [[split, whole.from - 1], [whole.to, endEpoch]] : [[split, endEpoch]];
+  for (const [rawFrom, rawTo] of rawRanges) {
+    if (rawTo < rawFrom) continue;
+    add(db.prepare(`
       SELECT workspace_id, device_id, content_id, widget_id, MAX(content_name) AS content_name,
              ${ALERT_NAME_SQL} AS alert_name,
              (started_at / ${QUARTER}) * ${QUARTER} AS bucket_utc,
@@ -149,7 +205,7 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
          -- Nor is a cover (lib/play-overlay): another app's window over the screen, not content.
          AND COALESCE(trigger_type, '') NOT IN ('layout', 'cover')
        GROUP BY workspace_id, device_id, content_id, widget_id, alert_name, bucket_utc
-    `).all(split, endEpoch, ...scopeParams));
+    `).iterate(rawFrom, rawTo, ...scopeParams));
   }
 
   return out;
@@ -165,7 +221,7 @@ function hourlyRows({ startEpoch, endEpoch, workspaceId = null, deviceId = null 
  * on the zone the operator chose. 46% of devices report nothing, so UTC is the documented fallback
  * rather than an error.
  */
-function deviceZones() {
+function deviceZones(db = mainDb()) {
   const map = new Map();
   for (const r of db.prepare('SELECT id, reported_timezone, timezone FROM devices').all()) {
     map.set(r.id, effectiveDeviceTz(r) || 'UTC');

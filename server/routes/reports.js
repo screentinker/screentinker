@@ -1,5 +1,5 @@
 const express = require('express');
-const playReport = require('../lib/play-report');   // raw + rollup, one series across the seam
+const reportRunner = () => require('../lib/report-runner').defaultRunner();   // lib/play-report (raw + rollup, one series), on a worker
 const { overlayFilterSql } = require('../lib/play-overlay');   // trigger / cover rows in a listing
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
@@ -124,7 +124,7 @@ function resolveRange(req, res, { defaultStart, defaultEnd }) {
 }
 
 // Summary report
-router.get('/summary', (req, res) => {
+router.get('/summary', async (req, res) => {
   const { device_id, group_by } = req.query;
   const range = resolveRange(req, res, {
     defaultStart: () => Math.floor(Date.now() / 1000) - 30 * 86400,
@@ -153,13 +153,14 @@ router.get('/summary', (req, res) => {
    * same report bucketed differently, and would now disagree with the UTC-keyed rollup at the
    * seam. Bucketing moves into the helper, which uses each device's reported zone.
    */
-  const rows = playReport.hourlyRows({
+  // On a worker (lib/report-runner.js): computed here it stopped the whole server while it read.
+  const summary = await reportRunner().run('summary', {
     startEpoch,
     endEpoch,
     workspaceId: req.workspaceId || null,
-    deviceId: device_id || null,
+    deviceId: device_id ? String(device_id) : null,
   });
-  const summary = playReport.summarise(rows, playReport.deviceZones());
+  if (!summary) return res.status(503).json({ error: 'The report could not be prepared right now. Please try again in a minute.' });
 
   // Device names are joined here rather than in the helper: the helper deals in play facts, and a
   // device renamed or deleted since the play does not change what was played.
