@@ -40,6 +40,7 @@ npm run dev                              # http://localhost:3001, restarts on ch
 node --test test/<name>.test.js          # one test file
 npm test                                 # the whole suite (slow: hundreds of files)
 node scripts/security-scan.js            # the OWASP static scan CI runs
+npm run security:gate                    # the scan and every security suite; required to merge (docs/security-gate.md)
 npm run build:legacy-player              # regenerate player/legacy.html after editing player/index.html
 node scripts/build-legacy-player.js --check   # fails if legacy.html is stale
 ```

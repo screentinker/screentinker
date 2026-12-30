@@ -33,6 +33,10 @@ cd "$(dirname "$0")/.."
 VERSION="$(cat VERSION)"
 TAG="v$VERSION"
 
+# First of all, before a password or a key is touched: this checkout is the tag, with nothing changed, deleted or
+# added; the tag on GitHub is this commit; and the tag's own release run passed Release Verification.
+node scripts/release-gate.js
+
 RELEASE_ENV="${ST_RELEASE_ENV:-$HOME/.config/screentinker/release.env}"
 if { [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; } && [ -f "$RELEASE_ENV" ]; then
   mode="$(stat -c '%a' "$RELEASE_ENV" 2>/dev/null || stat -f '%Lp' "$RELEASE_ENV")"
@@ -59,11 +63,11 @@ RELEASE_KEY="${KEY_DIR:-$HOME/.config/screentinker/emergency}/release.key.age"
 [ "${SPARE:-}" = 1 ] && RELEASE_KEY="${RELEASE_KEY%/release.key.age}/spare-release.key.age"
 [ -f "$RELEASE_KEY" ] || { echo "ERROR: no release key at $RELEASE_KEY. Set KEY_DIR to the folder that holds it." >&2; exit 1; }
 
-cleanup() { rm -rf "${SIGN_DIR:-}"; rm -f ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "screentinker-$VERSION.tar.gz" screentinker-roku.zip; }
+cleanup() { rm -rf "${SIGN_DIR:-}" "${SRC_DIR:-}"; rm -f "screentinker-$VERSION.built-from.json" ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "screentinker-$VERSION.tar.gz" screentinker-roku.zip; }
 trap cleanup EXIT
 
 echo "==> Building signed APK $VERSION"
-( cd android && KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" KEY_PASSWORD="$KEY_PASSWORD" ./gradlew assembleRelease )
+( cd android && ./gradlew clean && KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" KEY_PASSWORD="$KEY_PASSWORD" ./gradlew assembleRelease )   # clean: nothing from an earlier build
 cp android/app/build/outputs/apk/release/app-release.apk ScreenTinker.apk
 # #341: the APK declares its own version beside it, so a server never advertises a version it
 # cannot actually serve. lib/apk-cache.js reads this; without it the server falls back to its own
@@ -85,6 +89,9 @@ native/packaging/linux/build-deb.sh "$VERSION" >/dev/null
 echo "==> Checking what CI built against the source of $TAG"
 SIGN_DIR="$(mktemp -d)"
 gh release download "$TAG" -p ScreenTinker.ipk -p com.lg.app.signage.ipk -p autorun.zip -D "$SIGN_DIR" --clobber
+# Its own build must have succeeded and be the one that made these files: commit, tag, run and attempt are read from GitHub's
+# signed provenance. The Docker job is not asked here: it makes other files, and can be re-run by itself.
+node scripts/release-gate.js --artifact ScreenTinker.wgt "$SIGN_DIR/ScreenTinker.ipk" "$SIGN_DIR/com.lg.app.signage.ipk" "$SIGN_DIR/autorun.zip"
 scripts/lib/same-packages.sh "$TAG" "$SIGN_DIR"
 SIGN_FILES=("$PI_DEB" "$SIGN_DIR/ScreenTinker.ipk" "$SIGN_DIR/com.lg.app.signage.ipk" "$SIGN_DIR/autorun.zip")
 # The Windows installer is built on a Windows PC. Put it in native/dist/ first; made later, sign it by itself (RELEASING.md).
@@ -105,7 +112,12 @@ OUT="screentinker-$VERSION.tar.gz"
 # means a new secret file is excluded by default rather than shipped by default - the
 # exclusion is broad and the allowance is a named exception, not a glob that has to be
 # gotten exactly right.
+#
+# The source part comes out of the tag, not out of this folder, so a file git ignores (or one made while this
+# script ran) cannot get in. The excludes below still apply to it.
 TMPTAR="${OUT%.gz}"
+SRC_DIR="$(mktemp -d)"
+git archive "$TAG" server frontend scripts VERSION README.md LICENSE .env.example | tar x -C "$SRC_DIR"
 tar cf "$TMPTAR" \
   --exclude='node_modules' --exclude='.git' --exclude='.github' \
   --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' --exclude='*.db.*' \
@@ -116,10 +128,10 @@ tar cf "$TMPTAR" \
   --exclude='.jwt_secret' --exclude='*/.jwt_secret' \
   --exclude='.claude' --exclude='.cc-writes' \
   --exclude='brightsign/*.zip' --exclude='brightsign/server-payload.json' \
-  server frontend scripts VERSION README.md LICENSE \
-  ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "$PI_DEB"
+  -C "$SRC_DIR" server frontend scripts VERSION README.md LICENSE \
+  -C "$PWD" ScreenTinker.apk ScreenTinker.apk.version ScreenTinker.wgt "$PI_DEB"
 tar rf "$TMPTAR" "$PI_DEB.sig.json"
-tar rf "$TMPTAR" .env.example      # the one .env* that is meant to ship
+tar rf "$TMPTAR" -C "$SRC_DIR" .env.example      # the one .env* that is meant to ship
 gzip -f "$TMPTAR"                  # -> $OUT
 
 # Secret gate. The exclude list above fails OPEN - a new secret file added under
@@ -200,8 +212,13 @@ if [ "$ROKU_TITLE" != "ScreenTinker" ]; then
 fi
 echo "==> Roku zip OK: $(du -h "$ROKU_ZIP" | cut -f1), app $ROKU_VER"
 
+# Asked again: the builds above take minutes, and what is uploaded must still be that commit. The answer is written down with
+# the digest of every file made here. The Vega package and the Windows installer are built elsewhere, so
+# for those it says that only the version was checked. It is a record, not a signature.
+BUILT_FROM="screentinker-$VERSION.built-from.json"
+node scripts/release-gate.js --record "$BUILT_FROM" ScreenTinker.apk "$PI_DEB" "$ROKU_ZIP" "$OUT" --version-only "$VPKG" ${WIN_EXE:+"$WIN_EXE"}
 echo "==> Uploading APK + complete tarball + Vega package + Roku zip + Pi package to $TAG"
-gh release upload "$TAG" "$OUT" ScreenTinker.apk ScreenTinker.apk.version "$VPKG" "$ROKU_ZIP" "$PI_DEB" --clobber
+gh release upload "$TAG" "$OUT" ScreenTinker.apk ScreenTinker.apk.version "$VPKG" "$ROKU_ZIP" "$BUILT_FROM" "$PI_DEB" --clobber
 gh release upload "$TAG" "${SIGNATURES[@]}" ${WIN_EXE:+"$WIN_EXE"} --clobber
 
 echo "==> Done: $TAG now carries the standalone APK, the Vega .vpkg, the Roku zip and a tarball bundling apk + wgt."
@@ -238,6 +255,7 @@ screentinker-pi_${VERSION}_all.deb.sig.json
 ScreenTinker.ipk.sig.json
 com.lg.app.signage.ipk.sig.json
 autorun.zip.sig.json
+screentinker-$VERSION.built-from.json
 ${WIN_EXE:+ScreenTinker-Setup-$VERSION.exe.sig.json}
 "
 echo "==> Checking $TAG carries every expected asset"
@@ -372,6 +390,9 @@ for i in imgs:
     BASE_REF="$IMAGE@$BASE_DIGEST"
   fi
   case "$BASE_REF" in "$IMAGE"@sha256:*) ;; *) echo "ERROR: could not resolve the CI image digest (got '$BASE_REF')." >&2; exit 1 ;; esac
+  # The Docker job of this tag's run must have succeeded and be the one that made this image. If it failed, everything above is
+  # still published and right: re-run that job, then this script.
+  node scripts/release-gate.js --image "$BASE_REF"
 
   # A multi-platform push needs a docker-container builder; the default docker driver cannot do it.
   BUILDER=st-finalize-players

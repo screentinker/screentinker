@@ -33,7 +33,13 @@ git push origin main && git push origin vX.Y.Z
 Pushing the tag fires `.github/workflows/release.yml`:
 
 - **verify** - refuses to publish if the tag does not match `VERSION`.
-- **test** - the unit suite.
+- **test** - the unit suite, and **Release security checks** - `npm run security:gate` on the tagged
+  commit, compared with the release before.
+- **CI passed for this commit** - waits for the CI run of the tagged commit itself and needs its
+  **ScreenTinker Security Gate** to be green. A later push to `main` cancels that run: re-run it
+  (`gh run rerun <id>`), then the failed jobs here.
+- **Release Verification** - succeeds only when the four above did. Nothing is published
+  without it (`docs/security-gate.md`).
 - **artifacts** - builds the source tarball (bundling the unsigned Tizen `.wgt`)
   and creates the GitHub Release with generated notes.
 - **docker** - builds a multi-arch (amd64 + arm64) image and pushes
@@ -52,7 +58,14 @@ The Android signing keystore stays off CI, so the signed apk and the complete
 KEYSTORE_PASSWORD=... KEY_PASSWORD=... scripts/finalize-release.sh
 ```
 
-It builds the signed APK, pulls the CI-built unsigned `.wgt` back from the
+It starts with `scripts/release-gate.js`: this checkout must be the tag, with no file changed, deleted
+or added (keep your own notes outside it, or list them in `.git/info/exclude`), and the tag's own release
+run must have passed **Release Verification**. There is no switch to skip that. What CI built is signed
+only when its own job succeeded and GitHub's signed provenance names this commit, tag and run.
+A failed **docker** job does not hold up the files: only the last step, the players image, waits for
+it. Re-run that job, then this script. If the **artifacts** job failed at the provenance, re-run
+it first: it replaces its files on the release, unless this script has already run. Then
+it builds the signed APK, pulls the CI-built unsigned `.wgt` back from the
 release, assembles a complete tarball (source + `ScreenTinker.apk` +
 `ScreenTinker.wgt` at the root, where `/download/apk` resolves the apk after
 extraction), and uploads the apk + complete tarball.
@@ -62,6 +75,7 @@ It also signs the Pi, LG and BrightSign packages with the offline release key an
 file. Run `npm ci` in `server/` first. A Windows installer in `native/dist/` is signed too. One that is built later:
 
 ```bash
+node scripts/release-gate.js || exit 1     # on the tag, before signing: the same question finalize asks
 ops/release-key.sh update native/dist/ScreenTinker-Setup-X.Y.Z.exe win X.Y.Z
 gh release upload vX.Y.Z native/dist/ScreenTinker-Setup-X.Y.Z.exe native/dist/ScreenTinker-Setup-X.Y.Z.exe.sig.json
 ```

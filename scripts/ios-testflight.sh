@@ -23,6 +23,10 @@ out="${RUNNER_TEMP:-$(mktemp -d)}/testflight-$app"
 mkdir -p "$out"
 build=${BUILD_NUMBER:-1}
 
+# With credentials this build is uploaded: only for a commit whose own CI run passed the security gate, here and in
+# CI alike. Asked before the project is generated, while the checkout still is the commit.
+if [ -n "${ASC_KEY_P8:-}" ]; then node "$root/scripts/release-gate.js" --commit; fi
+
 cd "$root/$dir"
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate

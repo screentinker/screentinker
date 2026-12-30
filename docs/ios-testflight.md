@@ -60,7 +60,8 @@ gh workflow run testflight.yml -f app=both      # or app=player / app=manager
 gh run watch
 ```
 
-Or Actions, TestFlight, Run workflow, on `main`. Each run gets a new build number
+Or Actions, TestFlight, Run workflow, on `main`. The commit's own CI run must have finished green first
+(`scripts/release-gate.js --commit`). Each run gets a new build number
 (run number × 10 + attempt), so re-runs never collide. The version shown to testers is
 `MARKETING_VERSION` in each `project.yml`.
 
