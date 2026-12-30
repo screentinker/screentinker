@@ -256,6 +256,9 @@ timezone, spots, words), never their customer and staff links, tickets or check-
   playlist nested in another one plays its published version there too, never its draft. An export
   from an older version has no published version; its playlists arrive as drafts, and the import
   notes say to publish them.
+- In a workspace that requires approval nothing imported goes live by itself, whoever imports:
+  playlists that were published arrive as drafts to submit for review, and an approved slide
+  translation arrives as a draft for a reviewer or an admin to approve. The import notes say how many. What screens already play does not change.
 - A data source keeps its short name (the `{{ds:name.field}}` the slides use) when it is free in the
   workspace. Otherwise it gets a new one, and the imported slides and widgets follow it.
 - Passwords, tokens and keys of data sources are never in the file (the same rule as below),
