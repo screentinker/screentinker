@@ -429,6 +429,14 @@ test('route: status shows the catalog with prices and no keys; only org admins c
   assert.doesNotMatch(JSON.stringify(j), /SECRETKEY/);
   const co = await realFetch(`${base}/api/ai/hosted/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"pack_id":"pack_10"}' });
   assert.equal(co.status, 403);
+  const calls = providerCalls, had = db.prepare('SELECT COUNT(*) AS n FROM ai_credit_reservations').get().n;
+  for (const role of ['workspace_viewer', 'workspace_editor', 'workspace_admin']) {
+    const r = await realFetch(`${base}/api/ai/hosted/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-role': role }, body: '{"pack_id":"pack_10"}' });
+    assert.equal(r.status, 403, role);
+  }
+  assert.equal((await gen({ idempotency_key: 'route-viewer-2' }, { 'x-role': 'workspace_viewer' })).status, 403);
+  assert.equal(providerCalls, calls, 'the provider was not asked');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ai_credit_reservations').get().n, had, 'and nothing was reserved');
 });
 
 test('a duplicate rate-card combo collapses to one row, the later (env) row winning', () => {

@@ -106,6 +106,8 @@ const CORE_PAGES = Object.freeze({
  * /api/revisions and /api/library-folders the route itself answers 400 or 404 for it, and on
  * /api/ai/private the unlisted segments (settings, test, allow-host, policy: admin only; starter:
  * returns proposals and saves nothing) are deliberately left open.
+ * On /api/ai and /api/ai/hosted the unlisted ones answer with a design and save nothing, or are for
+ * admins (settings, checkout).
  */
 const WRITE_BY_SEGMENT = Object.freeze({
   // Version history: restore, publish draft and discard draft for each resource type.
@@ -115,6 +117,10 @@ const WRITE_BY_SEGMENT = Object.freeze({
   // Private AI: translations of signs belong to Slides (approve and delete push to screens), a
   // screen's language belongs to the Screens home.
   '/api/ai/private': Object.freeze({ translate: 'slides', translations: 'slides', screens: 'dashboard' }),
+  // The AI tools that save a picture to the content library: the same write as an upload. The other
+  // AI tools answer with a design that is saved through the area that owns it, and stay open.
+  '/api/ai': Object.freeze({ 'generate-background': 'content', 'generate-layered': 'content' }),
+  '/api/ai/hosted': Object.freeze({ generate: 'content' }),
 });
 
 /*
@@ -134,8 +140,6 @@ const READ_POSTS = Object.freeze({
 const WRITE_UNGATED = Object.freeze({
   '/api/member-groups': 'the groups themselves: workspace admins only, and an admin always keeps Members',
   '/api/teams': 'disabled: every method answers 503',
-  '/api/ai/hosted': 'an AI tool used from several editors; what it makes is saved through the owning area',
-  '/api/ai': 'an AI tool used from several editors; what it makes is saved through the owning area',
   '/api/news-feeds': 'its POSTs are previews (find feeds, preview items) that change nothing',
   '/api/plugin-submissions': 'plugins: plugin pages are not covered by view only yet',
   '/api/plugin-pages': 'read only: it only lists the plugin pages a person may see',

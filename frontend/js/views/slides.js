@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken } from '../components/ai-live-build.js';
 import { esc, canWrite } from '../utils.js';
+import { isPageReadonlyNow } from '../lib/hidden-pages.js';
 import { showToast } from '../components/toast.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
 import { enhanceFolderSelect } from '../components/folder-select.js';
@@ -1045,8 +1046,8 @@ function renderEditor(container) {
         <input id="aiPrompt" class="input" style="flex:1;min-width:220px;margin:0"
                placeholder="${esc(t('slides.ai.placeholder'))}" maxlength="500">
         <button class="btn btn-secondary btn-sm" id="aiGenBtn">${esc(t('slides.ai.generate'))}</button>
-        <button class="btn btn-secondary btn-sm" id="aiBgBtn" title="${esc(t('slides.editor.ai_bg_title'))}">${esc(t('slides.editor.ai_bg'))}</button>
-        <button class="btn btn-secondary btn-sm" id="aiLayerBtn"
+        <button class="btn btn-secondary btn-sm" id="aiBgBtn" ${mayMakePictures() ? '' : 'hidden'} title="${esc(t('slides.editor.ai_bg_title'))}">${esc(t('slides.editor.ai_bg'))}</button>
+        <button class="btn btn-secondary btn-sm" id="aiLayerBtn" ${mayMakePictures() ? '' : 'hidden'}
           title="${esc(t('slides.editor.ai_layers_title'))}">${esc(t('slides.editor.ai_layers'))}</button>
         <button class="btn-icon" id="aiCfgBtn" title="${esc(t('slides.ai.settings'))}" aria-label="${esc(t('slides.ai.settings'))}" style="padding:4px 8px">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -4026,6 +4027,9 @@ let hostedCtl = null;
  * is already there, so it needs no confirmation and must never touch the elements: the common case
  * is "I like this slide, give it a photo".
  */
+/* The server saves an AI picture to the content library, so it asks what an upload asks (lib/page-access.js). */
+function mayMakePictures() { return canWrite() && !isPageReadonlyNow('content'); }
+
 async function aiGenerateBackground(container) {
   const promptEl = container.querySelector('#aiPrompt');
   const statusEl = container.querySelector('#aiStatus');
