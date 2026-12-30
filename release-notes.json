@@ -18,6 +18,23 @@
   ],
   "releases": [
     {
+      "version": "3.6.0",
+      "date": "2026-12-30",
+      "type": "security",
+      "title": "Steadier and safer",
+      "intro": "This release keeps the server responsive during big reports and deletes, closes four security problems reported to us privately, and adds automatic security checks to every future release. Please update your server. After the update each screen loads its slides and widgets once again.",
+      "notes": [
+        "Reports and Audience no longer slow the rest of the server down, and media or widgets with a long play history are deleted in small steps.",
+        "Access checks are stricter for shared cloud storage, slides, workspace imports and AI background pictures. Items you already use keep working.",
+        "Importing a workspace now respects content approval: imported playlists and translations wait for a reviewer when the workspace requires one.",
+        "Microsoft 365 files that stopped syncing with a missing download address sync again. Cancelled calendar meetings no longer show a room as busy.",
+        "The dashboard now speaks Arabic, laid out from right to left, and more of it is translated into Norwegian Bokmål.",
+        "Optional, for self-hosted servers: playlists, widgets and player updates can be signed, so screens can refuse content that did not come from you. It is off until you set it up.",
+        "Windows and Raspberry Pi players run playlists of web pages for longer without a restart, and wake a screen that was off when the player restarted.",
+        "The sign-in page only offers a password reset when the server can send email, and guest QR codes stay readable on small screens."
+      ]
+    },
+    {
       "version": "3.5.0",
       "date": "2026-12-21",
       "type": "community-gift",

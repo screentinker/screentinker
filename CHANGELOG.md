@@ -1,5 +1,76 @@
 # Changelog
 
+## 3.6.0
+
+3.6.0 makes the server steadier under load and safer by default. Reports and large deletes no longer
+hold up the rest of the server, four privately reported security problems are fixed, and every pull
+request and release now has to pass one security gate. It also carries the work merged since 3.5.0:
+optional signed content for screens, signed player updates, Arabic, and long-run fixes in the native
+Windows and Raspberry Pi player.
+
+**Update the server.** Players need no update for the security fixes. After the upgrade each screen
+fetches its slides and widgets once more, because players keep those pages for a long time.
+
+### Security
+
+- Shared storage: browsing and attaching stored objects follows the organization and workspace that
+  own the media, on every kind of storage profile. Items already in use keep working. A workspace
+  admin no longer sees other workspaces' media on the organization's own profile. (GHSA-7h7r-c86p-vc3q,
+  reported by @ksparkbr)
+- Slides: values are inserted as text, and rendered slides are served in a sandbox without the
+  dashboard's origin. (GHSA-rh8w-r88p-96gj, reported by @ardaispartalioglu)
+- Workspace import: imported playlists and translations arrive as drafts where the workspace
+  requires approval. (GHSA-2w7g-wjgh-7xqh, reported by @NotACop38)
+- AI background pictures: the route needs editor access, checked before any provider is contacted,
+  and is limited to ten a minute. (GHSA-vmp7-f2j8-3q4x, reported by @pacocartones)
+- Screenshot data, brand names and the base address of embedded pages are handled as data, not markup.
+- Dependencies: minimatch 11.0.25.
+- Stream recordings: the one-minute download link now works only in the browser that asked for it, and only
+  from the same network. A copied link does nothing for anybody else.
+
+### The security gate
+
+`npm run security:gate` runs the required suites, compares them with the release before, and reports
+what a reviewer has to look at. CI runs it as **ScreenTinker Security Gate**; a release cannot
+publish or sign files unless **Release Verification** passed for the exact commit
+(`docs/security-gate.md`). The release tarball's source now comes from the tag only.
+
+### Faster and steadier server
+
+- Reports and Audience are worked out on a separate thread, and the proof-of-play summary uses the
+  daily totals the server already keeps. A long report no longer pauses screens and the dashboard.
+- Deleting media or a widget with a long play history works in small steps. ⚠️ A bulk delete that
+  fails partway keeps what it had already deleted and says how many; before, it undid everything.
+
+### Fixed
+
+- Microsoft 365: files sync when Microsoft leaves out the direct download address (#1340, #1343)
+- The sign-in page hides "Forgot your password?" when the server cannot send email (#1327)
+- HolidayTinker says when a screen's network is not on the allowed list, and where to change it (#1319)
+- Calendars: cancelled meetings, and single cancelled dates of a repeating one, are no longer shown and no longer
+  make a room busy (#1346, thanks @otavioturatti)
+- TimeTinker's guest QR code keeps a size phones can read on small screens
+- No rate-limit warning in the log at startup (#1345)
+- Slide images keep their aspect ratio, with a reset button (#1306)
+- Proof of play never ends before it starts (#1300)
+- Native player: GPU fence leak and decoder memory (#1308, #1333), waking the screen after a restart
+  (#1325), Modern Standby PCs stay online (#1326)
+- HolidayTinker map and shutdown fixes (#1320, #1302); Tizen store certificate (#1330)
+
+### Added
+
+- Optional signed content for screens with an offline emergency lock, signature checks in the
+  players, and player updates signed with the offline release key (#1328, #1329, #1331, #1332, #1339).
+  Off until an administrator sets it up.
+- Arabic, with a right-to-left dashboard (#1336); more Norwegian Bokmål (#1299)
+- The server listens on IPv6 as well as IPv4 (#1310)
+- Dependency updates (#1309, #1313 to #1316, #1318, #1334)
+
+Thanks to **@stoivo** (#1299, #1306, #1345), **@Howard20181** (#1310, and the reports behind #1325 and
+#1326), **@MashaWaleed** (#1336) and **@airsay** (#1300); to **@Kyks20** (#1340) and **@Omniflux**
+(#1327) for their reports; and to **@ardaispartalioglu**, **@ksparkbr**, **@NotACop38** and **@pacocartones**, who reported the
+security problems privately.
+
 ## 3.5.0
 
 3.5.0 is the Christmas release. Its core is about who can do what and how screens come on the air:
