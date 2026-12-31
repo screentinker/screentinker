@@ -1407,7 +1407,8 @@ async function loadDevice(deviceId, activeTab = null) {
         </div>
         <p id="nowPlayingInfo" style="color:var(--text-secondary);font-size:13px;">
           ${device.mirror_source ? esc(mirrorPlayingText(device))
-            : device.assignments?.length ? tn('device.playlist_count', device.assignments.length) : t('device.no_content_assigned')}
+            : device.assignments?.length ? tn('device.playlist_count', device.assignments.length)
+              : device.smart_playlist?.items ? `${esc(device.smart_playlist.name)}: ${tn('device.playlist_count', device.smart_playlist.items)}` : t('device.no_content_assigned')}
         </p>
         <div id="screenShareCard"></div>
       </div>
