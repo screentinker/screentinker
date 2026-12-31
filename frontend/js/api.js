@@ -369,6 +369,30 @@ async function meshWrite(routed, options) {
 // DELETE has no body: an acknowledgement rides in the query string.
 function ackQuery(opts) { return opts && opts.acknowledge_impact ? '?acknowledge_impact=1' : ''; }
 
+function storedToken() {
+  try { return localStorage.getItem('token'); } catch { return null; }
+}
+/*
+ * A password, 2FA or passkey change ends every token of the account and hands this tab a fresh one
+ * (keepSession). A request that left with the old token just before is answered 401: that says nothing
+ * about the login this tab has now, and signing out would throw the fresh token away. The 401 can also
+ * overtake the answer that carries the fresh token, so a change still under way is waited for first.
+ * The server refused the request before doing anything, so sending it again is safe.
+ */
+const sessionChanges = new Set();
+async function replacedSince(token) {
+  if (!token) return false;
+  if (sessionChanges.size) await Promise.allSettled([...sessionChanges]);
+  const now = storedToken();
+  return !!now && now !== token;
+}
+function newSession(url, options) {
+  const change = request(url, options).then(keepSession);
+  const settled = change.catch(() => {}).finally(() => sessionChanges.delete(settled));
+  sessionChanges.add(settled);
+  return change;
+}
+
 async function request(url, options = {}) {
   const routed = remoteRoute(url, options.method);
   if (routed && routed.refuse) throw new Error(routed.refuse);
@@ -391,10 +415,13 @@ async function request(url, options = {}) {
     return body.rows !== undefined ? body.rows : (body.row !== undefined ? body.row : body);
   }
 
-  const res = await fetch(API_BASE + url, {
+  const sentWith = storedToken();
+  const send = () => fetch(API_BASE + url, {
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders(), ...options.headers },
     ...options,
   });
+  let res = await send();
+  if (res.status === 401 && await replacedSince(sentWith)) res = await send();
   if (res.status === 401) {
     // Token expired or invalid - redirect to login
     localStorage.removeItem('token');
@@ -1072,16 +1099,16 @@ export const api = {
   // Unlink an instance-wide SSO provider. The new password is required in the same call:
   // the account must never sit between credentials.
   // Ends the account's other sessions and hands this one a fresh token (keepSession).
-  ssoUnlink: (password) => request('/auth/oidc/unlink', { method: 'POST', body: JSON.stringify({ password }) }).then(keepSession),
+  ssoUnlink: (password) => newSession('/auth/oidc/unlink', { method: 'POST', body: JSON.stringify({ password }) }),
   // Returns { url } to navigate to. Fetched rather than navigated to, because the session is
   // a bearer token and a top-level navigation cannot carry one.
   ssoLinkStart: (slug) => request(`/auth/oidc/${encodeURIComponent(slug)}/link/start`),
   // Asks for presence: the current password, or (no password) a recent sign-in.
   totpSetup: (password) => request('/auth/totp/setup', { method: 'POST', body: JSON.stringify(password ? { password } : {}) }),
   // 3.0: these end every other session server-side and hand THIS one a fresh token (keepSession).
-  totpEnable: (code) => request('/auth/totp/enable', { method: 'POST', body: JSON.stringify({ code }) }).then(keepSession),
-  totpDisable: (code) => request('/auth/totp/disable', { method: 'POST', body: JSON.stringify({ code }) }).then(keepSession),
-  revokeOtherSessions: () => request('/auth/sessions/revoke-others', { method: 'POST' }).then(keepSession),
+  totpEnable: (code) => newSession('/auth/totp/enable', { method: 'POST', body: JSON.stringify({ code }) }),
+  totpDisable: (code) => newSession('/auth/totp/disable', { method: 'POST', body: JSON.stringify({ code }) }),
+  revokeOtherSessions: () => newSession('/auth/sessions/revoke-others', { method: 'POST' }),
   // Self-service account deletion (routes/auth.js). GET explains what would go and what is in the
   // way; DELETE takes { confirm: email, password?, code? }. Wrong credentials answer 403, not 401.
   accountDeletionInfo: () => request('/auth/me/deletion'),
@@ -1099,7 +1126,7 @@ export const api = {
   passkeyRegisterOptions: (password, code) => request('/auth/passkeys/register/options', { method: 'POST', body: JSON.stringify({ password, code }) }),
   passkeyRegisterVerify: (challenge_id, response, name) => request('/auth/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ challenge_id, response, name }) }),
   passkeyRename: (id, name) => request('/auth/passkeys/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ name }) }),
-  passkeyDelete: (id) => request('/auth/passkeys/' + encodeURIComponent(id), { method: 'DELETE' }).then(keepSession),
+  passkeyDelete: (id) => newSession('/auth/passkeys/' + encodeURIComponent(id), { method: 'DELETE' }),
 
   // Email verification (signup). Resend is generic (never reveals whether the address exists).
   resendVerification: (email) => request('/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email }) }),
@@ -1116,7 +1143,7 @@ export const api = {
   feedbackDismiss: (trigger) => request('/feedback/dismiss', { method: 'POST', body: JSON.stringify({ trigger }) }).catch(() => null),
   sendFeedback: (body) => request('/feedback', { method: 'POST', body: JSON.stringify(body) }),
   adminFeedback: (days = 30) => request(`/feedback/admin?days=${encodeURIComponent(days)}`),
-  updateMe: (data) => request('/auth/me', { method: 'PUT', body: JSON.stringify(data) }).then(keepSession),
+  updateMe: (data) => newSession('/auth/me', { method: 'PUT', body: JSON.stringify(data) }),
   switchWorkspace: (workspaceId) => request('/auth/switch-workspace', { method: 'POST', body: JSON.stringify({ workspace_id: workspaceId }) }),
   /*
    * ⚠️ organization_id IS SENT when the caller administers more than one organization. The server

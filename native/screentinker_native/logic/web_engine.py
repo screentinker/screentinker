@@ -127,7 +127,7 @@ def console_event(message):
             d = float(message[len("ST_YT duration "):])
         except ValueError:
             return None
-        return ("yt_length", str(d)) if d > 0 else None
+        return ("yt_length", str(d)) if d == d and d != 0 else None      # -1: a live stream
     if message.startswith("ST_BUNDLE_SKIP "):
         return ("bundle_skip", message[len("ST_BUNDLE_SKIP "):])
     return None

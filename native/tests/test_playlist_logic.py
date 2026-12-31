@@ -327,6 +327,16 @@ def test_the_embed_loops_unless_the_video_must_end():
     assert pl.youtube_loop_params("abc123", True) == ""
 
 
+def test_a_live_stream_moves_on_at_its_items_duration():
+    # Seen on Windows: the "length" of a live stream overflowed the timer and the playlist stopped there.
+    for live in (-1, "-1.0", 86_400, 2.5e9, 1e300):
+        assert pl.play_to_end_safety_ms(live, 4_000, 16_000) == 12_000, live
+    assert pl.play_to_end_safety_ms(-1, 20_000, 16_000) == 0, "late: at once"
+    assert pl.play_to_end_safety_ms(43_200, 0, 16_000) == 43_200_000 + pl.PLAY_TO_END_SLACK_MS, "a 12 hour video is a video"
+    for bad in (0, float("nan"), float("inf")):
+        assert pl.play_to_end_safety_ms(bad, 0, 16_000) is None, bad
+
+
 def test_the_bridge_script_matches_android_byte_for_byte():
     # The Kotlin source holds the same string, built with $BRIDGE = STYoutube and $token.
     import os, re
