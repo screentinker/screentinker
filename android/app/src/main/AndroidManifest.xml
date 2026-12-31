@@ -85,7 +85,7 @@
         android:name=".RemoteDisplayApp"
         android:allowBackup="false"
         android:icon="@android:drawable/ic_media_play"
-        android:label="RemoteDisplay"
+        android:label="@string/app_name"
         android:largeHeap="true"
         android:theme="@style/Theme.RemoteDisplay"
         android:usesCleartextTraffic="true"

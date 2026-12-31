@@ -1,7 +1,7 @@
 # Android Player — Troubleshooting & Recovery
 
 Practical runbook for the ScreenTinker Android player
-(package `com.remotedisplay.player`, shown on the device as **ScreenTinker**, up to 3.6.0 as **RemoteDisplay**).
+(package `com.remotedisplay.player`, shown on the device as **ScreenTinker**, up to 3.6.1 as **RemoteDisplay**).
 
 ---
 
@@ -139,7 +139,7 @@ the pairing port only exists while the pairing dialog is open.
 | Thing | Location |
 |---|---|
 | Package id | `com.remotedisplay.player` |
-| Display name | ScreenTinker (RemoteDisplay up to 3.6.0) |
+| Display name | ScreenTinker (RemoteDisplay up to 3.6.1) |
 | Server URL entry | `ProvisioningActivity` (`R.id.serverUrlInput`) |
 | Routing to setup | `MainActivity` → `if (!isProvisioned || !isPaired)` |
 | Connection client | `service/WebSocketService.kt` (Socket.IO) |

@@ -92,7 +92,7 @@ test('the permission note names where to grant it, under the name the device sho
   const line = en.match(/'power\.needs_permission': '([^\n]*)',\n/);
   assert.ok(line, 'the key exists');
   assert.match(line[1], /Accessibility/);
-  // ScreenTinker since 3.6.1, RemoteDisplay before: the note names both.
+  // ScreenTinker after 3.6.1, RemoteDisplay up to it: the note names both.
   const strings = fs.readFileSync(path.join(ROOT, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml'), 'utf8');
   const appName = strings.match(/<string name="app_name">([^<]+)<\/string>/)[1];
   assert.ok(line[1].includes(appName) && line[1].includes('RemoteDisplay'), `names the service as ${appName}`);
