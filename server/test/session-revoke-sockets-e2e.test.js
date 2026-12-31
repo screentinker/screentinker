@@ -20,7 +20,7 @@ const { SKIP, waitFor, startServer, launch } = require('./helpers/web-player-e2e
 const OLD_PW = 'Passw0rd123';
 const NEW_PW = 'N3w-passw0rd-456';
 
-let srv, browser;
+let srv, browser, account;
 
 before(async () => {
   if (SKIP) return;
@@ -51,6 +51,7 @@ test('changing the password closes the other browser at once and keeps this one'
   const me = await srv.api('GET', '/auth/me');
   const email = me.email || (me.user && me.user.email);
   assert.ok(email, 'the account email');
+  account = email;
   // A second, separate login: the browser that will change the password.
   const login = await fetch(srv.base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password: OLD_PW }) }).then((r) => r.json());
@@ -80,4 +81,55 @@ test('changing the password closes the other browser at once and keeps this one'
   // And the old session is dead on the HTTP side too.
   const old = await fetch(srv.base + '/api/auth/me', { headers: { Authorization: 'Bearer ' + srv.token } });
   assert.equal(old.status, 401, 'the old token is refused');
+});
+
+/*
+ * A request that left with the old token just before the change is answered 401. It used to remove the
+ * FRESH token and sign the tab that made the change out (seen on a slow CI machine). Both orders: the
+ * 401 after the fresh token is stored, and the 401 before the answer that carries it.
+ */
+test('a request still under way with the old token does not sign out the tab that changed the password', { skip: SKIP, timeout: 120000 }, async () => {
+  const me = await fetch(srv.base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: account, password: NEW_PW }) }).then((r) => r.json());
+  assert.ok(me.token, 'login with the new password: ' + JSON.stringify(me));
+  const page = await openDashboard(me.token);
+  assert.ok(await waitFor(() => isConnected(page), 20000), 'connected');
+  let cur = NEW_PW;
+  for (const order of ['late', 'early']) {
+    const next = `N3xt-passw0rd-${order}`;
+    const r = await page.evaluate(async (was, now, which) => {
+      const { api } = await import('/js/api.js');
+      const real = window.fetch;
+      let release; const stored = new Promise((res) => { release = res; });
+      let refused; const sawRefusal = new Promise((res) => { refused = res; });
+      window.fetch = async (url, opts) => {
+        const u = String(url);
+        if (u.endsWith('/api/auth/me') && opts && opts.method === 'PUT') {
+          const res = await real(url, opts);              // the old token is dead from here on
+          release();
+          if (which === 'early') await sawRefusal;        // the 401 overtakes this answer
+          return res;
+        }
+        if (u.endsWith('/api/folders') && opts.headers.Authorization === 'Bearer ' + old) {
+          await stored;
+          if (which === 'late') await changed;
+          const res = await real(url, opts);
+          refused(res.status);
+          return res;
+        }
+        return real(url, opts);
+      };
+      const old = localStorage.getItem('token');
+      let done; const changed = new Promise((res) => { done = res; });
+      try {
+        const slow = api.get('/folders').then(() => 'answered', (e) => 'failed: ' + e.message);
+        const res = await api.updateMe({ current_password: was, password: now });
+        done();
+        return { status: await sawRefusal, slow: await slow, kept: localStorage.getItem('token') === res.token };
+      } finally { window.fetch = real; }
+    }, cur, next, order);
+    assert.deepEqual(r, { status: 401, slow: 'answered', kept: true }, order);
+    assert.equal(await isAtLogin(page), false, `${order}: still signed in`);
+    cur = next;
+  }
 });
