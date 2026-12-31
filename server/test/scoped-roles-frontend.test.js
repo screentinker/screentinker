@@ -107,8 +107,10 @@ test('Advanced view: the refused controls are hidden by a stylesheet on a class 
   assert.equal(appended.length, 1, 'added once');
   for (const id of S.SCOPE_REFUSED_IDS) assert.ok(appended[0].textContent.includes(`html.${S.SCOPE_CLASS} #${id}`), id);
   // The History button (approval-actions.js, no id) is hidden by its attribute.
-  assert.ok(appended[0].textContent.includes(`html.${S.SCOPE_CLASS} [data-history]`), 'history button');
-  assert.match(src('components/approval-actions.js'), /btn\('data-history'/, 'the History button carries data-history');
+  // Reviews and history of their own items are theirs (docs/scoped-roles.md); restoring is refused.
+  assert.ok(appended[0].textContent.includes(`html.${S.SCOPE_CLASS} .history-row [data-restore]`), 'restore button');
+  assert.ok(!appended[0].textContent.includes('[data-history]'), 'the History button stays');
+  assert.match(src('components/history-modal.js'), /class="history-row"[\s\S]*?data-restore=/, 'Restore sits in a history row');
   S.applyScopeClass(doc, FREE);
   assert.ok(!classes.has(S.SCOPE_CLASS), 'taken off when the scope goes');
   // Every id names a real control of the dashboard, and the app applies the class from /me.
@@ -120,7 +122,7 @@ test('Advanced view: the refused controls are hidden by a stylesheet on a class 
   assert.match(src('app.js'), /applyScopeClass\(document, user\)/);
 });
 
-test('the first-screen checklist, playlist library folders, history and Canva are not offered', () => {
+test('the first-screen checklist, playlist library folders and Canva are not offered', () => {
   const gs = src('components/getting-started.js');
   assert.match(gs, /if \(isScopeLimitedNow\(\)\) return hide\(\);/, 'mount asks nothing and shows nothing');
   assert.match(gs, /&& !isScopeLimitedNow\(\);/, 'shouldShow');
@@ -128,7 +130,7 @@ test('the first-screen checklist, playlist library folders, history and Canva ar
   assert.match(rl, /if \(isScopeLimitedNow\(\)\) return false;/, 'no folder or bulk controls');
   assert.match(rl, /if \(isScopeLimitedNow\(\)\) \{ folders = \[\];/, 'no library folder request');
   const lib = src('views/content-library.js');
-  assert.match(lib, /isScopeLimitedNow\(\) \? null : \{ label: t\('history\.button'\)/);
+  assert.match(lib, /[^:] \{ label: t\('history\.button'\)/, 'the history of their own items is offered');
   assert.match(lib, /link && w && !isScopeLimitedNow\(\) \? \{ label: t\('canva\.sync_now'\)/);
   assert.match(lib, /anchor \? null : \{ label: t\('library\.folder\.rename'\)/, 'a granted folder is not renamed or deleted');
   assert.match(lib, /\$\{limited \? '' : `<option value="">/, 'no new folder at the root');

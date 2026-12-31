@@ -1,6 +1,6 @@
 # Scoped roles: limiting a member to some folders and playlists (#1192)
 
-**Status: phase 1 is built.** A member group can limit its members to some content folders and
+**Status: phase 1 and reviews (phase 2, item 1) are built.** A member group can limit its members to some content folders and
 playlists of a workspace: "the info desk can edit the Lobby playlist and the Lobby folder, and nothing
 else". This is the last part of #1153 (member groups, [member-groups.md](member-groups.md)).
 
@@ -58,7 +58,9 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 | Playlist writes (rename, description, playback order, background, default zone; items add, edit, duplicate, selection incl. `paste`, bulk, reorder; discard; publish) | Allowed on a granted playlist as the role allows. Every content id in the body must be in scope (404 otherwise). Refused with 403 `scope_restricted`: smart rules, the playlist's layout, widget, slide, nested playlist, layout and slot items, layout zone sources; a `zone_id` or `default_zone_id` that is not a zone of a granted playlist's layout or a zone an item of a granted playlist sits in (unknown zones answer the same); duplicating a widget, nested, layout or slot item, or an item of content outside their folders. |
 | A content id of workspace A in a body for a playlist of workspace B | 404 like an unknown id when they are scoped in A, in scope or not (`lib/tenancy.js` `foreignWorkspaceReachable`); never "not in this playlist's workspace". The same for nested playlists, zone sources and layouts. |
 | Create, delete, assign to a screen, smart preview | Refused (403 `scope_restricted`). |
-| Publish where the workspace requires review | Refused with 403 `scope_review_unavailable` (reviews are phase 2): an admin publishes. The editor shows the message in the person's language. |
+| Reviews (`/api/approvals`) | Submit, follow, withdraw, and publish once approved, for content in the folder set and granted playlists. Any other submission (another kind, a request from outside, an item outside the scope) answers 404 and is in no list. They are never a reviewer, so approving and asking for changes are refused (403 `not_reviewer`). The settings leave out the reviewers and members, the counts cover the scope, and neither screen ids nor the pool of an "On this day" playlist are sent. |
+| Version history (`/api/revisions`) | List, look at, compare and preview versions of the same items; publish or discard a content draft. Restoring is refused (403 `scope_restricted`): an old version can hold items, a layout or rules outside the scope. An old version shows the item as it was, including playlist items an admin has since taken out. |
+| Publishing or discarding a content draft that is not all theirs | Refused with 403 `scope_smart_playlist` when it would change what an ungranted smart playlist picks: the draft can be an admin's restore, or the rules can have changed since the edit. |
 | Every other API | 403 `scope_restricted`, reads included (see "Routers"). |
 | `GET /api/status/export` (Export my data) | Refused while the person is scoped in any workspace: it would export items they created that are now outside their scope. |
 | `POST /api/status/import` | Refused in a workspace where they are scoped. |
@@ -86,14 +88,14 @@ page instead. The server refuses all of them whatever the dashboard shows.
 
 Two layers, and neither alone is enough.
 
-### Layer 1: every router is classified, and only three let a scoped person in
+### Layer 1: every router is classified, and only five let a scoped person in
 
 `ROUTERS` in `lib/resource-scope.js` classifies every router of `server/config/api-surface.js`:
 
-- **aware**: `/api/content`, `/api/folders`, `/api/playlists`. Every handler filters by scope (layer 2).
+- **aware**: `/api/content`, `/api/folders`, `/api/playlists`, `/api/approvals`, `/api/revisions`. Every handler filters by scope (layer 2).
 - **refused**: every other tenant and agency router. `scopeGate` answers a person scoped in the
   request's workspace 403 `{ code: 'scope_restricted' }`, **reads included**, because their reads name
-  playlists and content (screen detail, schedules, reports, activity, the approvals queue...).
+  playlists and content (screen detail, schedules, reports, activity...).
 - **untenanted**: `/api/workspaces`, `/api/admin`, `/api/admin/ota-rollouts`, `/api/admin/diagnostics`,
   mounted without `resolveTenancy`; they target a workspace by id and check the role inside.
 
@@ -120,6 +122,7 @@ are wired into the helpers every by-id route goes through, always with the row's
 | `scopedFolderRefused`, `bodyFolder` (`routes/content.js`) | every way of adding content |
 | `accessibleFolder` (`routes/folders.js`) | folder by id and parent ids |
 | `loadPlaylistAccess` + `scopedBodyRefusal` (`routes/playlists.js`) | every `/:id` route |
+| `reviewItemAllowed`, `submissionSql`, `draftChangesUngranted` (`lib/resource-scope.js`) | every review and version history route |
 | `requesterCanAccessContent` (`server.js`) | the signed-in and token paths of the content file routes |
 
 Every list query appends `contentSql` / `playlistSql` / `folderSql` (bound through `json_each`, so the
@@ -129,7 +132,7 @@ number of grants never meets SQLite's variable limit).
 
 `server/test/scoped-roles-classification.test.js`:
 
-1. every `api-surface` router is in `ROUTERS` with a reason, and only the three are aware;
+1. every `api-surface` router is in `ROUTERS` with a reason, and only the five are aware;
 2. `server.js` and the plugin loader mount the gate, and `tenancy.js` has the row hook;
 3. every app-level `/api` route of `server.js` resolves to a classification, and an inline route on a
    refused router is a limiter in front of it or mounts the gate itself;
@@ -189,7 +192,7 @@ it does not limit), and `scope_options` (the workspace's folders and playlists f
 
 Errors: an out-of-scope id answers 404 with the route's usual not-found body; a refused router or action
 403 `{ error, code: 'scope_restricted' }`; content outside the folders 403 `{ code: 'scope_folder_required' }`;
-publishing where review is required 403 `{ code: 'scope_review_unavailable' }`; a change a smart playlist outside the scope would see 403 `{ code: 'scope_smart_playlist' }`; deleting content a playlist outside the scope uses 409 `{ code: 'scope_content_in_use' }`; deleting a non-empty folder 409 `{ code: 'scope_folder_not_empty' }`.
+a change a smart playlist outside the scope would see 403 `{ code: 'scope_smart_playlist' }`; deleting content a playlist outside the scope uses 409 `{ code: 'scope_content_in_use' }`; deleting a non-empty folder 409 `{ code: 'scope_folder_not_empty' }`.
 
 ## What scoping does not protect
 
@@ -250,8 +253,7 @@ organizations and workspaces whose creator is their admin, restores and imports)
 
 ## Phase 2 and later
 
-1. Reviews: approvals (queue filtered, submit, withdraw, publish an approved version), revisions of
-   content and playlists by id, so scoped editors can publish in review-required workspaces.
+1. ~~Reviews and version history~~: built (see the rules above). Still refused: reviewing, and restoring a version.
 2. Playlist library folders (`/api/library-folders/playlist` snapshot filtered), content requests
    (destinations in scope), agency tokens (targets intersected with the scope), minting tokens.
 3. Export my data filtered by scope instead of refused.
