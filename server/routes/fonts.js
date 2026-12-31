@@ -172,3 +172,4 @@ function fontResolverFor(widget) {
 
 module.exports = router;
 module.exports.fontResolverFor = fontResolverFor;
+module.exports.fontsForWorkspace = (workspaceId) => listForWorkspace(workspaceId).map(present);

@@ -6444,6 +6444,32 @@ migrationStep('#1192 scoped roles', () => {
   `);
 });
 
+migrationStep('#1192 scoped slide decks', () => {
+  // A third kind of grant. SQLite cannot change a CHECK in place, so the table is rebuilt, once.
+  const made = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'member_group_scopes'").get();
+  if (!made || made.sql.includes("'slide_deck'")) return;
+  db.transaction(() => {
+    db.exec(`
+      DROP TABLE IF EXISTS member_group_scopes_new;
+      CREATE TABLE member_group_scopes_new (
+        group_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('content_folder', 'playlist', 'slide_deck')),
+        resource_id TEXT NOT NULL,
+        added_by TEXT,
+        added_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+        PRIMARY KEY (group_id, kind, resource_id),
+        FOREIGN KEY (group_id) REFERENCES member_groups(id) ON DELETE CASCADE
+      );
+      INSERT INTO member_group_scopes_new (group_id, kind, resource_id, added_by, added_at)
+        SELECT group_id, kind, resource_id, added_by, added_at FROM member_group_scopes;
+      DROP TABLE member_group_scopes;
+      ALTER TABLE member_group_scopes_new RENAME TO member_group_scopes;
+      CREATE INDEX IF NOT EXISTS idx_member_group_scopes_resource ON member_group_scopes(kind, resource_id);
+    `);
+  })();
+  console.log('[migrate] member_group_scopes: slide decks can be granted');
+});
+
 /*
  * A pairing code is exactly six digits (lib/numeric-code isPairingCode). The register handler, the
  * replica's forwarded provisioning and the pair routes refuse anything else.

@@ -506,8 +506,115 @@ test('an admin\'s draft that would change a smart playlist outside the scope is 
 
 /* -------------------------------------------------------------------------------- refused routers */
 
+test('slide decks: the granted one only, and nothing outside the scope gets in through it', async () => {
+  const owner = (m, u, b) => api(m, u, b, U.owner.jwt, A());
+  const mine = (m, u, b) => api(m, u, b, U.editor.jwt, A());
+  const text = (s) => ({ kind: 'text', slot: 'title', x: 10, y: 10, w: 50, h: 20, text: s });
+  const slide = (name, extra = {}) => ({ name, dwell_sec: 10, template: { elements: [text(name)], ...extra }, fields: { title: name } });
+  const make = async (name, slides) => { const r = await owner('POST', '/api/slide-decks', { name, doc: { slides } }); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body.id; };
+  const mineId = await make('Lobby deck', [slide('one', { background_content_id: C.cafe }), slide('two')]);
+  const otherId = await make('Cafe deck', [slide('cafe')]);
+  const missing = crypto.randomUUID();
+
+  // Not granted yet: no deck, and no Slides page.
+  assert.deepEqual((await mine('GET', '/api/slide-decks')).body, []);
+  assert.ok((await mine('GET', '/api/auth/me')).body.hidden_pages.includes('slides'));
+  const scope = { mode: 'limited', content_folders: [F.lobby], playlists: [P.lobby], slide_decks: [mineId] };
+  const g = await owner('PUT', `/api/member-groups/${groupId}`, { scope });
+  assert.equal(g.status, 200, JSON.stringify(g.body));
+  assert.deepEqual(g.body.scope.slide_decks, [{ id: mineId, name: 'Lobby deck' }]);
+  assert.equal((await owner('PUT', `/api/member-groups/${groupId}`, { scope: { ...scope, slide_decks: [missing] } })).status, 400);
+
+  assert.deepEqual((await mine('GET', '/api/slide-decks')).body.map((d) => d.id), [mineId]);
+  const me = (await mine('GET', '/api/auth/me')).body;
+  assert.deepEqual(me.scope.slide_decks, [{ id: mineId, name: 'Lobby deck' }]);
+  assert.ok(!me.hidden_pages.includes('slides') && me.hidden_pages.includes('widgets'));
+
+  const fonts = await mine('GET', '/api/slide-decks/fonts');
+  assert.ok(fonts.status === 200 && fonts.body.fonts.length > 0 && Array.isArray(fonts.body.custom), 'the editor has its typefaces');
+
+  // Any other deck answers exactly like an unknown one, on every route.
+  for (const [m, tail, body] of [['GET', ''], ['PUT', '', { name: 'x' }], ['POST', '/publish', {}], ['POST', '/duplicate', {}], ['DELETE', '']]) {
+    const real = await mine(m, `/api/slide-decks/${otherId}${tail}`, body);
+    const fake = await mine(m, `/api/slide-decks/${missing}${tail}`, body);
+    assert.equal(real.status, 404, m + tail);
+    assert.deepEqual(real, fake, m + tail);
+  }
+  assert.equal((await mine('GET', `/api/revisions/slide_deck/${otherId}`)).status, 404);
+  assert.equal((await mine('GET', `/api/revisions/slide_deck/${mineId}`)).status, 200);
+  // No new, copied or deleted decks.
+  for (const [m, u, b] of [['POST', '/api/slide-decks', { name: 'n' }], ['POST', `/api/slide-decks/${mineId}/duplicate`, {}], ['DELETE', `/api/slide-decks/${mineId}?with_published=1`]]) {
+    const r = await mine(m, u, b);
+    assert.equal(r.status, 403, `${m} ${u}`); assert.equal(r.body.code, 'scope_restricted');
+  }
+  assert.equal((await api('PUT', `/api/slide-decks/${mineId}`, { name: 'v' }, U.viewer.jwt, A())).status, 403, 'a viewer stays read only');
+
+  const doc = async () => (await mine('GET', `/api/slide-decks/${mineId}`)).body.doc;
+  const save = (d) => mine('PUT', `/api/slide-decks/${mineId}`, { doc: d });
+  // The whole document goes back, the admin's picture from another folder included.
+  let d = await doc();
+  d.slides[1].fields.title = 'edited';
+  const saved = await save(d);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal((await doc()).slides[0].template.background_content_id, C.cafe);
+  // Their own picture goes; anybody else's answers like an unknown id, wherever it is put.
+  d = await doc(); d.slides[1].template.background_content_id = C.sub;
+  assert.equal((await save(d)).status, 200);
+  for (const put of [
+    (x) => { x.slides[1].template.background_content_id = C.root; },
+    (x) => { x.music = C.root; },
+    (x) => { x.slides[1].template.audio = { vo: C.root }; },
+    (x) => { x.slides[1].template.elements.push({ kind: 'image', slot: 'p', x: 0, y: 0, w: 10, h: 10, content_id: ` ${C.root}` }); x.slides[1].template.elements.push({ kind: 'image', slot: 'q', x: 0, y: 0, w: 10, h: 10, content_id: C.root }); },
+  ]) {
+    const x = await doc(); put(x);
+    const r = await save(x);
+    assert.equal(r.status, 404, String(put)); assert.deepEqual(r.body, NOT_FOUND);
+    // Nor can the unsaved deck be previewed with it.
+    const shown = await mine('POST', `/api/slide-decks/${mineId}/preview-session`, { doc: x });
+    assert.equal(shown.status, 404, String(put)); assert.deepEqual(shown.body, NOT_FOUND);
+  }
+  assert.equal((await mine('POST', `/api/slide-decks/${mineId}/preview-session`, { doc: await doc() })).status, 201, 'their own deck can');
+  assert.equal((await mine('POST', `/api/slide-decks/${otherId}/preview-session`, {})).status, 404);
+  // A data source shows workspace data they cannot open.
+  d = await doc(); d.slides[1].fields.title = 'Sales {{ds:revenue.total}}';
+  assert.equal((await save(d)).status, 403);
+  assert.equal((await mine('POST', `/api/slide-decks/${mineId}/preview-session`, { doc: d })).status, 403);
+
+  // Publish works, and makes the deck's own playlist, which stays outside their reach.
+  const pub = await mine('POST', `/api/slide-decks/${mineId}/publish`, {});
+  assert.equal(pub.status, 200, JSON.stringify(pub.body));
+  const deckPl = pub.body.published.playlist_id;
+  assert.equal((await mine('GET', `/api/playlists/${deckPl}`)).status, 404);
+
+  // THE ATTACK: naming another deck's slide would make publish write over it, on its screens.
+  const cafePub = await owner('POST', `/api/slide-decks/${otherId}/publish`, {});
+  const victim = cafePub.body.doc.slides[0].widget_id;
+  const before = db.prepare('SELECT config FROM widgets WHERE id = ?').get(victim).config;
+  d = await doc(); d.slides[1].widget_id = victim;
+  assert.equal((await save(d)).status, 403);
+  assert.equal((await mine('POST', `/api/slide-decks/${mineId}/publish`, {})).status, 200);
+  assert.equal(db.prepare('SELECT config FROM widgets WHERE id = ?').get(victim).config, before);
+
+  // Undo: a slide taken out and saved can come back with its own widget.
+  const full = await doc();
+  assert.equal((await save({ ...full, slides: full.slides.slice(0, 1) })).status, 200);
+  assert.equal((await save({ ...full, slides: full.slides.map((x) => ({ ...x, template: { ...x.template, background_content_id: null } })) })).status, 200);
+
+  // An admin's unfinished change to the deck's playlist is not theirs to put on the screens.
+  assert.equal((await owner('POST', `/api/playlists/${deckPl}/items`, { content_id: C.cafe })).status, 201);
+  const held = await mine('POST', `/api/slide-decks/${mineId}/publish`, {});
+  assert.equal(held.status, 403); assert.equal(held.body.code, 'scope_deck_playlist');
+  assert.equal((await owner('POST', `/api/playlists/${deckPl}/publish`, {})).status, 200);
+  assert.equal((await mine('POST', `/api/slide-decks/${mineId}/publish`, {})).status, 200);
+
+  // Taking the grant back closes it at once; deleting the deck leaves the limit in place.
+  assert.equal((await owner('PUT', `/api/member-groups/${groupId}`, { scope: { ...scope, slide_decks: [] } })).status, 200);
+  assert.equal((await mine('GET', `/api/slide-decks/${mineId}`)).status, 404);
+  assert.deepEqual((await mine('GET', '/api/slide-decks')).body, []);
+});
+
 test('every other router answers 403 scope_restricted, reads included', async () => {
-  const urls = ['/api/devices', '/api/schedules', '/api/reports/plays', '/api/activity', '/api/slide-decks', '/api/widgets',
+  const urls = ['/api/devices', '/api/schedules', '/api/reports/plays', '/api/activity', '/api/widgets',
     '/api/library-folders/playlist', '/api/tokens', '/api/groups',
     '/api/layouts', '/api/content-requests/forms', '/api/plugin-pages', `/api/devices/${U.device}/screenshot`];
   for (const url of urls) {

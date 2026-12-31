@@ -9,6 +9,7 @@ const deckLib = require('../lib/slide-deck');
 const slideRender = require('../lib/slide-render');
 const slideLimits = require('../lib/slide-limits');
 const slidePreview = require('../lib/slide-preview');
+const rscope = require('../lib/resource-scope');
 
 /*
  * Slide decks — the authoring surface for PowerPoint-style slides.
@@ -37,6 +38,9 @@ function checkDeckAccess(req, res, requireWrite) {
   const ws = deck && deck.workspace_id ? db.prepare('SELECT * FROM workspaces WHERE id = ?').get(deck.workspace_id) : null;
   const ctx = ws && resourceAccess(req, ws);
   if (!ctx) { res.status(404).json({ error: 'Deck not found' }); return null; }
+  // #1192: a limited person reaches the granted decks only; any other answers like an unknown id.
+  const scope = rscope.scopeFor(db, req, deck.workspace_id);
+  if (scope && !scope.decks.has(deck.id)) { res.status(404).json({ error: 'Deck not found' }); return null; }
   // A read-only member may VIEW a deck but not author, publish, or delete it — the same rule
   // playlists (loadPlaylistAccess) and schedules already enforce, and which was missing here. Publish
   // builds slide widgets + a playlist and fans a playlist-update to every screen, so this gate is what
@@ -92,6 +96,22 @@ function refuseOversized(res, rawDoc) {
 }
 
 /*
+ * #1192: what a limited person adds to a slide must be theirs (lib/resource-scope.js deckDocRefusal), to
+ * save it and to preview it. The document as sent AND as it will be stored are both looked at.
+ */
+function refuseOutsideScope(req, res, deck, sent, clean) {
+  const scope = rscope.scopeFor(db, req, deck.workspace_id);
+  if (!scope) return false;
+  // The deck's own published slides count as already there: undo can bring a removed slide back.
+  let own = [];
+  try { own = JSON.parse(deck.published_widget_ids || '[]'); } catch (_) { own = []; }
+  const why = rscope.deckDocRefusal(db, scope, [parseDoc(deck), own], [sent, clean]);
+  if (why === 'content') res.status(404).json({ error: 'Content not found' });
+  else if (why) res.status(403).json(rscope.refusedBody());
+  return !!why;
+}
+
+/*
  * Lengths for the voiceovers a deck references, so deckWarnings can say when one outruns its slide.
  *
  * Looked up HERE rather than inside deckWarnings, which has no database on purpose — the same split
@@ -134,6 +154,15 @@ function voDurations(doc, workspaceId) {
  * code rather than of the content type. The editor base64s it into a data: URL for an <img>, which
  * cannot execute anything whatever the bytes turn out to be.
  */
+/*
+ * The fonts a slide can use, for the editor of a person limited to some decks (#1192): the widget and
+ * font libraries it normally asks are refused for them, and without the list every slide would be
+ * edited in the wrong typeface. Names and files only, which every screen fetches anyway.
+ */
+router.get('/fonts', (req, res) => {
+  res.json({ fonts: require('../lib/slide-fonts').catalogue(), custom: require('./fonts').fontsForWorkspace(req.workspaceId) });
+});
+
 router.get('/qr-preview', (req, res) => {
   const text = String(req.query.text || '').slice(0, slideRender.MAX_FIELD_CHARS);
   const svg = slideRender.qrSvg(
@@ -148,8 +177,10 @@ router.get('/qr-preview', (req, res) => {
 
 router.get('/', (req, res) => {
   if (!req.workspaceId) return res.json([]);
+  const scope = rscope.scopeFor(db, req, req.workspaceId);
   const rows = db.prepare(
-    'SELECT * FROM slide_decks WHERE workspace_id = ? ORDER BY updated_at DESC').all(req.workspaceId);
+    'SELECT * FROM slide_decks WHERE workspace_id = ? ORDER BY updated_at DESC').all(req.workspaceId)
+    .filter((d) => !scope || scope.decks.has(d.id));
   // The list view wants a count and a name, not every element of every slide.
   res.json(rows.map((d) => {
     const doc = deckLib.normalizeDeck(parseDoc(d));
@@ -170,6 +201,8 @@ router.post('/', (req, res) => {
   if (!req.actingAs && req.workspaceRole === 'workspace_viewer') {
     return res.status(403).json({ error: 'Read-only access' });
   }
+  // #1192: a new deck would be in nobody's scope, its maker's included.
+  if (rscope.isScoped(db, req, req.workspaceId)) return res.status(403).json(rscope.refusedBody());
   const name = String((req.body && req.body.name) || '').trim().slice(0, 120);
   if (!name) return res.status(400).json({ error: 'A deck needs a name.' });
 
@@ -213,6 +246,7 @@ router.post('/:id/duplicate', (req, res) => {
   if (!ctx || (!ctx.actingAs && ctx.workspaceRole === 'workspace_viewer')) {
     return res.status(403).json({ error: 'Read-only access' });
   }
+  if (rscope.isScoped(db, req, deck.workspace_id)) return res.status(403).json(rscope.refusedBody());
   const asked = String((req.body && req.body.name) || '').trim();
   const name = (asked || `${deck.name} (copy)`).slice(0, 120);
   const doc = deckLib.normalizeDeck(parseDoc(deck));
@@ -265,6 +299,7 @@ router.put('/:id', (req, res) => {
   if (req.body && req.body.doc !== undefined && refuseOversized(res, req.body.doc)) return;
   const doc = req.body && req.body.doc !== undefined
     ? deckLib.normalizeDeck(req.body.doc) : deckLib.normalizeDeck(parseDoc(deck));
+  if (req.body && req.body.doc !== undefined && refuseOutsideScope(req, res, deck, req.body.doc, doc)) return;
 
   const docJson = JSON.stringify(doc);
   // The revision check and the write are one statement: two saves that both passed the check above
@@ -365,6 +400,7 @@ router.post('/:id/preview-session', (req, res) => {
   const b = req.body || {}, doc = b.doc === undefined ? parseDoc(deck) : b.doc;
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return res.status(400).json({ error: 'doc must be a deck document', field: 'doc' });
   if (refuseOversized(res, doc)) return;
+  if (refuseOutsideScope(req, res, deck, doc, deckLib.normalizeDeck(doc))) return;
   try {
     const out = slidePreview.create({ deck, doc, userId: req.user.id, aspect: typeof b.aspect === 'string' ? b.aspect : null });
     res.status(201).json({ id: out.id, slides: out.slides, player_url: `/player?preview=1&deck_preview=${out.id}` });
@@ -433,6 +469,8 @@ router.post('/:id/publish', (req, res) => {
 router.delete('/:id', (req, res) => {
   const deck = checkDeckAccess(req, res, true);
   if (!deck) return;
+
+  if (rscope.isScoped(db, req, deck.workspace_id)) return res.status(403).json(rscope.refusedBody());
 
   const alsoPublished = req.query.with_published === '1' || req.query.with_published === 'true';
   let removedWidgets = 0;

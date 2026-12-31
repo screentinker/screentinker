@@ -74,7 +74,7 @@ test('every config/api-surface.js router is classified, with a reason, and nothi
   }
   for (const p of Object.keys(rscope.ROUTERS)) assert.ok(mounted.has(p), `${p} is classified but not mounted`);
   // Exactly these are aware. Making another one aware needs its handlers in SCOPE_HANDLERS.
-  assert.deepEqual([...rscope.AWARE].sort(), ['/api/approvals', '/api/content', '/api/folders', '/api/playlists', '/api/revisions']);
+  assert.deepEqual([...rscope.AWARE].sort(), ['/api/approvals', '/api/content', '/api/folders', '/api/playlists', '/api/revisions', '/api/slide-decks']);
 });
 
 test('server.js mounts the scope gate on every tenant and agency router, and plugins get it too', () => {
@@ -149,6 +149,7 @@ const PL_READ = { why: 'by id: requirePlaylistRead (loadPlaylistAccess: out of s
 const PL_WRITE = { why: 'by id: requirePlaylistWrite (out of scope = 404; scopedBodyRefusal on the body)', uses: /requirePlaylistWrite/ };
 const SUBMISSION = { why: 'by id: loadSubmission answers out of scope like an unknown id', uses: /loadSubmission\(req, res\)/ };
 const RESOURCE = { why: 'by type and id: loadResource answers out of scope like an unknown id', uses: /loadResource\(req, res\)/ };
+const DECK = { why: 'by id: only a granted deck', uses: /checkDeckAccess\(req, res/ };
 const SCOPE_HANDLERS = Object.freeze({
   'routes/content.js': {
     'GET /': { why: 'list and search: contentSql', uses: /rscope\.contentSql\(/ },
@@ -228,6 +229,19 @@ const SCOPE_HANDLERS = Object.freeze({
     'POST /:id/request-changes': SUBMISSION,
     'POST /:id/publish': { why: 'loadSubmission, and the smart playlists outside the scope', uses: /loadSubmission\(req, res\)[\s\S]*draftChangesUngranted/ },
   },
+  'routes/slide-decks.js': {
+    'GET /fonts': { why: 'the typefaces of the workspace, which screens fetch without a login', uses: /fontsForWorkspace\(req\.workspaceId\)/ },
+    'GET /qr-preview': { why: 'draws a code from the request alone, no rows', uses: /slideRender\.qrSvg\(/ },
+    'GET /': { why: 'the granted decks', uses: /filter\(\(d\) => !scope \|\| scope\.decks\.has\(d\.id\)\)/ },
+    'POST /': { why: 'refused: a new deck is in nobody\'s scope', uses: /rscope\.isScoped\(db, req, req\.workspaceId\)\) return res\.status\(403\)/ },
+    'GET /:id': DECK,
+    'POST /:id/duplicate': { why: 'refused, after the 404', uses: /checkDeckAccess\(req, res\)[\s\S]*rscope\.isScoped\(db, req, deck\.workspace_id\)\) return res\.status\(403\)/ },
+    'PUT /:id': { why: 'by id, and what the document points at', uses: /checkDeckAccess\(req, res, true\)[\s\S]*refuseOutsideScope\(req, res, deck, req\.body\.doc, doc\)/ },
+    'POST /:id/preview-session': { why: 'by id, and what the unsaved document points at', uses: /checkDeckAccess\(req, res\)[\s\S]*refuseOutsideScope\([\s\S]*slidePreview\.create\(/ },
+    'GET /preview-session/:sid/preview-payload': { why: 'their own preview, of a deck they still reach', uses: /s\.userId !== req\.user\.id[\s\S]*checkDeckAccess\(req, res\)/ },
+    'POST /:id/publish': { why: 'by id; the playlist\'s own unpublished changes are checked in releaseSlideDeck', uses: /checkDeckAccess\(req, res, true\)[\s\S]*releaseSlideDeck\(/ },
+    'DELETE /:id': { why: 'refused, after the 404', uses: /checkDeckAccess\(req, res, true\)[\s\S]*rscope\.isScoped\(db, req, deck\.workspace_id\)\) return res\.status\(403\)/ },
+  },
   'routes/revisions.js': {
     'GET /:type/:id': RESOURCE,
     'GET /:type/:id/:rev': RESOURCE,
@@ -241,7 +255,7 @@ const SCOPE_HANDLERS = Object.freeze({
 });
 
 test('every handler of a scope-aware router is classified, and uses its check', () => {
-  const fileOf = { '/api/content': 'routes/content.js', '/api/folders': 'routes/folders.js', '/api/playlists': 'routes/playlists.js', '/api/approvals': 'routes/approvals.js', '/api/revisions': 'routes/revisions.js' };
+  const fileOf = { '/api/content': 'routes/content.js', '/api/folders': 'routes/folders.js', '/api/playlists': 'routes/playlists.js', '/api/approvals': 'routes/approvals.js', '/api/revisions': 'routes/revisions.js', '/api/slide-decks': 'routes/slide-decks.js' };
   assert.deepEqual(Object.keys(fileOf).sort(), [...rscope.AWARE].sort());
   for (const rel of Object.values(fileOf)) {
     const table = SCOPE_HANDLERS[rel];

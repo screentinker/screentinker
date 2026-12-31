@@ -63,7 +63,8 @@ export function requestError(status, body) {
       : uiText('api.err.area_read_only', 'This area is view-only for you.');
   }
   // #1192: limited to some folders and playlists. Their language, not the server's English.
-  if (status === 403 && code === 'scope_restricted') msg = uiText('api.err.scope_restricted', 'This is outside the folders and playlists you can reach.');
+  if (status === 403 && code === 'scope_restricted') msg = uiText('api.err.scope_restricted', 'This is outside what you can reach in this workspace.');
+  if (status === 403 && code === 'scope_deck_playlist') msg = uiText('api.err.scope_deck_playlist', 'The playlist of this deck has changes that are not published yet, and it is outside what you can reach. Ask a workspace admin to publish it.');
   if (status === 403 && code === 'scope_folder_required') msg = uiText('api.err.scope_folder_required', 'Choose one of the folders you can reach: you cannot add content outside them.');
   if (status === 403 && code === 'scope_smart_playlist') msg = uiText('api.err.scope_smart_playlist', 'A smart playlist a workspace admin set up, outside the folders and playlists you can reach, would pick this up or drop it. Ask a workspace admin to make this change.');
   if (status === 409 && code === 'scope_content_in_use') msg = uiText('api.err.scope_content_in_use', 'A playlist outside the folders and playlists you can reach uses this. Ask a workspace admin to delete it.');
