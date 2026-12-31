@@ -1,23 +1,98 @@
 # Changelog
 
-## Unreleased
+## 3.6.1
 
-### Added
-- **Slides: tell the AI what to change.** Next to "Generate slide" there is now "Change this slide": type "make the headline
-  bigger" or "translate it to German" and only that changes. Pictures, animations, data fields and everything else on the slide
-  stay as they are. The change is shown at once, one press takes it back, and nothing is saved until you save. Follow-ups such
-  as "a bit more" work, and so does a selected element with "make this red". It works with your own AI endpoint, smaller local
-  models included, because the model only answers with a short list of changes. (#1342)
+3.6.1 closes a hole that let anyone slow a server down without signing in, adds roles limited to chosen
+decks and screens, and fixes what a full test pass over the dashboard and the players found.
 
-### Fixed
-- **Android: an update left waiting at its install dialog no longer blocks the next one.** On a player that is not the
-  device owner, an update that once stayed at "Do you want to update this app?" kept every later attempt from being
-  confirmed automatically, so the screen never updated by itself. (#1376, thanks @AndyN7 for the logs that found it)
+**Update the server.** Player updates are recommended for Android, BrightSign, Raspberry Pi and Windows.
 
 ### Security
 
 - **ws 8.23.4** (GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525): without a login, someone
   could use up a server's memory or processor time over its live connection. No data could be read. Please update.
+- Slides: a slide's voice or music is only ever a file of the slide's own workspace.
+- Mail library: a malformed address can no longer send to a different domain than the one checked
+  (GHSA-ppgq-hq5v-jvjg). Email over SMTP now uses nodemailer 11, which refuses a sender that is not a full
+  address. ScreenTinker reads `SMTP_FROM` as people write it (quoted, a name without brackets, only a name)
+  and names it at startup when neither it nor `SMTP_USER` holds an address.
+
+### Added
+
+- **Slides: tell the AI what to change.** Next to "Generate slide" there is now "Change this slide": type "make the headline
+  bigger" or "translate it to German" and only that changes. Pictures, animations, data fields and everything else on the slide
+  stay as they are. The change is shown at once, one press takes it back, and nothing is saved until you save. Follow-ups such
+  as "a bit more" work, and so does a selected element with "make this red". It works with your own AI endpoint, smaller local
+  models included, because the model only answers with a short list of changes. (#1342)
+- **Slides: Preview shows the deck as it is in the editor**, before it is saved or published, in a window on the same page.
+  Screens and the version history are not touched. (#1344, thanks @stoivo)
+- **Limited roles cover slide decks and screens.** A member group can be limited to chosen decks, which its members edit and
+  publish with pictures from their own folders, and to chosen screens, where they pick which of their playlists plays. They see
+  no other deck or screen. Where publishing needs a review, they submit their own playlists and content, see what the reviewer
+  said and publish once approved. (#1192)
+- **Raspberry Pi: one player per TV.** One Pi can drive a TV on each HDMI port, each with its own player, pairing and playlist
+  (or both in one video wall): `sudo screentinker-pi screens add`. Desktop mode only.
+- **Raspberry Pi: presence sensor.** A motion (PIR) or presence (mmWave) sensor on the Pi's pins puts the screen in standby when
+  nobody has been there for a while, and wakes it when somebody is. Set the pin and the minutes on the screen's Controls tab. It
+  stays inside the power schedule, and a sensor that cannot be read leaves the screen on. (#1311, thanks @Bassadin)
+- **Hisense commercial displays:** Screen On, Screen Off and power schedules switch the panel through the display's own IP
+  Control. On some models (DM66D) Android accepts the sleep command and stays awake, so nothing happened before.
+  (#1305, thanks @stefela)
+- **Roku:** the player reports what Roku noted when it closed the app, under Recent incidents. `roku/tools/keep-open.py`, run on
+  any always-on computer on the same network, opens ScreenTinker again on a Roku that closed it, and with `--keep-awake` keeps the
+  app counted as in use. (#1303, #1307)
+
+### Changed
+
+- **Simple view: Upload, Make a sign and News headlines tick no screen for you**, unless you have only one. With nothing ticked the
+  button says that it only saves.
+- **Android: the app is called ScreenTinker everywhere.** A few places on the device still said RemoteDisplay.
+
+### Fixed
+
+- **Simple view: "Change what a screen shows" no longer changes a scheduled playlist.** While a schedule was running, Replace and
+  Add rewrote the playlist of that schedule, on every screen that uses it. They now change the screen's own list, and the page says
+  so when a schedule decides what plays right now.
+- **Designer: published designs show their QR code and countdown.** They were missing or stood still on the screen. ⚠️ Open and
+  publish an existing design once to get them. Typing in a text field no longer loses the cursor, and the Designer fits a phone.
+- **A snoozed device warning no longer keeps the red "Needs attention" badge** on the screen's card. The Health tab still lists it.
+  (#1375, thanks @rishabdesai)
+- **Changing your password no longer signs you out by accident.** A page still loading at that moment could throw away the new
+  session. The same goes for two-factor and passkey changes and for signing out other sessions.
+- **Leaving an editor with unsaved changes asks first** (layouts, kiosk pages, video walls), and the browser's Back button closes an
+  open dialog instead of leaving it on top of the next page.
+- **Version history shows names** instead of internal ids, and deleting a playlist or a data source says what still uses it.
+- **Schedule calendar:** weekend entries can be moved and resized, the same start and end time means the whole day, and choosing a
+  playlist that was never published asks first.
+- **A person limited to some folders** can upload in the Simple view and sees the workspace's own name, logo and colours.
+- **Totals of data tables are right for numbers with a decimal comma:** 1,5 was counted as 15.
+- **Uploaded web pages whose addresses have no quotes** (as many build tools write them) keep their styling and scripts.
+- **A screen that plays a smart playlist** no longer says "No content assigned" on its page.
+- **A used invite link** opens the dashboard instead of a blank page, the sign-in page follows the light theme, and Members, the
+  Simple home and the slide editor's Undo and Redo work properly on a phone.
+- **The dashboard keeps the language and theme you chose last** when you change them twice in a row or close the tab right after.
+- **All 15 languages are complete again.**
+
+### Players
+
+- **Playlists move on from a YouTube live stream again on Raspberry Pi, Windows and Android.** With "play to end" on, the player
+  took the time since the broadcast began for the length of the video and stayed on the stream. It now shows it for the duration
+  you set, like the web player.
+- **Android: an update left waiting at its install dialog no longer blocks the next one.** On a player that is not the
+  device owner, an update that once stayed at "Do you want to update this app?" kept every later attempt from being
+  confirmed automatically, so the screen never updated by itself. (#1376, thanks @AndyN7 for the logs that found it)
+- **BrightSign: a player update downloaded from the server now installs by itself.** The player fetched it and then waited for a
+  power cycle. ⚠️ A player that still has the older launcher needs one last power cycle to get this.
+- **BrightSign, with content signing:** the player on the card keeps a second copy of its pairing, playlist and signing state, so a
+  start without the browser's saved data no longer leaves it empty.
+- **Raspberry Pi, desktop mode:** a player that dies is started again within seconds; before, the TV showed the desktop until the
+  next login. The Lite service no longer starts a second player, with a second pairing code, on such a Pi, and `--display` no longer
+  stops the player on an X11 desktop. (#1304, thanks @ArjenBMB)
+- **Windows:** YouTube live streams with WebView2 recover on their own after the screen is rotated and back, after
+  picture-in-picture, and when WebView2 crashes. The taskbar no longer covers the bottom of the picture when the player is started
+  again in the background, for example after an update. (#1281, thanks @AndyN7)
+- **Samsung:** the server tells a panel the version inside the app package it hands out, not the server's own. With an older signed
+  package in place, panels installed the same app again after every server update, and could then skip the real new version.
 
 ## 3.6.0
 
