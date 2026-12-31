@@ -449,6 +449,7 @@ export default {
     'data_sources.event_2_title_label': 'Titel gebeurtenis 2',
     'data_sources.event_2_time_label': 'Tijdstip gebeurtenis 2',
     'data_sources.confirm_delete': 'Gegevensbron "{name}" verwijderen?',
+    'data_sources.delete_used_by': "Deze wordt gebruikt door {n} dia('s) of widget(s), die op die plek leeg blijven:",
     'slides.template_modal_title': 'Nieuwe diapresentatie maken',
     'slides.all_decks': 'Alle presentaties',
     'slides.deck_name_label': 'Naam van presentatie',

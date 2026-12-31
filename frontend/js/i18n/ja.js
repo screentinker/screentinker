@@ -7856,6 +7856,7 @@ export default {
   'data_sources.event_2_title_label': "イベント 2 のタイトル",
   'data_sources.event_2_time_label': "イベント 2 の時刻",
   'data_sources.confirm_delete': "データソース「{name}」を削除しますか？",
+  'data_sources.delete_used_by': "{n} 件のスライドまたはウィジェットで使われており、表示されていた場所は空になります:",
   'data_sources.subtitle2': "スプレッドシート、API、カレンダー、フィードを一度接続すれば、それを使うすべての画面が自動的に更新されます。{{ds:slug.key}} でスライドに値を配置します。",
   'data_sources.connect': "データを接続",
   'data_sources.kind.sheets': "Google スプレッドシート",

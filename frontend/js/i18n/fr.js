@@ -7856,6 +7856,7 @@ export default {
   'data_sources.event_2_title_label': "Titre de l’événement 2",
   'data_sources.event_2_time_label': "Heure de l’événement 2",
   'data_sources.confirm_delete': "Supprimer la source de données « {name} » ?",
+  'data_sources.delete_used_by': "Elle est utilisée par {n} diapositive(s) ou widget(s), qui resteront vides à cet endroit :",
   'data_sources.subtitle2': "Connectez une seule fois un tableur, une API, un calendrier ou un flux : chaque écran qui l’utilise se met à jour tout seul. Placez une valeur sur une diapositive avec {{ds:slug.key}}.",
   'data_sources.connect': "Connecter des données",
   'data_sources.kind.sheets': "Google Sheets",

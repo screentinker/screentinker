@@ -735,6 +735,7 @@ export default {
   'data_sources.event_2_title_label': "Titel på begivenhed 2",
   'data_sources.event_2_time_label': "Tidspunkt for begivenhed 2",
   'data_sources.confirm_delete': "Slet datakilden \"{name}\"?",
+  'data_sources.delete_used_by': "Den bruges af {n} slide(s) eller widget(s), som bliver tomme dér, hvor den blev vist:",
   'data_sources.subtitle2': "Forbind et regneark, et API, en kalender eller et feed én gang — alle skærme, der bruger det, opdateres af sig selv. Sæt en værdi på en slide med {{ds:slug.key}}.",
   'data_sources.connect': "Forbind data",
   'data_sources.kind.sheets': "Google Sheets",

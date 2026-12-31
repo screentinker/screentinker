@@ -758,6 +758,7 @@ export default {
   'data_sources.event_2_title_label': 'Event 2 Title',
   'data_sources.event_2_time_label': 'Event 2 Time',
   'data_sources.confirm_delete': 'Delete data source "{name}"?',
+  'data_sources.delete_used_by': "It is used by {n} slide(s) or widget(s), which will be empty where it was shown:",
   'data_sources.subtitle2': 'Connect a spreadsheet, an API, a calendar or a feed once — every screen that uses it updates on its own. Put a value on a slide with {{ds:slug.key}}.',
   'data_sources.connect': 'Connect data',
   'data_sources.kind.sheets': 'Google Sheets',

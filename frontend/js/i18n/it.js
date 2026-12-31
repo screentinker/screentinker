@@ -7136,6 +7136,7 @@ export default {
   'data_sources.event_2_title_label': "Titolo evento 2",
   'data_sources.event_2_time_label': "Orario evento 2",
   'data_sources.confirm_delete': "Eliminare l'origine dati \"{name}\"?",
+  'data_sources.delete_used_by': "È usata da {n} diapositiva/e o widget, che resteranno vuoti dove veniva mostrata:",
   'data_sources.subtitle2': "Collega una volta sola un foglio di calcolo, un'API, un calendario o un feed: ogni schermo che lo usa si aggiorna da solo. Inserisci un valore in una diapositiva con {{ds:slug.key}}.",
   'data_sources.connect': "Collega dati",
   'data_sources.kind.sheets': "Google Sheets",

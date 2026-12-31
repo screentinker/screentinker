@@ -760,6 +760,7 @@ export default {
   'data_sources.event_2_title_label': "Título do evento 2",
   'data_sources.event_2_time_label': "Horário do evento 2",
   'data_sources.confirm_delete': "Excluir fonte de dados \"{name}\"?",
+  'data_sources.delete_used_by': "É usada por {n} slide(s) ou widget(s), que ficarão vazios onde ela aparecia:",
   'data_sources.subtitle2': "Conecte uma planilha, uma API, um calendário ou um feed uma vez — toda tela que o usar atualiza sozinha. Coloque um valor em um slide com {{ds:slug.key}}.",
   'data_sources.connect': "Conectar dados",
   'data_sources.kind.sheets': "Google Sheets",

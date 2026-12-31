@@ -762,6 +762,7 @@ export default {
   'data_sources.event_2_title_label': "Tytuł wydarzenia 2",
   'data_sources.event_2_time_label': "Godzina wydarzenia 2",
   'data_sources.confirm_delete': "Usunąć źródło danych „{name}”?",
+  'data_sources.delete_used_by': "Używane przez slajdy lub widżety ({n}), które będą puste w miejscu, gdzie było wyświetlane:",
   'data_sources.subtitle2': "Połącz raz arkusz, API, kalendarz lub kanał — każdy ekran, który z niego korzysta, zaktualizuje się sam. Wstaw wartość do slajdu za pomocą {{ds:slug.key}}.",
   'data_sources.connect': "Połącz dane",
   'data_sources.kind.sheets': "Google Sheets",

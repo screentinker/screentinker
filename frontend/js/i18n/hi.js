@@ -5967,6 +5967,7 @@ export default {
   'data_sources.event_2_title_label': "इवेंट 2 शीर्षक",
   'data_sources.event_2_time_label': "इवेंट 2 समय",
   'data_sources.confirm_delete': "डेटा स्रोत \"{name}\" हटाएँ?",
+  'data_sources.delete_used_by': "इसका उपयोग {n} स्लाइड या विजेट में हो रहा है, जहाँ यह दिखता था वह जगह खाली रहेगी:",
   'data_sources.subtitle2': "स्प्रेडशीट, API, कैलेंडर या फ़ीड एक बार कनेक्ट करें, और इसका उपयोग करने वाली हर स्क्रीन अपने आप अपडेट होती है। {{ds:slug.key}} से किसी स्लाइड पर मान रखें।",
   'data_sources.connect': "डेटा कनेक्ट करें",
   'data_sources.kind.sheets': "Google Sheets",

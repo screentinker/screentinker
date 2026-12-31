@@ -7242,6 +7242,7 @@ export default {
   'data_sources.interval_30min': "Alle 30 Minuten",
   'data_sources.test_plugin_ok': "✅ Verbindung erfolgreich. Vorschau der abgeflachten Felder:",
   'data_sources.confirm_delete': "Datenquelle „{name}“ löschen?",
+  'data_sources.delete_used_by': "Sie wird von {n} Folie(n) oder Widget(s) verwendet, die dort dann leer bleiben:",
   'data_sources.subtitle2': "Verbinden Sie eine Tabelle, eine API, einen Kalender oder einen Feed einmal, und jeder Bildschirm, der sie nutzt, aktualisiert sich von selbst. Setzen Sie einen Wert mit {{ds:slug.key}} auf eine Folie.",
   'data_sources.connect': "Daten verbinden",
   'data_sources.kind.sheets': "Google Sheets",

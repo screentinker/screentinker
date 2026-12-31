@@ -120,6 +120,9 @@ function clockDateFormat(format) {
   }
 }
 
+// A size of zero or less is no size: the browser ignores it and draws the time smaller than the date.
+const clockSize = (v) => { const n = safeNumber(v, 64); return n > 0 ? n : 64; };
+
 function clockDatePosition(position) {
   return ['above', 'below', 'left', 'right'].includes(position) ? position : 'below';
 }
@@ -1777,9 +1780,9 @@ function update() {
   return `<!DOCTYPE html><html><head><style>
   * { margin:0; padding:0; box-sizing:border-box; }
   body { background:${safeCss(c.background, 'transparent')}; display:flex; flex-direction:${row ? 'row' : 'column'}; align-items:center; justify-content:center; height:100vh; font-family:-apple-system,sans-serif; overflow:hidden; }
-  #time { font-size:${safeNumber(c.font_size, 64)}px; font-weight:700; color:${safeCss(c.color, '#FFFFFF')}; white-space:nowrap; line-height:1.1; }
+  #time { font-size:${clockSize(c.font_size)}px; font-weight:700; color:${safeCss(c.color, '#FFFFFF')}; white-space:nowrap; line-height:1.1; }
   #date { white-space:nowrap; }
-  #date { font-size:${Math.max(8, safeNumber(c.date_font_size, Math.max(16, safeNumber(c.font_size, 64) / 3)))}px; color:${safeCss(c.date_color, safeCss(c.color, '#FFFFFF'))}; opacity:${c.date_color ? 1 : 0.7}; ${dateMargin} }
+  #date { font-size:${Math.max(8, safeNumber(c.date_font_size, Math.max(16, clockSize(c.font_size) / 3)))}px; color:${safeCss(c.date_color, safeCss(c.color, '#FFFFFF'))}; opacity:${c.date_color ? 1 : 0.7}; ${dateMargin} }
 </style></head><body>
 ${dateFirst ? dateHtml : ''}
 <div id="time"></div>
@@ -1806,7 +1809,7 @@ ${updateScript}
  * Re-measured when the text gets wider (10:00 -> 11:00) and on resize. ES5: old player WebViews
  * (and the SSSP3 clock fall-back) write textContent too, so both paths keep the fit behaviour.
  */
-var BASE_T = ${safeNumber(c.font_size, 64)}, BASE_D = ${Math.max(8, safeNumber(c.date_font_size, Math.max(16, safeNumber(c.font_size, 64) / 3)))};
+var BASE_T = ${clockSize(c.font_size)}, BASE_D = ${Math.max(8, safeNumber(c.date_font_size, Math.max(16, clockSize(c.font_size) / 3)))};
 var lastLen = -1;
 function fit(force) {
   var t = document.getElementById('time'), d = document.getElementById('date');

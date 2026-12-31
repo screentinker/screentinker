@@ -160,7 +160,11 @@ function renderDataSourcesList(container) {
   container.querySelectorAll('[data-act="del"]').forEach((btn) => {
     btn.onclick = async () => {
       const ds = dataSourcesList.find((x) => x.id === btn.dataset.id);
-      if (!ds || !(await confirmDialog({ message: t('data_sources.confirm_delete', { name: ds.name }), danger: true }))) return;
+      if (!ds) return;
+      // Say what goes empty with it, as changing its slug does.
+      const refs = await api.getDataSourceReferences(ds.id).catch(() => null);
+      const used = usedByText(refs, 'data_sources.delete_used_by');
+      if (!(await confirmDialog({ message: t('data_sources.confirm_delete', { name: ds.name }) + (used && '\n\n' + used), danger: true }))) return;
       try {
         await api.deleteDataSource(ds.id);
         showToast(t('data_sources.deleted_ok'), 'success');
@@ -638,6 +642,13 @@ function weatherFormHtml(cfg) {
  */
 export function openConnectModal(type, opts = {}) {
   openEditModal(null, type, opts);
+}
+
+/** "Used by" with the first five names, or '' when nothing uses it. */
+function usedByText(refs, key) {
+  const list = refs && Array.isArray(refs.widgets) ? refs.widgets : [];
+  if (!list.length) return '';
+  return t(key, { n: list.length }) + '\n' + list.slice(0, 5).map((w) => `• ${w.name || w.id}`).join('\n') + (list.length > 5 ? '\n…' : '');
 }
 
 function openEditModal(ds, presetType, opts = {}) {

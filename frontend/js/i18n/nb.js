@@ -728,6 +728,7 @@ export default {
   'data_sources.event_2_title_label': "Tittel på hendelse 2",
   'data_sources.event_2_time_label': "Tidspunkt for hendelse 2",
   'data_sources.confirm_delete': "Slette datakilden \"{name}\"?",
+  'data_sources.delete_used_by': "Den brukes av {n} lysbilde(r) eller widget(er), som blir tomme der den ble vist:",
   'data_sources.subtitle2': "Koble til et regneark, et API, en kalender eller en feed én gang — alle skjermer som bruker den, oppdateres av seg selv. Sett inn en verdi på et lysbilde med {{ds:slug.key}}.",
   'data_sources.connect': "Koble til data",
   'data_sources.kind.sheets': "Google Sheets",

@@ -5051,6 +5051,7 @@ export default {
   'data_sources.event_2_title_label': "事件 2 标题",
   'data_sources.event_2_time_label': "事件 2 时间",
   'data_sources.confirm_delete': "要删除数据源“{name}”吗？",
+  'data_sources.delete_used_by': "有 {n} 个幻灯片或小部件正在使用它，删除后原来显示的位置将为空：",
   'data_sources.subtitle2': "只需连接一次电子表格、API、日历或信息流，所有使用它的屏幕都会自动更新。使用 {{ds:slug.key}} 在幻灯片上放置一个值。",
   'data_sources.connect': "连接数据",
   'data_sources.kind.sheets': "Google Sheets",

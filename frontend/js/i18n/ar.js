@@ -8383,6 +8383,7 @@ export default {
   'data_sources.event_2_title_label': 'عنوان الحدث 2',
   'data_sources.event_2_time_label': 'وقت الحدث 2',
   'data_sources.confirm_delete': 'هل تريد حذف مصدر البيانات "{name}"؟',
+  'data_sources.delete_used_by': "يُستخدم في {n} من الشرائح أو الأدوات، وسيبقى مكانه فيها فارغًا:",
   'data_sources.subtitle2': 'اربط جدول بيانات أو API أو تقويمًا أو خلاصة مرة واحدة، وستتحدّث كل شاشة تستخدمه بنفسها. ضع قيمة على شريحة باستخدام {{ds:slug.key}}.',
   'data_sources.connect': 'ربط بيانات',
   'data_sources.gallery_title': 'ربط بيانات',

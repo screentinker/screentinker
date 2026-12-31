@@ -792,6 +792,7 @@ export default {
   'data_sources.event_2_title_label': "Название события 2",
   'data_sources.event_2_time_label': "Время события 2",
   'data_sources.confirm_delete': "Удалить источник данных «{name}»?",
+  'data_sources.delete_used_by': "Используется в слайдах или виджетах ({n}); на его месте будет пусто:",
   'data_sources.subtitle2': "Подключите таблицу, API, календарь или ленту один раз — и каждый экран, который их использует, будет обновляться сам. Вставляйте значение на слайд с помощью {{ds:slug.key}}.",
   'data_sources.connect': "Подключить данные",
   'data_sources.kind.sheets': "Google Sheets",
