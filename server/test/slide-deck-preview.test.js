@@ -135,3 +135,19 @@ test('old ones make room, with their pages, and an unused one expires', async (t
   assert.equal((await page(wid)).status, 404);
   assert.equal((await payload(all.at(-1).id)).status, 410);
 });
+
+test('audio of a slide is only ever a file of its own workspace, previewed and published', async () => {
+  const file = db.prepare("INSERT INTO content (id,user_id,workspace_id,filename,filepath,mime_type,file_size,remote_url) VALUES (?,?,?,?,?,'audio/mpeg',1,?)");
+  file.run('snd-own', EDITOR, WS, 'v.mp3', 'own-file.mp3', null); file.run('snd-bed', EDITOR, WS, 'm.mp3', 'own-bed.mp3', null);
+  file.run('snd-foreign', OWNER_B, WS_B, 'b.mp3', 'foreign-file.mp3', null); file.run('snd-remote', OWNER_B, WS_B, 'c.mp3', '', 'https://files.example/c.mp3?key=foreign-key');
+  const withAudio = (vo, music) => { const d = doc(['A'], { music }); d.slides[0].template.audio = { vo }; return d; };
+  const deck = await newDeck(withAudio('snd-own', 'snd-bed'));
+  const own = (await payload((await open(deck.id, {})).id)).body.assignments[0].audio;
+  assert.equal(own.vo_url, '/uploads/content/own-file.mp3'); assert.equal(own.music_url, '/uploads/content/own-bed.mp3');
+  for (const id of ['snd-foreign', 'snd-remote']) {
+    const seen = JSON.stringify((await payload((await open(deck.id, { doc: withAudio(id, id) })).id)).body);
+    assert.doesNotMatch(seen, /foreign-file|foreign-key|vo_url|music_url/);
+    await call('PUT', `/${deck.id}`, { doc: withAudio(id, id) }); const pub = (await call('POST', `/${deck.id}/publish`)).body;
+    assert.doesNotMatch(db.prepare('SELECT published_snapshot s FROM playlists WHERE id = ?').get(pub.playlist_id).s, /foreign-file|foreign-key|vo_url/);
+  }
+});
