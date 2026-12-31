@@ -444,7 +444,10 @@ function attachSlideAudio(it) {
 
   const url = (id) => {
     if (!id) return null;
-    const row = db.prepare('SELECT filepath, remote_url FROM content WHERE id = ?').get(id);
+    // Only audio of the workspace the slide belongs to, like its pictures (lib/slide-media.js): the id is what
+    // an editor typed into the document, and a file's address is all it takes to fetch it.
+    const row = db.prepare(`SELECT c.filepath, c.remote_url FROM content c JOIN widgets w ON w.id = ?
+                             WHERE c.id = ? AND c.workspace_id IS w.workspace_id`).get(it.widget_id, String(id));
     if (!row) return null;
     return row.remote_url || (row.filepath ? `/uploads/content/${row.filepath}` : null);
   };
