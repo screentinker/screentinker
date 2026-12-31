@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">RemoteDisplay</string>
-    <string name="accessibility_description">RemoteDisplay usa accesibilidad para habilitar el control remoto de encendido y la navegación del sistema.</string>
+    <string name="app_name">ScreenTinker</string>
+    <string name="accessibility_description">ScreenTinker usa accesibilidad para habilitar el control remoto de encendido y la navegación del sistema.</string>
     <string name="nothing_scheduled">No hay nada programado en este momento</string>
     <string name="waiting_for_content">Esperando contenido…</string>
     <string name="device_blocked_status">Esta pantalla ha sido bloqueada en el panel</string>

@@ -9449,7 +9449,7 @@ export default {
   'slides.when.hidden_now': "Oculto agora pela sua condição (aba Condição)",
 
   // Strings this file was missing: AI settings, provider guide, live build and other recent additions (#1075)
-  'power.needs_permission': 'O player desta tela ({version}) suporta agendamentos de energia, mas o Android só deixa um app desligar a tela depois de receber permissão, e esta tela ainda não a concedeu. Na tela, abra Configurações do Android → Acessibilidade e ative o RemoteDisplay (tornar o app proprietário do dispositivo ou administrador do dispositivo também funciona). Você já pode definir o agendamento: ele começa a funcionar quando a tela se conectar novamente com essa permissão.',
+  'power.needs_permission': 'O player desta tela ({version}) suporta agendamentos de energia, mas o Android só deixa um app desligar a tela depois de receber permissão, e esta tela ainda não a concedeu. Na tela, abra Configurações do Android → Acessibilidade e ative o ScreenTinker (RemoteDisplay) (tornar o app proprietário do dispositivo ou administrador do dispositivo também funciona). Você já pode definir o agendamento: ele começa a funcionar quando a tela se conectar novamente com essa permissão.',
   'nav.mixer': 'Mixer',
   'nav.view_broadcast': 'Transmissão',
   'nav.view_broadcast_on': 'Visualização Transmissão: o mixer é sua página inicial. Mude para Simples ou Avançada no topo do menu para todo o resto.',

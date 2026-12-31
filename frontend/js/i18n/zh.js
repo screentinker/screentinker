@@ -4833,7 +4833,7 @@ export default {
   'power.err_no_time': "时段 {n} 需要同时设置开始和结束时间（或勾选“全天”）。",
   'power.pending_device': "此屏幕的播放器暂不支持按计划关闭显示。您仍然可以先设置：屏幕的播放器更新后（Android 上为 2.1.6 或更高版本）即会生效。",
   'power.pending_device_version': "此屏幕的播放器（{version}）暂不支持按计划关闭显示。您仍然可以先设置：屏幕的播放器更新后（Android 上为 2.1.6 或更高版本）即会生效。",
-  'power.needs_permission': "此屏幕的播放器（{version}）支持电源计划，但 Android 只允许已获得权限的应用关闭显示，而此屏幕尚未授予该权限。请在屏幕上打开 Android 设置 → 无障碍，然后开启 RemoteDisplay（将应用设为设备所有者或设备管理员也可以）。您现在就可以设置计划：屏幕下次带着该权限签到后即会生效。",
+  'power.needs_permission': "此屏幕的播放器（{version}）支持电源计划，但 Android 只允许已获得权限的应用关闭显示，而此屏幕尚未授予该权限。请在屏幕上打开 Android 设置 → 无障碍，然后开启 ScreenTinker (RemoteDisplay)（将应用设为设备所有者或设备管理员也可以）。您现在就可以设置计划：屏幕下次带着该权限签到后即会生效。",
   'dashboard.drag_hint': "拖动显示屏可调整顺序，拖到分组上可将其加入该分组。",
   'dashboard.drag_to_reorder': "拖动以调整顺序",
   'admin.update_confirm': "要将此服务器从 v{from} 升级到 v{to} 吗？\n\n系统会先备份数据库。服务器重启期间，屏幕和控制台会断开连接约一分钟；如果新版本无法启动，系统会自动回滚。",

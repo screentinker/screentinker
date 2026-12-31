@@ -1,7 +1,7 @@
 # Android Player — Troubleshooting & Recovery
 
-Practical runbook for the RemoteDisplay / ScreenTinker Android player
-(package `com.remotedisplay.player`, shown on the device as **RemoteDisplay**).
+Practical runbook for the ScreenTinker Android player
+(package `com.remotedisplay.player`, shown on the device as **ScreenTinker**, up to 3.6.0 as **RemoteDisplay**).
 
 ---
 
@@ -23,7 +23,7 @@ The player's stored **server URL points at a host it can no longer reach.**
 Most common causes, in order:
 
 1. **Server moved / IP changed.** The device was provisioned against a local
-   dev box (`http://192.168.x.x:3000`) and that machine's IP changed or it's
+   dev box (`http://192.168.x.x:3001`) and that machine's IP changed or it's
    on a different network now.
 2. **Local dev server is down.** `remotedisplay.service` isn't running.
 3. **No internet route.** The device's Wi-Fi genuinely can't reach the
@@ -65,10 +65,10 @@ If the app is stuck on "Connecting to server…" for more than a minute, it will
 show a banner: **"Can't reach the server — Press BACK twice for settings."**
 
 ### B. On the phone, no tools (most reliable)
-1. **Settings → Apps → RemoteDisplay → Storage → Clear data.**
+1. **Settings → Apps → ScreenTinker → Storage → Clear data.**
    This wipes the stale server URL and pairing. (Cached content is cleared too;
    it re-downloads after pairing — no harm.)
-2. Reopen **RemoteDisplay** → the setup screen appears.
+2. Reopen **ScreenTinker** → the setup screen appears.
 3. Enter the server URL, e.g. **`https://screentinker.com`** → tap **Connect**.
 4. It shows a **6-digit pairing code**.
 5. In the dashboard (e.g. screentinker.com), pair a device with that code.
@@ -76,7 +76,7 @@ show a banner: **"Can't reach the server — Press BACK twice for settings."**
 
 > After **Clear data**, the **Accessibility** permission the app uses for
 > remote power/navigation is also reset. Re-enable it if you need remote
-> reboot/screen control: Settings → Accessibility → RemoteDisplay → On.
+> reboot/screen control: Settings → Accessibility → ScreenTinker → On.
 
 ### C. Via adb (if you have a working connection)
 ```bash
@@ -139,7 +139,7 @@ the pairing port only exists while the pairing dialog is open.
 | Thing | Location |
 |---|---|
 | Package id | `com.remotedisplay.player` |
-| Display name | RemoteDisplay |
+| Display name | ScreenTinker (RemoteDisplay up to 3.6.0) |
 | Server URL entry | `ProvisioningActivity` (`R.id.serverUrlInput`) |
 | Routing to setup | `MainActivity` → `if (!isProvisioned || !isPaired)` |
 | Connection client | `service/WebSocketService.kt` (Socket.IO) |
