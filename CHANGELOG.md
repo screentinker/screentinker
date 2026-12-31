@@ -2,12 +2,6 @@
 
 ## Unreleased
 
-### Raspberry Pi
-
-- **Presence sensor**: a motion (PIR) or presence (mmWave) sensor on the Pi's pins puts the screen in standby when nobody has been
-  there for a while, and wakes it when somebody is. Set the pin and the minutes on the screen's Controls tab. It stays inside the
-  power schedule, and a sensor that cannot be read leaves the screen on. (#1311)
-
 ### Security
 
 - **ws 8.23.4** (GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525): without a login, someone
