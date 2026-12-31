@@ -183,6 +183,12 @@ function render(device, telemetry) {
       const end = SRC.indexOf('\n}\n', i) + 2;
       return vm.runInNewContext(`(${SRC.slice(i, end)})`);
     })(),
+    // #1311: the presence sensor as reported, the page's own function too.
+    presenceOf: (() => {
+      const i = SRC.indexOf('function presenceOf(');
+      const end = SRC.indexOf('\n}\n', i) + 2;
+      return vm.runInNewContext(`(${SRC.slice(i, end)})`, { JSON });
+    })(),
     preloadSupported: (d) => sandbox.isAndroidDevice(d) || sandbox.isNativeDevice(d) || sandbox.isWebDevice(d)
       || sandbox.isBrightSignDevice(d) || String((d && d.platform) || '').toLowerCase().includes('vega'),
     preloadStandardLabel: () => 'device.preload.standard',

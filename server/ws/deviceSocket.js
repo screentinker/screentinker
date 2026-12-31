@@ -412,6 +412,13 @@ let lastScreenshots = {};
 // Persist the panel-reported device_info onto the devices row. Shared by device:register and the
 // lightweight #160 device:info event (which re-reports after a volume/brightness change so the
 // dashboard reflects it without a full re-register / playlist push). Older APKs omit newer fields.
+/* #1311: only the known keys, in range; anything else is "no sensor". */
+const PRESENCE_STATES = ['off', 'ok', 'busy', 'no_access', 'error'];
+function cleanPresence(p) {
+  if (!p || typeof p !== 'object' || !Number.isInteger(p.pin) || !Number.isInteger(p.minutes) || p.pin < 2 || p.pin > 27 || p.minutes < 1 || p.minutes > 240) return null;
+  return JSON.stringify({ pin: p.pin, minutes: p.minutes, active_low: p.active_low === true, state: PRESENCE_STATES.includes(p.state) ? p.state : 'error' });
+}
+
 function applyDeviceInfo(deviceId, di) {
   const num = (v) => (typeof v === 'number' ? v : null);
   // Pixel sizes are a player's own report and reach the dashboard's HTML: whole, plausible numbers
@@ -432,7 +439,7 @@ function applyDeviceInfo(deviceId, di) {
   db.prepare(`UPDATE devices SET android_version = ?, app_version = ?, screen_width = ?, screen_height = ?, render_width = ?, render_height = ?,
     ota_status = ?, ota_target_version = ?, ota_attempts = ?, tier = ?, foreign_device_owner = ?,
     can_write_settings = ?, accessibility_enabled = ?, overlay_granted = ?, capture_mode = ?, wifi_mode = ?, preload_effective = ?,
-    media_volume = ?, system_brightness = ?, window_brightness = ?, screen_off_timeout_ms = ?, ota_updated_at = strftime('%s','now') WHERE id = ?`)
+    media_volume = ?, system_brightness = ?, window_brightness = ?, screen_off_timeout_ms = ?, presence_sensor = ?, ota_updated_at = strftime('%s','now') WHERE id = ?`)
     .run(di.android_version, di.app_version, px(di.screen_width), px(di.screen_height), px(di.render_width), px(di.render_height),
       di.ota_status ?? 'none', di.ota_target_version ?? null, di.ota_attempts ?? 0,
       Number.isInteger(di.tier) ? di.tier : 0, di.foreign_device_owner ? 1 : 0,
@@ -444,6 +451,7 @@ function applyDeviceInfo(deviceId, di) {
       // Preload the next item: what the player does, not what was chosen. Absent stays NULL.
       require('../lib/preload-mode').parsePreloadMode(di.preload_effective) || null,
       num(di.media_volume), num(di.system_brightness), num(di.window_brightness), num(di.screen_off_timeout_ms),
+      cleanPresence(di.presence_sensor),
       deviceId);
 }
 

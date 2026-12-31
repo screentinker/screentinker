@@ -47,6 +47,7 @@ const PAYLOADS = {
   upload_logs: {},
   os_update: { mode: 'security' },
   set_media_storage: { location: 'external' },
+  set_presence_sensor: { sensor: { pin: 17, minutes: 10, active_low: false } },
 };
 
 before(async () => {

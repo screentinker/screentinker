@@ -49,6 +49,7 @@ def fake(monkeypatch):
         config=types.SimpleNamespace(device_id="dev-1"),
         link=types.SimpleNamespace(aemit=aemit),
         on_net=lambda coro: asyncio.run(coro),
+        presence=types.SimpleNamespace(switched=lambda on, by_hand: None),
         power=types.SimpleNamespace(note_manual_screen_on=lambda: False, note_manual_screen_off=lambda: None),
     )
     f.set_blank = lambda off, reason="manual": A.App.set_blank(f, off, reason)

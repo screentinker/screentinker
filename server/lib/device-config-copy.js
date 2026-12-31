@@ -129,6 +129,7 @@ const NEVER_COPY = Object.freeze({
   // #1281: which web engine this PC's player uses is about this PC (its WebView2 runtime), not the spot.
   webview2: 'panel',
   media_volume: 'hardware', system_brightness: 'hardware', window_brightness: 'hardware', screen_off_timeout_ms: 'hardware',
+  presence_sensor: 'hardware',   // what is wired to this player's own pins, as it reports it
   mirror_of: 'hardware', mirror_fingerprint: 'hardware', mirror_location: 'hardware', attached_node_id: 'state',
   offline_reason: 'state', offline_reason_at: 'state', offline_detail: 'state', offline_alert_heartbeat: 'state',
   offline_cache: 'state', offline_cache_at: 'state', reboot_last_date: 'state', sort_order: 'state',

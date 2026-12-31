@@ -10056,13 +10056,16 @@ paths:
                     - clear_update_cache
                     - identify
                     - set_media_storage
+                    - set_presence_sensor
                 payload:
                   type: object
                   description: >-
                     Command options. `os_update` takes `{ mode: 'security' | 'all', reboot?: boolean }`;
                     `os_health_check` takes none and makes the player send a fresh OS report (see `os_health`
                     on the device). `set_media_storage` takes `{ location: 'internal' | 'external' }` (Android:
-                    keep downloaded media on a USB drive or SD card). Malformed options (for example a bad set_server_url) are a 400.
+                    keep downloaded media on a USB drive or SD card). `set_presence_sensor` takes
+                    `{ sensor: { pin: 2-27, minutes: 1-240, active_low?: boolean } | null }` (Raspberry Pi: standby while nobody
+                    is there; `null` removes it). Malformed options (for example a bad set_server_url) are a 400.
       responses:
         '200':
           description: Accepted.
@@ -13295,6 +13298,7 @@ paths:
                     - clear_update_cache
                     - identify
                     - set_media_storage
+                    - set_presence_sensor
                 payload:
                   type: object
                   description: >-
@@ -18988,6 +18992,7 @@ paths:
                     - clear_update_cache
                     - identify
                     - set_media_storage
+                    - set_presence_sensor
                 payload:
                   type: object
                   description: Command options, validated as for a single screen.

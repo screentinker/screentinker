@@ -53,6 +53,7 @@ from .platform import audio, brightness, deviceinfo, display, ops, privileged, s
 from .system.audience import AudienceController
 from .system.os_health import OsHealth
 from .system.power_schedule import PowerSchedule
+from .system.presence import PresenceSensor
 from .system.status_display import LastProblem, StatusDisplay
 from .system.updater import Updater
 from .ui.extras import QueueChimePlayer, SlideAudio, TriggerOverlay, new_frame_key, rtc_page
@@ -156,6 +157,11 @@ class App:
             lambda fn: QTimer.singleShot(0, fn))
         self.stage.triggerVisibleChanged.connect(self.share_suppression.poke)
         self.power = PowerSchedule(self.config, self._apply_power_schedule, lambda st: None)
+        # #1311: a presence sensor on the header puts the screen in standby while nobody is there. An alert, a call or a shared
+        # screen counts as somebody.
+        self.presence = PresenceSensor(self.config, ops.input_pin, lambda off: self.set_blank(off, reason="presence"),
+                                       lambda: bool(self.stage.triggerVisible) or self.talk_active or bool(self.share_id),
+                                       lambda: self.power.state == "scheduled_off", self._report_info)
         self.loop = None
         self.link = DeviceLink(self.config, self)
         self.downloads = None
@@ -402,6 +408,7 @@ class App:
             "system_brightness": self.system_brightness,
             "window_brightness": self.window_brightness,
             "screen_off_timeout_ms": self.screen_off_timeout_ms,
+            "presence_sensor": self.presence.info(),
             "capture_mode": "view",
             # Preload the next item: what the engine prepares right now (logic/preload.py).
             "preload_effective": self._preload_effective_info(),
@@ -1188,6 +1195,7 @@ class App:
 
     def _cmd_screen_on(self, p):
         self.power.note_manual_screen_on()
+        self.presence.switched(True, by_hand=True)
         self.set_blank(False, reason="manual")
 
     def _cmd_camera_view(self, p):
@@ -1196,6 +1204,7 @@ class App:
 
     def _cmd_screen_off(self, p):
         self.power.note_manual_screen_off()
+        self.presence.switched(False, by_hand=True)
         self.set_blank(True, reason="manual")
 
     _cmd_lock_now = _cmd_screen_off
@@ -1377,6 +1386,10 @@ class App:
             self._report_info()
         self.on_net(go())
 
+    def _cmd_set_presence_sensor(self, p):
+        self.presence.update(p.get("sensor"))
+        self._report_info()
+
     def _cmd_set_power_schedule(self, p):
         self.power.update(p.get("schedule"))
 
@@ -1467,6 +1480,7 @@ class App:
         self.on_net(go())
 
     def _apply_power_schedule(self, off):
+        self.presence.switched(not off, by_hand=False)
         self.set_blank(off, reason="schedule")
 
     def may_be_heard(self):
@@ -1968,6 +1982,7 @@ class App:
         self._status_changed("starting", None)
         self.show_status("Verifying…", "")
         self.power.start()
+        self.presence.start()
         self.stage.set("dim", 0.0 if self.window_brightness < 0 else max(0.0, min(0.9, 1.0 - self.window_brightness)))
         # Cold start from the cached playlist BEFORE the network: a site with its WAN down comes up
         # showing what it had.

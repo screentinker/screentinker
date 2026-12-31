@@ -53,6 +53,10 @@ def _has_microphone():
         return False
 
 
+def input_pin(pin, active_low):
+    raise FileNotFoundError("no GPIO header")
+
+
 def extra_capabilities(brightness_supported):
     caps = []
     if privileged.available():
