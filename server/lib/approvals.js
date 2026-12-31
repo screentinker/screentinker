@@ -339,6 +339,7 @@ function queue(db, workspaceId, { status = 'open', userId = null, scope = null }
   params.push(...scoped.params);
   // `s` is the submissions row WITHOUT deps: deps can hold an "On this day" playlist's whole reviewed
   // pool (one id per library photo, lib/release-policy.js depsOf), and the list never shows it.
+  // security-ok(sql-dynamic): QUEUE_COLS, REQUEST_COLS, the clauses and scoped.sql (submissionSql) are fixed text; every value is bound
   const rows = db.prepare(`SELECT s.*, su.email AS submitter_email, su.name AS submitter_name, ru.email AS reviewer_email, ru.name AS reviewer_name, r.rev_no, ${REQUEST_COLS}
                              FROM (SELECT ${QUEUE_COLS} FROM submissions) s LEFT JOIN users su ON su.id = s.submitted_by LEFT JOIN users ru ON ru.id = s.reviewer_id
                              LEFT JOIN revisions r ON r.id = s.revision_id LEFT JOIN content_requests cr ON cr.id = s.request_id
