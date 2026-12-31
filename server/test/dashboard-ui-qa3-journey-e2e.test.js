@@ -166,6 +166,8 @@ test('journey-4 and f3: the language is one click from the sidebar, and the foot
   await page.select('#langMenuSelect', 'en');
   assert.ok(await waitFor(() => page.evaluate(() => document.querySelector('#connectionStatus span:last-child').textContent === 'Connected'), 5000));
   assert.equal(await page.evaluate(() => document.querySelector('#sendFeedbackLink span').textContent), 'Send feedback');
+  // And the account has it: the next page takes its language from there.
+  assert.ok(await waitFor(async () => (await srv.api('GET', '/auth/me')).language === 'en', 15000), 'English is saved on the account');
   assert.deepEqual(page.errors, []);
   await page.browserContext().close();
 });

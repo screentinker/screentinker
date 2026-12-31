@@ -53,8 +53,28 @@ export function saveAccountPref(field, value) {
     const cached = JSON.parse(localStorage.getItem('user') || 'null');
     if (cached && typeof cached === 'object') localStorage.setItem('user', JSON.stringify({ ...cached, [field]: value }));
   } catch { /* no cached account */ }
-  const choice = { value, pending: true, settledAt: 0 };
+  const before = localChoice[field];
+  /*
+   * Each choice is sent at once, so closing the tab does not lose it. Two quick ones (German, then
+   * back to English) can arrive in the wrong order, though, and the account would keep the older one
+   * for good. So when saves overlapped, the newest choice is sent once more after all have settled.
+   */
+  const choice = { value, pending: true, settledAt: 0, open: before && before.pending ? before.open : { n: 0, overlapped: false } };
   localChoice[field] = choice;
-  const settle = () => { choice.pending = false; choice.settledAt = Date.now(); };
-  api.updateMe({ [field]: value }).then(settle, settle);
+  if (choice.open.n > 0) choice.open.overlapped = true;
+  send(field, choice);
+}
+
+function send(field, choice) {
+  const { open } = choice;
+  open.n += 1;
+  const settle = () => {
+    open.n -= 1;
+    if (open.n > 0) return;
+    const newest = localChoice[field];
+    if (open.overlapped) { open.overlapped = false; send(field, newest); return; }
+    newest.pending = false;
+    newest.settledAt = Date.now();
+  };
+  api.saveMyPrefs({ [field]: choice.value }).then(settle, settle);
 }
