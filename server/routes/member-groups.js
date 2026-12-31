@@ -10,8 +10,8 @@
  *   GET    /       { groups, members, core_pages, plugin_pages, locked_for_admins, scope_options }
  *   POST   /       { name, description?, everyone?, hidden_pages?, readonly_pages?, plugin_pages_default?, plugin_pages_shown?, member_ids?, scope? }
  *
- * #1192 scope: { mode: 'all' | 'limited', content_folders: [ids], playlists: [ids] } limits the group's
- * members to those folders (and below) and playlists (lib/resource-scope.js). Ids must be of this
+ * #1192 scope: { mode: 'all' | 'limited', content_folders: [ids], playlists: [ids], slide_decks: [ids] } limits
+ * the group's members to those folders (and below), playlists and slide decks (lib/resource-scope.js). Ids must be of this
  * workspace. Workspace admins in a limited group are not limited (the response says who is not).
  *   PUT    /:id    the same fields, each optional
  *   DELETE /:id
@@ -135,6 +135,7 @@ function scopeText(sc) {
   const parts = [];
   if (sc.content_folders.length) parts.push(`folders ${sc.content_folders.map((f) => f.name).join(', ')}`);
   if (sc.playlists.length) parts.push(`playlists ${sc.playlists.map((p) => p.name).join(', ')}`);
+  if (sc.slide_decks.length) parts.push(`slide decks ${sc.slide_decks.map((d) => d.name).join(', ')}`);
   return parts.length ? parts.join('; ') : 'nothing';
 }
 
@@ -173,6 +174,7 @@ router.get('/', (req, res) => {
     scope_options: {
       content_folders: db.prepare('SELECT id, name, parent_id FROM content_folders WHERE workspace_id = ? ORDER BY name COLLATE NOCASE').all(req.workspaceId),
       playlists: db.prepare('SELECT id, name FROM playlists WHERE workspace_id = ? ORDER BY name COLLATE NOCASE').all(req.workspaceId),
+      slide_decks: db.prepare('SELECT id, name FROM slide_decks WHERE workspace_id = ? ORDER BY name COLLATE NOCASE').all(req.workspaceId),
       scope_pages: rscope.SCOPE_PAGES,
     },
   });

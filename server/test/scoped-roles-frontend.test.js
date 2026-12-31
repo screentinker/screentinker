@@ -111,10 +111,11 @@ test('Advanced view: the refused controls are hidden by a stylesheet on a class 
   assert.ok(appended[0].textContent.includes(`html.${S.SCOPE_CLASS} .history-row [data-restore]`), 'restore button');
   assert.ok(!appended[0].textContent.includes('[data-history]'), 'the History button stays');
   assert.match(src('components/history-modal.js'), /class="history-row"[\s\S]*?data-restore=/, 'Restore sits in a history row');
+  assert.match(src('views/slides.js'), /data-deck-row=[\s\S]*?data-dup=[\s\S]*?data-del=/, 'Duplicate and Delete sit in a deck row');
   S.applyScopeClass(doc, FREE);
   assert.ok(!classes.has(S.SCOPE_CLASS), 'taken off when the scope goes');
   // Every id names a real control of the dashboard, and the app applies the class from /me.
-  const all = ['views/playlists.js', 'components/playlist-layout.js'].map(src).join('\n');
+  const all = ['views/playlists.js', 'components/playlist-layout.js', 'views/slides.js'].map(src).join('\n');
   for (const id of S.SCOPE_REFUSED_IDS) assert.ok(all.includes(`id="${id}"`), `${id} exists`);
   for (const id of ['createPlaylistBtn', 'deletePlaylistBtn', 'addLayoutItemBtn', 'playlistLayoutRow', 'editRulesBtn']) {
     assert.ok(S.SCOPE_REFUSED_IDS.includes(id), id);

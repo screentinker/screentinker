@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken } from '../components/ai-live-build.js';
 import { esc, canWrite } from '../utils.js';
 import { isPageReadonlyNow } from '../lib/hidden-pages.js';
+import { isScopeLimitedNow } from '../lib/scope-limits.js';
 import { showToast } from '../components/toast.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
 import { enhanceFolderSelect } from '../components/folder-select.js';
@@ -4629,13 +4630,15 @@ function pollDsImages(container, tries = 6) {
 
 async function loadFonts() {
   try {
-    const r = await api.get('/widgets/slide-fonts');
+    // #1192: a limited person may not read the widget and font libraries; the decks' own list has both.
+    const limited = isScopeLimitedNow() ? await api.get('/slide-decks/fonts') : null;
+    const r = limited || await api.get('/widgets/slide-fonts');
     const bundled = Array.isArray(r && r.fonts) ? r.fonts : [];
     // Uploaded fonts sit after the bundled ones. A failure here must not lose the bundled list —
     // an operator with no uploads should never notice this call exists.
     let custom = [];
     try {
-      const u = await api.get('/fonts');
+      const u = limited ? { fonts: limited.custom } : await api.get('/fonts');
       custom = Array.isArray(u && u.fonts) ? u.fonts : [];
     } catch (e2) { custom = []; }
     FONT_CATALOGUE = bundled.concat(custom);

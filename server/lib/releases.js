@@ -76,6 +76,10 @@ function releaseSlideDeck(db, deckId, req, { actor } = {}) {
     const pls = require('../routes/playlists');
     if (pls.adminLockedFor(req, deck.playlist_id)) throw new policy.ReleaseError(pls.ADMIN_LOCK_ERROR, 'PLAYLIST_ADMIN_LOCKED', 403);
   }
+  // #1192: somebody else's unfinished changes to the deck's playlist are not a limited person's to publish.
+  if (req && req.user && require('./resource-scope').deckPublishRefused(db, req, deck)) {
+    throw new policy.ReleaseError('The playlist of this deck has changes that are not published yet, and it is outside what you can reach. Ask a workspace admin to publish it.', 'scope_deck_playlist', 403);
+  }
   const gate = policy.assertReleasable(db, { workspaceId: deck.workspace_id, type: 'slide_deck', id: deckId });
   const { publishDeckNow } = require('../routes/slide-decks');
   const out = publishDeckNow(deck, req, { gateForPlaylist: gate });

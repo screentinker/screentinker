@@ -67,7 +67,7 @@ export async function renderMemberGroups(el) {
     const ro = (g.readonly_pages || []).filter((p) => !(g.hidden_pages || []).includes(p));
     const who = g.everyone ? t('member_groups.everyone') : tn('member_groups.n_members', (g.members || []).filter((id) => byId.has(id)).length);
     return `<tr>
-      <td><strong>${esc(g.name)}</strong>${g.description ? `<div style="font-size:12px;color:var(--text-muted)">${esc(g.description)}</div>` : ''}${g.scope && g.scope.mode === 'limited' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.scope.summary', { folders: tn('member_groups.scope.n_folders', (g.scope.content_folders || []).length), playlists: tn('member_groups.scope.n_playlists', (g.scope.playlists || []).length) }))}</div>` : ''}</td>
+      <td><strong>${esc(g.name)}</strong>${g.description ? `<div style="font-size:12px;color:var(--text-muted)">${esc(g.description)}</div>` : ''}${g.scope && g.scope.mode === 'limited' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.scope.summary', { folders: tn('member_groups.scope.n_folders', (g.scope.content_folders || []).length), playlists: tn('member_groups.scope.n_playlists', (g.scope.playlists || []).length) }))}${(g.scope.slide_decks || []).length ? `, ${esc(tn('member_groups.scope.n_slide_decks', g.scope.slide_decks.length))}` : ''}</div>` : ''}</td>
       <td>${esc(who)}</td>
       <td>${ro.length ? esc(tn('member_groups.n_hidden', ro.length)) : ''}</td>
       <td>${esc(tn('member_groups.n_hidden', g.hidden_pages.filter((p) => !p.startsWith('plugin:')).length))}${g.hidden_pages.some((p) => p.startsWith('plugin:')) ? `<div style="font-size:12px;color:var(--text-muted)">${esc(tn('member_groups.n_plugin_rules', g.hidden_pages.filter((p) => p.startsWith('plugin:')).length))}</div>` : ''}${g.plugin_pages_default === 'hide' ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t('member_groups.plus_unlisted_plugins'))}</div>` : ''}</td>
@@ -113,11 +113,12 @@ function pluginState(g, id) {
 }
 
 function openEditor(data, group, onSaved) {
-  const g = group || { name: '', description: '', everyone: false, hidden_pages: [], readonly_pages: [], plugin_pages_default: 'show', plugin_pages_shown: [], members: [], scope: { mode: 'all', content_folders: [], playlists: [] } };
-  const scope = g.scope || { mode: 'all', content_folders: [], playlists: [] };
+  const g = group || { name: '', description: '', everyone: false, hidden_pages: [], readonly_pages: [], plugin_pages_default: 'show', plugin_pages_shown: [], members: [], scope: { mode: 'all', content_folders: [], playlists: [], slide_decks: [] } };
+  const scope = g.scope || { mode: 'all', content_folders: [], playlists: [], slide_decks: [] };
   const opts = data.scope_options || { content_folders: [], playlists: [] };
   const grantedFolders = new Set((scope.content_folders || []).map((f) => f.id));
   const grantedPlaylists = new Set((scope.playlists || []).map((p) => p.id));
+  const grantedDecks = new Set((scope.slide_decks || []).map((d) => d.id));
   // Folders as a tree (each indented under its parent), so "a folder includes the ones below it" reads.
   const kids = new Map();
   for (const f of opts.content_folders || []) {
@@ -148,6 +149,9 @@ function openEditor(data, group, onSaved) {
       <div style="font-weight:600;font-size:12px;color:var(--text-muted);margin:8px 0 2px">${esc(t('member_groups.scope.playlists'))}</div>
       <div style="max-height:180px;overflow:auto">${(opts.playlists || []).map((p) => `<label style="display:flex;gap:6px;align-items:center;font-weight:normal;margin:2px 0">
         <input type="checkbox" data-mg-scope-playlist="${esc(p.id)}" ${grantedPlaylists.has(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('') || `<span style="color:var(--text-muted)">${esc(t('member_groups.scope.no_playlists'))}</span>`}</div>
+      <div style="font-weight:600;font-size:12px;color:var(--text-muted);margin:8px 0 2px">${esc(t('nav.slides'))}</div>
+      <div style="max-height:180px;overflow:auto">${(opts.slide_decks || []).map((d) => `<label style="display:flex;gap:6px;align-items:center;font-weight:normal;margin:2px 0">
+        <input type="checkbox" data-mg-scope-deck="${esc(d.id)}" ${grantedDecks.has(d.id) ? 'checked' : ''}><span>${esc(d.name)}</span></label>`).join('') || `<span style="color:var(--text-muted)">${esc(t('member_groups.scope.no_slide_decks'))}</span>`}</div>
       <div style="font-size:12px;color:var(--text-muted);margin-top:6px">${esc(t('member_groups.scope.review_note'))}</div>
       ${notLimited.length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:6px">${esc(t('member_groups.scope.not_limited', { names: notLimited.map((m) => m.name || m.email).join(', ') }))}</div>` : ''}
     </div>`;
@@ -318,6 +322,7 @@ function openEditor(data, group, onSaved) {
         mode: 'limited',
         content_folders: [...overlay.querySelectorAll('[data-mg-scope-folder]:checked')].map((c) => c.getAttribute('data-mg-scope-folder')),
         playlists: [...overlay.querySelectorAll('[data-mg-scope-playlist]:checked')].map((c) => c.getAttribute('data-mg-scope-playlist')),
+        slide_decks: [...overlay.querySelectorAll('[data-mg-scope-deck]:checked')].map((c) => c.getAttribute('data-mg-scope-deck')),
       }
       : { mode: 'all' };
     if (!body.name) { showToast(t('member_groups.need_name'), 'error'); return; }

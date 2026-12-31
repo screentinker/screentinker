@@ -107,6 +107,10 @@
   reason: 'dashboard UI helper: routes/revisions.js:102 returns a widget revision rendered as preview HTML for the
     history panel''s srcdoc frame'
 - method: GET
+  path: /slide-decks/fonts
+  reason: 'dashboard UI helper: the slide editor''s typefaces for a person limited to some decks (routes/slide-decks.js);
+    /fonts is the integrator route'
+- method: GET
   path: /slide-decks/qr-preview
   reason: 'dashboard UI helper: the deck editor''s QR preview, returns { svg } for its canvas (routes/slide-decks.js:118);
     qr-links/{id}/qr.svg is the integrator route'
