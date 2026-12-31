@@ -2190,7 +2190,8 @@ def _main(argv=None):
     from .ui import slide_scheme
     slide_scheme.register()             # #969: before initialize(), Qt reads the scheme list once
     QtWebEngineQuick.initialize()
-    qt = QGuiApplication(sys.argv)
+    # Not our own options: Qt's X11 plugin takes --display for the X server to use, and dies on "HDMI-A-2".
+    qt = QGuiApplication(sys.argv[:1])
     qt.setApplicationName("ScreenTinker")
     # #833: Qt 6.8.1/6.8.2 as Debian builds it has no video shaders for OpenGL ES 2.0 GPUs (Pi 3):
     # video decodes but never draws. Must run before the first VideoOutput is created.
