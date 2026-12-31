@@ -923,7 +923,10 @@ function renderDetailContent(container, playlist) {
     return;
   }
   document.getElementById('deletePlaylistBtn').addEventListener('click', async () => {
-    if (!(await confirmDialog({ message: t('playlist.confirm_delete', { name: playlist.name }), danger: true }))) return;
+    // Screens playing it now are named: they are left with nothing of it. (The list is a courtesy; the server decides.)
+    const on = (await api.getDevices().catch(() => [])).filter((d) => [d.scheduled_playlist_id, d.playlist_id].includes(playlist.id));
+    const used = on.length ? `\n\n${t('playlist.delete_on_screens', { n: on.length })}\n${on.slice(0, 5).map((d) => `• ${d.name || d.id}`).join('\n')}${on.length > 5 ? '\n…' : ''}` : '';
+    if (!(await confirmDialog({ message: t('playlist.confirm_delete', { name: playlist.name }) + used, danger: true }))) return;
     try {
       await api.deletePlaylist(playlist.id);
       showToast(t('playlist.toast.deleted'));

@@ -54,14 +54,18 @@ router.get('/:type/:id', requireWorkspaceRead, (req, res) => {
 });
 
 router.get('/:type/:id/:rev', requireWorkspaceRead, (req, res) => {
-  if (!loadResource(req, res)) return;
+  const row = loadResource(req, res);
+  if (!row) return;
   const rev = revisions.get(db, req.params.rev);
   if (!rev || rev.resource_type !== req.params.type || rev.resource_id !== req.params.id) return res.status(404).json({ error: 'Revision not found' });
-  res.json(present(rev, { withState: true }));
+  const out = present(rev, { withState: true });
+  if (req.params.type === 'playlist') out.names = revisions.namesIn(db, row.workspace_id, out.state);
+  res.json(out);
 });
 
 router.get('/:type/:id/:rev/diff', requireWorkspaceRead, (req, res) => {
-  if (!loadResource(req, res)) return;
+  const row = loadResource(req, res);
+  if (!row) return;
   const b = revisions.get(db, req.params.rev);
   if (!b || b.resource_type !== req.params.type || b.resource_id !== req.params.id) return res.status(404).json({ error: 'Revision not found' });
   let aState = null, aLabel = 'live';
@@ -73,7 +77,8 @@ router.get('/:type/:id/:rev/diff', requireWorkspaceRead, (req, res) => {
   } else { aState = revisions.captureLiveState(db, req.params.type, req.params.id); }
   // Against live: the live capture records fewer fields, so compare only those (diffFromLive).
   const diff = aLabel === 'live' ? revisions.diffFromLive : revisions.diffStates;
-  res.json({ against: aLabel, diff: diff(req.params.type, aState, revisions.parseJson(b.state, null)) });
+  const bState = revisions.parseJson(b.state, null);
+  res.json({ against: aLabel, diff: diff(req.params.type, aState, bState), ...(req.params.type === 'playlist' ? { names: revisions.namesIn(db, row.workspace_id, aState, bState) } : {}) });
 });
 
 // The bytes a content revision retained, for preview. Same permission as reading the item.

@@ -932,7 +932,8 @@ export const api = {
   }),
 
   // Assignments
-  getAssignments: (deviceId) => request(`/assignments/device/${deviceId}`),
+  // own: the screen's own list, also while a schedule plays another one there.
+  getAssignments: (deviceId, { own = false } = {}) => request(`/assignments/device/${deviceId}${own ? '?own=1' : ''}`),
   addAssignment: (deviceId, data) => request(`/assignments/device/${deviceId}`, {
     method: 'POST',
     body: JSON.stringify(data)

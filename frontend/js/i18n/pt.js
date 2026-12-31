@@ -563,6 +563,7 @@ export default {
   'schedule.ctx_delete': "Excluir",
   'schedule.confirm_series': "Esta agenda se repete. Alterá-la aqui atualiza todas as ocorrências. Continuar?",
   'schedule.confirm_delete': "Excluir esta agenda?",
+  'schedule.confirm_never_published': "\"{name}\" nunca foi publicada, então a tela não terá nada para mostrar durante este agendamento. Salvar mesmo assim?",
   'schedule.toast.deleted': "Agenda excluída",
   'schedule.drag_hint': "Arraste ao longo de um horário para adicionar uma agenda, ou clique com o botão direito para opções.",
 
@@ -1072,6 +1073,7 @@ export default {
   'simple.upload.review_on_one': 'Enviado para revisão. Vai aparecer em 1 tela quando um revisor aprovar.',
   'simple.upload.review_on_other': 'Enviado para revisão. Vai aparecer em {n} telas quando um revisor aprovar.',
   'simple.done.seconds': 'As telas recebem a alteração em poucos segundos. Um item novo aparece quando chega a vez dele no loop.',
+  'simple.done.scheduled': "Salvo. {name} está seguindo um agendamento agora; a mudança aparece quando ele terminar.",
   'simple.done.home': 'Voltar ao início',
   'simple.upload.title': 'Escolha suas fotos e vídeos',
   'simple.upload.where_title_one': 'Quais telas devem mostrá-lo?',
@@ -3868,6 +3870,7 @@ export default {
   'playlist.item_widget': 'Widget',
   'playlist.unknown_type': 'Tipo desconhecido',
   'playlist.confirm_delete': 'Excluir "{name}"? Isso não pode ser desfeito.',
+  'playlist.delete_on_screens': "Está em {n} tela(s), que deixarão de reproduzi-la:",
   'playlist.confirm_discard_draft': 'Descartar todas as alterações não publicadas e voltar à última versão publicada?',
   'playlist.draft.banner_title': 'Alterações não publicadas',
   'playlist.draft.devices_showing_published': 'Os dispositivos ainda exibem a última versão publicada.',

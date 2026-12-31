@@ -1,3 +1,4 @@
+import { guardUnsaved } from '../components/unsaved.js';
 import { api, assertLocalCallAllowed } from '../api.js';
 import { on, off, requestScreenshot } from '../socket.js';
 import { showToast } from '../components/toast.js';
@@ -1232,15 +1233,14 @@ async function renderWallEditor(container, wallId) {
     if (!(await confirmDialog({ message: t('wall.delete_confirm', { name: wall.name }), danger: true }))) return;
     try {
       await API(`/walls/${wallId}`, { method: 'DELETE' });
+      dirty = false;
       showToast(t('wall.toast.deleted'), 'success');
       window.location.hash = '#/walls';
     } catch (err) { showToast(err.message, 'error'); }
   });
 
   // Warn before navigating away with unsaved layout changes
-  function beforeUnloadWarn(e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } }
-  window.addEventListener('beforeunload', beforeUnloadWarn);
-  cleanupHooks.push(() => window.removeEventListener('beforeunload', beforeUnloadWarn));
+  guardUnsaved(() => dirty);
 
   renderAll();
   renderZoneWarn();

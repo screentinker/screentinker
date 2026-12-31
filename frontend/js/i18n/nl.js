@@ -329,6 +329,7 @@ export default {
     'schedule.confirm_series':
         'Deze planning wordt herhaald. Als je ze hier wijzigt, worden alle voorkomens bijgewerkt. Doorgaan?',
     'schedule.confirm_delete': 'Deze planning verwijderen?',
+    'schedule.confirm_never_published': "\"{name}\" is nooit gepubliceerd, dus het scherm heeft niets te tonen tijdens deze planning. Toch opslaan?",
     'schedule.toast.deleted': 'Planning verwijderd',
     'schedule.drag_hint':
         'Sleep over een tijdsperiode om een planning toe te voegen of klik met de rechtermuisknop voor opties.',
@@ -2205,6 +2206,7 @@ export default {
     'playlist.item_widget': 'Widget',
     'playlist.unknown_type': 'Onbekend type',
     'playlist.confirm_delete': '"{name}" verwijderen? Dit kan niet ongedaan worden gemaakt.',
+    'playlist.delete_on_screens': "Deze staat op {n} scherm(en), die hem dan niet meer afspelen:",
     'playlist.confirm_discard_draft':
         'Alle niet-gepubliceerde wijzigingen verwerpen en terugkeren naar de laatst gepubliceerde versie?',
     'playlist.draft.banner_title': 'Niet-gepubliceerde wijzigingen',
@@ -3693,6 +3695,7 @@ export default {
   'simple.upload.review_on_one': 'Ingediend ter beoordeling. Het verschijnt op 1 scherm zodra een beoordelaar het goedkeurt.',
   'simple.upload.review_on_other': 'Ingediend ter beoordeling. Het verschijnt op {n} schermen zodra een beoordelaar het goedkeurt.',
   'simple.done.seconds': 'Schermen krijgen de wijziging binnen enkele seconden. Een nieuw item verschijnt zodra het in de lus aan de beurt is.',
+  'simple.done.scheduled': "Opgeslagen. {name} volgt nu een planning; de wijziging verschijnt zodra die eindigt.",
   'simple.done.home': 'Terug naar start',
   'simple.upload.title': 'Kies je foto\'s en video\'s',
   'simple.upload.where_title_one': 'Op welke schermen moet het komen?',

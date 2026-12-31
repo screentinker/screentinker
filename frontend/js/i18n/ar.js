@@ -1458,6 +1458,7 @@ export default {
   'simple.upload.review_on_two': 'أُرسل للمراجعة. سيظهر على شاشتين بعد موافقة أحد المراجعين.',
   'simple.upload.review_on_few': 'أُرسل للمراجعة. سيظهر على {n} شاشات بعد موافقة أحد المراجعين.',
   'simple.done.seconds': 'يصل التغيير إلى الشاشات خلال ثوانٍ قليلة، ويظهر العنصر الجديد عندما يحين دوره في العرض.',
+  'simple.done.scheduled': "تم الحفظ. تتبع {name} جدولًا زمنيًا الآن، وسيظهر التغيير عند انتهائه.",
   'simple.done.home': 'العودة إلى الرئيسية',
 
   // ---- screen_share ----
@@ -3879,6 +3880,7 @@ export default {
 
   // ---- playlist ----
   'playlist.unknown_type': 'نوع غير معروف',
+  'playlist.delete_on_screens': "وهي على {n} من الشاشات التي ستتوقف عن تشغيلها:",
   'playlist.confirm_delete': 'هل تريد حذف "{name}"؟ لا يمكن التراجع عن هذا.',
 
   // ---- widget ----
@@ -5416,6 +5418,7 @@ export default {
   'schedule.ctx_new': 'موعد جديد هنا…',
   'schedule.ctx_edit': 'تعديل…',
   'schedule.confirm_series': 'هذا الموعد متكرر، وتغييره هنا يغيّر كل تكراراته. هل تريد المتابعة؟',
+  'schedule.confirm_never_published': "لم يتم نشر \"{name}\" من قبل، لذلك لن يكون لدى الشاشة ما تعرضه أثناء هذا الجدول. هل تريد الحفظ على أي حال؟",
   'schedule.confirm_delete': 'هل تريد حذف هذا الموعد؟',
   'schedule.toast.deleted': 'تم حذف الموعد',
   'schedule.drag_hint': 'اسحب على وقت لإضافة موعد، أو انقر بالزر الأيمن لمزيد من الخيارات.',

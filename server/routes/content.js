@@ -1541,6 +1541,7 @@ router.put('/:id', (req, res) => {
     if (approvalOn && revisionsLib.CONTENT_PLAYBACK_FIELDS.includes(col)) draftPatch[col] = val;
     else { updates.push(`${col} = ?`); values.push(val); }
   };
+  if (filename !== undefined && !String(filename == null ? '' : filename).trim()) return res.status(400).json({ error: 'A name is required' });
   if (filename !== undefined) { updates.push('filename = ?'); values.push(safeFilename(filename)); }
   if (tags !== undefined) {
     const n = normalizeTags(tags);

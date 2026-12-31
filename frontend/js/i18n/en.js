@@ -561,6 +561,7 @@ export default {
   'schedule.ctx_delete': 'Delete',
   'schedule.confirm_series': 'This schedule repeats. Changing it here updates every occurrence. Continue?',
   'schedule.confirm_delete': 'Delete this schedule?',
+  'schedule.confirm_never_published': "\"{name}\" was never published, so the screen will have nothing to show when this schedule runs. Publish it first, or save anyway?",
   'schedule.toast.deleted': 'Schedule deleted',
   'schedule.drag_hint': 'Drag across a time to add a schedule, or right-click for options.',
 
@@ -1377,6 +1378,7 @@ export default {
   'simple.upload.review_on_one': 'Submitted for review. It will show on 1 screen once a reviewer approves it.',
   'simple.upload.review_on_other': 'Submitted for review. It will show on {n} screens once a reviewer approves it.',
   'simple.done.seconds': 'Screens get the change within a few seconds. A new item shows when its turn comes in the loop.',
+  'simple.done.scheduled': "Saved. {name} is following a schedule right now, so this shows when the schedule ends.",
   'simple.done.home': 'Back to home',
   'simple.upload.title': 'Choose your photos and videos',
   'simple.upload.where_title_one': 'Which screens should show it?',
@@ -4918,6 +4920,7 @@ export default {
   'playlist.item_widget': 'Widget',
   'playlist.unknown_type': 'Unknown type',
   'playlist.confirm_delete': 'Delete "{name}"? This cannot be undone.',
+  'playlist.delete_on_screens': "It is on {n} screen(s), which will stop playing it:",
   'playlist.confirm_discard_draft': 'Discard all unpublished changes and revert to the last published version?',
   'playlist.draft.banner_title': 'Unpublished changes',
   'playlist.draft.devices_showing_published': 'Devices are still showing the last published version.',

@@ -565,6 +565,7 @@ export default {
   'schedule.ctx_delete': "Usuń",
   'schedule.confirm_series': "Ten harmonogram się powtarza. Zmiana tutaj zaktualizuje każde wystąpienie. Kontynuować?",
   'schedule.confirm_delete': "Usunąć ten harmonogram?",
+  'schedule.confirm_never_published': "Playlista „{name}” nigdy nie została opublikowana, więc ekran nie będzie miał czego pokazać w czasie tego harmonogramu. Zapisać mimo to?",
   'schedule.toast.deleted': "Usunięto harmonogram",
   'schedule.drag_hint': "Przeciągnij po przedziale czasu, aby dodać harmonogram, lub kliknij prawym przyciskiem, aby zobaczyć opcje.",
 
@@ -1381,6 +1382,7 @@ export default {
   'simple.upload.review_on_one': "Przesłano do zatwierdzenia. Pojawi się na 1 ekranie, gdy recenzent to zatwierdzi.",
   'simple.upload.review_on_other': "Przesłano do zatwierdzenia. Pojawi się na ekranach (liczba: {n}), gdy recenzent to zatwierdzi.",
   'simple.done.seconds': "Ekrany otrzymują zmianę w ciągu kilku sekund. Nowy element pojawi się, gdy przyjdzie jego kolej w pętli.",
+  'simple.done.scheduled': "Zapisano. {name} odtwarza teraz harmonogram; zmiana pojawi się po jego zakończeniu.",
   'simple.done.home': "Wróć na stronę główną",
   'simple.upload.title': "Wybierz zdjęcia i filmy",
   'simple.upload.where_title_one': "Które ekrany mają to pokazywać?",
@@ -4305,6 +4307,7 @@ export default {
   'playlist.item_widget': "Widżet",
   'playlist.unknown_type': "Nieznany typ",
   'playlist.confirm_delete': "Usunąć „{name}”? Tej operacji nie można cofnąć.",
+  'playlist.delete_on_screens': "Jest na ekranach ({n}), które przestaną ją odtwarzać:",
   'playlist.confirm_discard_draft': "Odrzucić wszystkie nieopublikowane zmiany i przywrócić ostatnią opublikowaną wersję?",
   'playlist.draft.banner_title': "Nieopublikowane zmiany",
   'playlist.draft.devices_showing_published': "Urządzenia nadal wyświetlają ostatnią opublikowaną wersję.",

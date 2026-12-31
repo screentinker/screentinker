@@ -1,3 +1,4 @@
+import { guardUnsaved } from '../components/unsaved.js';
 import { showToast } from '../components/toast.js';
 import { setPreviewSrc } from '../components/frame-asset-bridge.js';
 import { t } from '../i18n.js';
@@ -218,7 +219,7 @@ async function renderEditor(container, rawPageId) {
     renderButtons();
   };
 
-  document.getElementById('saveKioskBtn').onclick = async () => {
+  const collect = () => {
     config.title = document.getElementById('kTitle').value;
     config.subtitle = document.getElementById('kSubtitle').value;
     config.logoUrl = document.getElementById('kLogo').value;
@@ -237,15 +238,21 @@ async function renderEditor(container, rawPageId) {
       buttonBg: document.getElementById('kBtnBg').value,
       buttonHover: document.getElementById('kBtnHover').value,
     };
-
+    return JSON.stringify({ config });
+  };
+  document.getElementById('saveKioskBtn').onclick = async () => {
     try {
-      await API(`/kiosk/${pageId}`, { method: 'PUT', body: JSON.stringify({ config }) });
+      const body = collect();
+      await API(`/kiosk/${pageId}`, { method: 'PUT', body });
+      saved = body;
       showToast(t('kiosk.toast.saved'), 'success');
       setPreviewSrc(document.getElementById('kioskPreview'), `/api/kiosk/${pageId}/render?t=${Date.now()}`);
     } catch (err) { showToast(err.message, 'error'); }
   };
 
   renderButtons();
+  let saved = collect();
+  if (canWrite()) guardUnsaved(() => document.getElementById('saveKioskBtn') && collect() !== saved);
 
   setPreviewSrc(document.getElementById('kioskPreview'), `/api/kiosk/${pageId}/render`);
   const previewBox = document.getElementById('kioskPreviewBox');

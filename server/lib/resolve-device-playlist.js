@@ -107,4 +107,21 @@ function resolvedLayoutInfo(deviceId) {
   return { id: r.layout_id, name: l ? l.name : null, source, playlist_id: source === 'playlist' ? r.playlist_id : null };
 }
 
-module.exports = { resolveDevicePlaylist, resolveDevicePlaylistId, resolvedLayoutId, resolveDeviceContext, resolvedLayoutInfo, clearInheritedCopy };
+/*
+ * The list a screen plays when no schedule is running: its own, its group's or none. While one runs,
+ * resolveDevicePlaylist names the SCHEDULE's playlist, which other screens and other days use too. The
+ * Simple view's "Replace" emptied it that way. Same ladder as lib/playlist-resolver-sql.js.
+ */
+function resolveWithoutSchedule(deviceId) {
+  const now = resolveDevicePlaylist(deviceId);
+  if (now.source !== 'schedule') return now;
+  const d = db.prepare(`SELECT d.playlist_id, d.playlist_source, d.wall_id, i.wall_playlist_id, i.group_playlist_id
+                          FROM devices d JOIN device_inherited_playlist i ON i.device_id = d.id WHERE d.id = ?`).get(deviceId);
+  if (!d || d.playlist_source === 'none') return { playlist_id: null, source: null };
+  if (d.playlist_source === 'device' && d.playlist_id && !d.wall_id) return { playlist_id: d.playlist_id, source: 'device' };
+  if (d.wall_playlist_id) return { playlist_id: d.wall_playlist_id, source: 'wall' };
+  if (d.group_playlist_id) return { playlist_id: d.group_playlist_id, source: 'group' };
+  return d.playlist_id && !d.wall_id ? { playlist_id: d.playlist_id, source: 'device' } : { playlist_id: null, source: null };
+}
+
+module.exports = { resolveWithoutSchedule, resolveDevicePlaylist, resolveDevicePlaylistId, resolvedLayoutId, resolveDeviceContext, resolvedLayoutInfo, clearInheritedCopy };

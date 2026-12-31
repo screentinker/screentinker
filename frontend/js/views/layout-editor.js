@@ -5,6 +5,7 @@ import { t, tn } from '../i18n.js';
 import { esc, canWrite, readOnlyNote } from '../utils.js';
 import { renderApprovalBar } from '../components/approval-actions.js';
 import { snapMove, snapResize } from '../components/snap.js';
+import { guardUnsaved } from '../components/unsaved.js';
 
 // A refused request must reject, not resolve.
 //
@@ -547,24 +548,28 @@ async function renderEditor(container, layoutId, wallId = null) {
     updateProperties();
   };
 
+  // What Save sends; also how leaving the page tells whether something was changed.
+  const payload = () => {
+    const newName = (document.getElementById('layoutName')?.value || '').trim();
+    // Name goes with the zones so renaming is part of the Save the user already
+    // presses, not a second hidden action.
+    // Landscape geometry in the zone's own fields, each version under `variants` (null = remove).
+    return JSON.stringify({ zones: (flushMode(), zones).map((z) => {
+      const { _base, variants, ...rest } = z;
+      const v = { ...(variants || {}) };
+      for (const r of removedVariants) if (!v[r]) v[r] = null;
+      return { ...rest, ...(_base || {}), is_main: Number(z.is_main) === 1 ? 1 : 0, variants: v };
+    }), ...(newName ? { name: newName } : {}), ...canvasSize() });
+  };
   document.getElementById('saveLayoutBtn').onclick = async () => {
     try {
       // Single atomic update: send the full zone set and the server replaces them
       // exactly. The old per-zone delete-then-add loop could accumulate zones
       // (and regenerated every zone id each save). Keep each zone's id so
       // device->zone assignments survive.
-        const newName = (document.getElementById('layoutName')?.value || '').trim();
       const updated = await API(`/layouts/${layoutId}`, {
         method: 'PUT',
-        // Name goes with the zones so renaming is part of the Save the user already
-        // presses, not a second hidden action.
-        // Landscape geometry in the zone's own fields, each version under `variants` (null = remove).
-        body: JSON.stringify({ zones: (flushMode(), zones).map((z) => {
-          const { _base, variants, ...rest } = z;
-          const v = { ...(variants || {}) };
-          for (const r of removedVariants) if (!v[r]) v[r] = null;
-          return { ...rest, ...(_base || {}), is_main: Number(z.is_main) === 1 ? 1 : 0, variants: v };
-        }), ...(newName ? { name: newName } : {}), ...canvasSize() }),
+        body: payload(),
       });
       if (updated && updated.error) { showToast(updated.error, 'error'); return; }
       layout = updated;
@@ -578,6 +583,7 @@ async function renderEditor(container, layoutId, wallId = null) {
       renderApprovalBar(document.getElementById('layoutApprovalBar'), { type: 'layout', id: layoutId, name: layout.name, onChanged: () => renderEditor(container, layoutId, wallId) });
       renderZones();
       updateProperties();
+      saved = payload();
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -599,6 +605,8 @@ async function renderEditor(container, layoutId, wallId = null) {
   paintVariantBar();
   renderZones();
   renderApprovalBar(document.getElementById('layoutApprovalBar'), { type: 'layout', id: layoutId, name: layout.name, onChanged: () => renderEditor(container, layoutId, wallId) });
+  let saved = payload();
+  if (canWrite()) guardUnsaved(() => document.getElementById('saveLayoutBtn') && payload() !== saved);
 }
 
 export function cleanup() {}
