@@ -39,7 +39,7 @@ const BRANDED_KEYS = [
  * the ScreenTinker name and icon; only the web player and what the server serves is white-labelled
  * (branded app builds are a custom agreement). #292 had swept these in too, so a branded workspace
  * was told to "Install the Acme APK" — an app that does not exist. They say "ScreenTinker", as the
- * /download page does (the APK is ScreenTinker.apk, even though its Android label is RemoteDisplay).
+ * /download page does (the APK is ScreenTinker.apk; its Android label was RemoteDisplay up to 3.6.0).
  */
 const APP_KEYS = [
   'settings.setup_step_1',

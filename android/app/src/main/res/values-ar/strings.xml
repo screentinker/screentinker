@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">RemoteDisplay</string>
-    <string name="accessibility_description">يستخدم RemoteDisplay إمكانية الوصول لإتاحة التحكم في الطاقة والتنقل في النظام عن بُعد.</string>
+    <string name="app_name">ScreenTinker</string>
+    <string name="accessibility_description">يستخدم ScreenTinker إمكانية الوصول لإتاحة التحكم في الطاقة والتنقل في النظام عن بُعد.</string>
     <string name="device_admin_description">يتيح لـ ScreenTinker العمل ككشك دون إشراف: تحديثات صامتة وإعادة تشغيل مجدولة وقفل على التطبيق وتحكم في الوقت والشاشة. اختياري، فالتطبيق يعمل دونه.</string>
     <string name="nothing_scheduled">لا يوجد شيء مجدول الآن</string>
     <string name="waiting_for_content">بانتظار المحتوى…</string>

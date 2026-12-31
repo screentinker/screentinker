@@ -9177,7 +9177,7 @@ export default {
   'slides.when.hidden_now': "Skjult lige nu af sin betingelse (fanen Betingelse)",
 
   // Strings this file was missing: AI settings, provider guide, live build and other recent additions (#1075)
-  'power.needs_permission': 'Denne skærms afspiller ({version}) understøtter tænd/sluk-planer, men Android lader kun en app slukke skærmen, når den har fået tilladelse, og det har denne skærm ikke givet endnu. Åbn Android Indstillinger → Hjælpefunktioner på skærmen, og slå RemoteDisplay til (det virker også at gøre appen til enhedsejer eller enhedsadministrator). Du kan indstille planen nu: den begynder at virke, næste gang skærmen melder sig med den tilladelse.',
+  'power.needs_permission': 'Denne skærms afspiller ({version}) understøtter tænd/sluk-planer, men Android lader kun en app slukke skærmen, når den har fået tilladelse, og det har denne skærm ikke givet endnu. Åbn Android Indstillinger → Hjælpefunktioner på skærmen, og slå ScreenTinker (RemoteDisplay) til (det virker også at gøre appen til enhedsejer eller enhedsadministrator). Du kan indstille planen nu: den begynder at virke, næste gang skærmen melder sig med den tilladelse.',
   'nav.mixer': 'Mixer',
   'nav.view_broadcast': 'Broadcast',
   'nav.view_broadcast_on': 'Broadcast-visning: mixeren er din startside. Skift til Enkel eller Avanceret øverst i menuen for alt andet.',

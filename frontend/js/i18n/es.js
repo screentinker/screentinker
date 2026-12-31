@@ -9370,7 +9370,7 @@ export default {
   'slides.when.hidden_now': "Oculto ahora por su condición (pestaña Condición)",
 
   // Strings this file was missing: AI settings, provider guide, live build and other recent additions (#1075)
-  'power.needs_permission': 'El reproductor de esta pantalla ({version}) admite programaciones de encendido, pero Android solo deja que una app apague la pantalla cuando tiene permiso, y esta pantalla aún no lo ha concedido. En la pantalla, abre Ajustes de Android → Accesibilidad y activa RemoteDisplay (también funciona convertir la app en propietaria del dispositivo o en administradora del dispositivo). Puedes configurar la programación ahora: empezará a funcionar la próxima vez que la pantalla se conecte con ese permiso.',
+  'power.needs_permission': 'El reproductor de esta pantalla ({version}) admite programaciones de encendido, pero Android solo deja que una app apague la pantalla cuando tiene permiso, y esta pantalla aún no lo ha concedido. En la pantalla, abre Ajustes de Android → Accesibilidad y activa ScreenTinker (RemoteDisplay) (también funciona convertir la app en propietaria del dispositivo o en administradora del dispositivo). Puedes configurar la programación ahora: empezará a funcionar la próxima vez que la pantalla se conecte con ese permiso.',
   'nav.mixer': 'Mezclador',
   'nav.view_broadcast': 'Emisión',
   'nav.view_broadcast_on': 'Vista Emisión: el mezclador es tu página de inicio. Cambia a Simple o Avanzada en la parte superior del menú para todo lo demás.',
