@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Roku
+
+- `roku/tools/keep-open.py`: run it on any always-on computer on the same network, and it opens ScreenTinker again on a Roku that
+  closed it (inactivity or power-saving timers, a power cut). It leaves another open app, and a TV that is off, alone. (#1303)
+
 ### Security
 
 - **ws 8.23.4** (GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525): without a login, someone
