@@ -50,16 +50,16 @@ export function render(container, widgetId) {
       </div>
     </div>
     ${readOnlyNote()}
-    <div style="display:flex;gap:20px">
-      <!-- Preview -->
-      <div style="flex:1">
+    <div style="display:flex;flex-wrap:wrap;gap:20px">
+      <!-- Preview. On a narrow page the panel goes below it: next to a fixed 300px panel a phone left it 49px. -->
+      <div style="flex:999 1 480px;min-width:0">
         <div id="previewWrap" style="position:relative;border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden;background:#000;aspect-ratio:16/9">
           <div id="designPreview" style="position:relative;width:100%;height:100%;overflow:hidden;container-type:inline-size"></div>
         </div>
         <p style="font-size:11px;color:var(--text-muted);margin-top:8px">${t('designer.preview_hint')}</p>
       </div>
       <!-- Sidebar -->
-      <div style="width:300px;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 120px);overflow-y:auto">
+      <div style="flex:1 0 300px;max-width:100%;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 120px);overflow-y:auto">
         <!-- AI Generate (#41) -->
         <div style="background:var(--bg-card);border:1px solid var(--accent);border-radius:var(--radius);padding:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
@@ -253,10 +253,10 @@ export function render(container, widgetId) {
   document.getElementById('addShape').onclick = () => addElement({ type: 'shape', x: 20, y: 20, width: 30, height: 20, color: '#3b82f6', opacity: 0.7, radius: 8, shape: 'rect' });
   document.getElementById('addQR').onclick = async () => {
     const data = await promptDialog({ label: t('designer.prompt.qr_url'), value: 'https://example.com' });
-    if (data) addElement({ type: 'qr', x: 80, y: 70, size: 15, data, fgColor: '#FFFFFF', bgColor: '#000000' });
+    if (data) addElement({ type: 'qr', x: 80, y: 70, size: 15, data, fgColor: '#000000', bgColor: '#FFFFFF' });
   };
   document.getElementById('addCountdown').onclick = async () => {
-    const target = await promptDialog({ label: t('designer.prompt.countdown_date'), value: '2026-04-01' });
+    const target = await promptDialog({ label: t('designer.prompt.countdown_date'), value: inThirtyDays() });
     if (target) addElement({ type: 'countdown', x: 20, y: 40, fontSize: 48, color: '#FFFFFF', targetDate: target, label: t('designer.default.coming_soon') });
   };
   document.getElementById('addWebpage').onclick = async () => {
@@ -271,6 +271,7 @@ export function render(container, widgetId) {
   // instead of dropping into the raw HTML editor. Editing an existing designer widget PUTs it in place.
   document.getElementById('publishBtn').onclick = async () => {
     try {
+      if (!(await loadQrCodes())) { showToast(t('designer.toast.publish_failed'), 'error'); return; }
       const config = { html: generateInnerHTML(), css: '', background: bgValue, design: { elements, bgValue, bgImage: bgImageDataUrl } };
       const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` };
       // The URL is the source of truth for WHICH widget is being edited (#/designer/<id>). route() can
@@ -463,7 +464,7 @@ function reconstructDesign(html) {
       if (/^c\d+$/.test(id)) { const sc = scriptFor(id); out.elements.push({ ...base, bold: true, type: 'clock', showSeconds: /second:'2-digit'/.test(sc), format: /hour12:false/.test(sc) ? '24h' : '12h' }); }
       else if (/^d\d+$/.test(id)) { out.elements.push({ ...base, type: 'date' }); }
       else if (/^w\d+$/.test(id)) { const sc = scriptFor(id); const loc = (sc.match(/wttr\.in\/([^?]+)\?/) || [])[1]; out.elements.push({ ...base, type: 'weather', location: loc ? decodeURIComponent(loc) : '', units: /temp_C/.test(sc) ? 'metric' : 'imperial' }); }
-      else if (cd) { const sc = scriptFor(cd.id); const lbl = node.querySelector('div'); out.elements.push({ ...base, type: 'countdown', label: lbl ? lbl.textContent : '', targetDate: (sc.match(/new Date\('([^']+)'\)/) || [])[1] || '' }); }
+      else if (cd) { const sc = scriptFor(cd.id); const lbl = node.querySelector('div'); out.elements.push({ ...base, type: 'countdown', label: lbl ? lbl.textContent : '', targetDate: ((sc.match(/new Date\('([^']+)'\)/) || [])[1] || '').replace('T00:00', '') }); }
       else if (tk && (st.overflow === 'hidden' || st.display === 'flex')) { const sc = scriptFor(tk.id); const feed = (sc.match(/(?:rss_url|[?&]u)=([^'&]+)/) || [])[1]; out.elements.push({ type: 'ticker', x, y, width: pct(st.width), height: pct(st.height), bgColor: rgbToHex(st.background || st.backgroundColor), color: rgbToHex(tk.style.color), feedUrl: feed ? decodeURIComponent(feed) : '', speed: parseFloat((tk.style.animation || '').match(/([\d.]+)s/)?.[1]) || 30, fontSize: fontVw(tk) }); }
       else if ((st.background || st.backgroundColor) && st.width && st.height && !node.textContent.trim()) { const circle = st.borderRadius === '50%'; out.elements.push({ type: 'shape', x, y, width: pct(st.width), height: pct(st.height), color: rgbToHex(st.background || st.backgroundColor), opacity: parseFloat(st.opacity) || 1, shape: circle ? 'circle' : 'rect', radius: circle ? 0 : (parseInt(st.borderRadius) || 0) }); }
       else { out.elements.push({ ...base, type: 'text', text: node.textContent, bold: st.fontWeight === 'bold' || st.fontWeight === '700', shadow: !!st.textShadow }); }
@@ -471,6 +472,38 @@ function reconstructDesign(html) {
   }
   return out;
 }
+
+/*
+ * QR codes are drawn by this server, by the code the slides use (slides.js does the same): a second
+ * encoder here could draw a code the screen does not. Kept as a data: URL, so the published page needs
+ * nothing from the network and the SVG can never be markup.
+ */
+const qrImages = new Map();   // address + colours -> data: URL, or null when it cannot be drawn
+function qrQuery(el) {
+  // Older designs were all saved white on black, which many phones cannot read. Nobody chose that
+  // (there was no setting, and the code was never drawn), so it is turned round.
+  const old = String(el.fgColor).toUpperCase() === '#FFFFFF' && el.bgColor === '#000000';
+  return new URLSearchParams({ text: String(el.data || ''), ec: 'M', fg: old ? '#000000' : String(el.fgColor || ''), bg: old ? '#FFFFFF' : String(el.bgColor || '') }).toString();
+}
+async function loadQr(el) {
+  const q = qrQuery(el);
+  if (!qrImages.get(q)) {
+    try { qrImages.set(q, 'data:image/svg+xml;base64,' + btoa((await api.get(`/slide-decks/qr-preview?${q}`)).svg)); }
+    catch { qrImages.set(q, null); }
+  }
+  return !!qrImages.get(q);
+}
+/** Draws what a design needs before it is published. False when one of its codes cannot be drawn. */
+async function loadQrCodes() {
+  return (await Promise.all(elements.filter((el) => el.type === 'qr').map(loadQr))).every(Boolean);
+}
+
+function inThirtyDays() {
+  const d = new Date(Date.now() + 30 * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+// A date without a time is midnight UTC to the browser, hours off for the screen: midnight there is meant.
+const countdownDate = (el) => (/^\d{4}-\d{2}-\d{2}$/.test(el.targetDate) ? el.targetDate + 'T00:00' : el.targetDate);
 
 function addElement(el) {
   elements.push(el);
@@ -483,6 +516,14 @@ function getBounds(el) {
   const w = el.width || el.size || (el.fontSize ? el.fontSize * 0.6 * (el.text?.length || 8) / 100 * 100 : 20);
   const h = el.height || el.size || (el.fontSize ? el.fontSize * 1.2 / 100 * 100 : 10);
   return { x: el.x, y: el.y, w: Math.min(w, 100), h: Math.min(h, 100) };
+}
+
+// While true, redraw() leaves the properties panel alone: a value was changed IN it. Building it again took
+// the field away under the cursor: one letter could be typed, and a slider let go after one step.
+let keepPanel = false;
+function redrawKeepingPanel() {
+  keepPanel = true;
+  try { redraw(); } finally { keepPanel = false; }
 }
 
 function redraw() {
@@ -537,13 +578,13 @@ function redraw() {
         break;
       case 'ticker':
         html += `<div style="position:absolute;left:${esc(el.x)}%;top:${esc(el.y)}%;width:${esc(el.width)}%;height:${esc(el.height)}%;background:${esc(el.bgColor)};overflow:hidden;display:flex;align-items:center;${border}" data-idx="${i}">
-          <div style="white-space:nowrap;animation:ticker ${esc(el.speed || 30)}s linear infinite;font-size:${el.fontSize / 10}cqw;color:${esc(el.color)}" id="ticker_${i}">${t('designer.loading_news')}</div>
+          <div style="white-space:nowrap;flex-shrink:0;padding-left:100%;animation:ticker ${esc(el.speed || 30)}s linear infinite;font-size:${el.fontSize / 10}cqw;color:${esc(el.color)}" id="ticker_${i}">${t('designer.loading_news')}</div>
         </div>`;
         break;
       case 'qr':
-        html += `<div style="position:absolute;left:${esc(el.x)}%;top:${esc(el.y)}%;width:${esc(el.size)}%;aspect-ratio:1;background:${esc(el.bgColor)};display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:8px;${border}${cursor}" data-idx="${i}">
-          <div style="font-size:1.5vw;color:${esc(el.fgColor)};font-weight:bold">${t('designer.qr_label')}</div>
-          <div style="font-size:0.8vw;color:${esc(el.fgColor)};opacity:0.7;margin-top:4px">${esc(el.data?.slice(0, 25))}</div>
+        html += `<div style="position:absolute;left:${esc(el.x)}%;top:${esc(el.y)}%;width:${esc(el.size)}%;aspect-ratio:1;background:${esc(el.bgColor)};display:flex;align-items:center;justify-content:center;border-radius:8px;overflow:hidden;${border}${cursor}" data-idx="${i}">
+          ${qrImages.get(qrQuery(el)) ? `<img src="${esc(qrImages.get(qrQuery(el)))}" alt="" draggable="false" style="width:100%;height:100%;display:block">`
+            : `<div style="font-size:1.5cqw;color:${esc(el.fgColor)};font-weight:bold">${t('designer.qr_label')}</div>`}
         </div>`;
         break;
       case 'countdown':
@@ -559,15 +600,18 @@ function redraw() {
   });
 
   // Add ticker animation CSS
-  html += `<style>@keyframes ticker { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }</style>`;
+  html += `<style>@keyframes ticker { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }</style>`;
 
   preview.innerHTML = html;
+
+  // A code that is not drawn yet is fetched once, then the canvas is drawn again with it.
+  for (const el of elements) if (el.type === 'qr' && !qrImages.has(qrQuery(el))) loadQr(el).then((ok) => { if (ok) redrawKeepingPanel(); });
 
   // Update dynamic elements
   updateDynamic();
 
   // Update properties panel
-  updateProps();
+  if (!keepPanel) updateProps();
   updateLayers();
 }
 
@@ -595,7 +639,7 @@ function updateDynamic() {
       const cdEl = document.getElementById(`countdown_${i}`);
       if (cdEl && el.targetDate) {
         const update = () => {
-          const diff = new Date(el.targetDate) - new Date();
+          const diff = new Date(countdownDate(el)) - new Date();
           if (diff <= 0) { cdEl.textContent = t('designer.countdown_now'); return; }
           const days = Math.floor(diff / 86400000);
           const hours = Math.floor((diff % 86400000) / 3600000);
@@ -685,6 +729,9 @@ function updateProps() {
       <div class="form-group"><label>${t('designer.prop.label')}</label><input type="text" class="input" value="${esc(el.label)}" data-prop="label"></div>
       <div class="form-group"><label>${t('designer.prop.size')}</label><input type="range" min="16" max="100" value="${esc(el.fontSize)}" data-prop="fontSize" style="width:100%"></div>
       <div class="form-group"><label>${t('designer.prop.color')}</label><input type="color" value="${esc(el.color)}" data-prop="color" style="width:100%;height:28px;border:none"></div>`;
+  } else if (el.type === 'qr') {
+    html += `<div class="form-group"><label>${t('designer.prompt.qr_url')}</label><input type="text" class="input" value="${esc(el.data)}" data-prop="data"></div>
+      <div class="form-group"><label>${t('designer.prop.size')}</label><input type="range" min="5" max="50" value="${esc(el.size)}" data-prop="size" style="width:100%"></div>`;
   }
 
   // Save design button
@@ -710,9 +757,13 @@ function updateProps() {
     const handler = () => {
       const prop = input.dataset.prop;
       if (input.type === 'checkbox') el[prop] = input.checked;
-      else if (input.type === 'number' || input.type === 'range') el[prop] = parseFloat(input.value);
-      else el[prop] = input.value;
-      redraw();
+      else if (input.type === 'number' || input.type === 'range') {
+        const n = parseFloat(input.value);
+        if (!Number.isFinite(n)) return;   // emptied, to type another number
+        el[prop] = n;
+        if (input.nextElementSibling?.tagName === 'SPAN') input.nextElementSibling.textContent = `${n}px`;
+      } else el[prop] = input.value;
+      redrawKeepingPanel();
     };
     input.oninput = handler;
     input.onchange = handler;
@@ -752,7 +803,7 @@ function generateInnerHTML() {
         break;
       case 'clock':
         html += `<div style="position:absolute;left:${el.x}%;top:${el.y}%;font-size:${fs}vw;font-family:${el.fontFamily};color:${el.color};font-weight:bold" id="c${i}"></div>
-          <script>setInterval(()=>{const o={hour:'2-digit',minute:'2-digit'${el.showSeconds ? ",second:'2-digit'" : ''},hour12:${el.format !== '24h'}};document.getElementById('c${i}').textContent=new Date().toLocaleTimeString('en-US',o)},1000)</script>`;
+          <script>(function u(){const o={hour:'2-digit',minute:'2-digit'${el.showSeconds ? ",second:'2-digit'" : ''},hour12:${el.format !== '24h'}};document.getElementById('c${i}').textContent=new Date().toLocaleTimeString('en-US',o);setTimeout(u,1000)})()</script>`;
         break;
       case 'date':
         html += `<div style="position:absolute;left:${el.x}%;top:${el.y}%;font-size:${fs}vw;font-family:${el.fontFamily};color:${el.color}" id="d${i}"></div>
@@ -773,15 +824,18 @@ function generateInnerHTML() {
         break;
       case 'ticker':
         html += `<div style="position:absolute;left:${el.x}%;top:${el.y}%;width:${el.width}%;height:${el.height}%;background:${el.bgColor};overflow:hidden;display:flex;align-items:center">
-          <div style="white-space:nowrap;animation:t ${el.speed}s linear infinite;font-size:${fs}vw;color:${el.color}" id="t${i}">Loading...</div></div>
-          <style>@keyframes t{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}</style>
+          <div style="white-space:nowrap;flex-shrink:0;padding-left:100%;animation:t ${el.speed}s linear infinite;font-size:${fs}vw;color:${el.color}" id="t${i}">Loading...</div></div>
+          <style>@keyframes t{0%{transform:translateX(0)}100%{transform:translateX(-100%)}}</style>
           <script>fetch('/api/news-feeds/items?m=feed&u=${encodeURIComponent(el.feedUrl)}').then(r=>r.json()).then(d=>{if(d.items&&d.items.length)document.getElementById('t${i}').textContent=d.items.map(i=>i.title).join('  •  ')}).catch(()=>{})</script>`;
+        break;
+      case 'qr': // drawn by loadQrCodes() just before
+        html += `<img src="${esc(qrImages.get(qrQuery(el)) || '')}" alt="QR" style="position:absolute;left:${Number(el.x) || 0}%;top:${Number(el.y) || 0}%;width:${Number(el.size) || 15}%;height:auto">`;
         break;
       case 'countdown':
         html += `<div style="position:absolute;left:${el.x}%;top:${el.y}%;text-align:center;color:${el.color}">
           <div style="font-size:${fsLabel}vw;opacity:0.8">${esc(el.label)}</div>
           <div style="font-size:${fs}vw;font-weight:bold" id="cd${i}"></div></div>
-          <script>setInterval(()=>{const d=new Date('${el.targetDate}')-new Date();if(d<=0){document.getElementById('cd${i}').textContent='NOW!';return}document.getElementById('cd${i}').textContent=Math.floor(d/864e5)+'d '+Math.floor(d%864e5/36e5)+'h '+Math.floor(d%36e5/6e4)+'m'},6e4)</script>`;
+          <script>(function u(){setTimeout(u,1e4);const d=new Date('${countdownDate(el)}')-new Date();if(d<=0){document.getElementById('cd${i}').textContent='NOW!';return}document.getElementById('cd${i}').textContent=Math.floor(d/864e5)+'d '+Math.floor(d%864e5/36e5)+'h '+Math.floor(d%36e5/6e4)+'m'})()</script>`;
         break;
       case 'webpage':
         html += `<iframe src="${el.url}" style="position:absolute;left:${el.x}%;top:${el.y}%;width:${el.width}%;height:${el.height}%;border:none"></iframe>`;

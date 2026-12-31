@@ -28,8 +28,28 @@ export function dismissable(el, close) {
   open.push({ el, close });
 }
 
+/*
+ * Most dialogs never registered here and stayed on top of the next page after Back. Each one put on
+ * <body> is remembered with the page it was opened on; a page change takes away those of another page.
+ * One opened for the page the router is about to draw (the address is already the new one) stays.
+ */
+const openedAt = new WeakMap();
+const unregistered = new Set();
+const coversPage = (n) => n.matches('.modal-overlay') || !!n.querySelector(':scope > .modal-overlay')
+  || (n.style.position === 'fixed' && ['top', 'right', 'bottom', 'left'].every((side) => n.style[side] === '0px'));
+if (typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.body) {
+  new MutationObserver((changes) => {
+    for (const c of changes) for (const n of c.addedNodes) if (n.nodeType === 1 && coversPage(n)) { openedAt.set(n, location.hash); unregistered.add(n); }
+  }).observe(document.body, { childList: true });
+}
+
 /** Close every registered overlay that is still open (route change). */
 export function closeTransientOverlays() {
+  for (const el of [...unregistered]) {
+    if (el.isConnected && (openedAt.get(el) === location.hash || open.some((o) => o.el === el))) continue;
+    unregistered.delete(el);
+    el.remove();
+  }
   prune();
   const keep = [];
   for (const entry of open.splice(0)) {

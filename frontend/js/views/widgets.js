@@ -613,7 +613,7 @@ function showPreviewModal(sessionId, widgetType) {
            look landscape-only. No rotation is needed, unlike the playlist preview's player. -->
       <div style="padding:16px;display:flex;align-items:center;justify-content:center;background:#000">
         <div id="pvStage" style="position:relative;width:min(92vw, calc(74vh * 16 / 9));aspect-ratio:16/9;background:#000">
-          <iframe id="pvIframe" sandbox="allow-scripts" style="position:absolute;inset:0;width:100%;height:100%;border:0;background:#000"></iframe>
+          <iframe id="pvIframe" sandbox="allow-scripts" style="color-scheme:normal;position:absolute;inset:0;width:100%;height:100%;border:0;background:#000"></iframe>
         </div>
       </div>
       ${webpageNote}
@@ -773,10 +773,10 @@ export async function render(container) {
         <input type="file" id="widgetPluginZip" accept=".zip,application/zip" />
         <button type="submit" class="btn btn-secondary btn-sm">${t('widget.plugin_submit.cta')}</button>
       </form>`;
-    const form = document.getElementById('widgetPluginSubmitForm');
+    const form = card.querySelector('#widgetPluginSubmitForm'); // the page may have been drawn again meanwhile
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const input = document.getElementById('widgetPluginZip');
+      const input = card.querySelector('#widgetPluginZip');
       const file = input && input.files && input.files[0];
       if (!file) return;
       const fd = new FormData();

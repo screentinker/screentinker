@@ -1497,6 +1497,7 @@ function touch(container, coalesce = null) {
   undoHistory.record(snapshot(), { coalesce });
   paintAll(container);
   showAiUndo(container);
+  updateArrangeBar(container);   // Undo and Redo follow every edit, not only a new selection
 }
 
 /*
@@ -1518,6 +1519,7 @@ function touchValue(container) {
   renderStrip(container);
   renderStatus(container);
   renderLayers(container);
+  updateArrangeBar(container);
 }
 
 /* ============================================================ stage */
@@ -2492,6 +2494,7 @@ function undoRedo(container, redo) {
   select(selection().filter((i) => i < n), state.ei < n ? state.ei : -1);
   state.dirty = true;
   paintAll(container);
+  updateArrangeBar(container);
 }
 
 function runAction(container, act) {

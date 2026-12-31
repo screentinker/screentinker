@@ -312,3 +312,12 @@ test('describeSyncError shows operator messages and hides the rest', () => {
   assert.equal(describeSyncError(new UserFacingError('The sheet is empty.', 'empty')), 'The sheet is empty.');
   assert.doesNotMatch(describeSyncError(new Error('connect ECONNREFUSED 10.1.2.3:5432')), /10\.1\.2\.3/);
 });
+
+test('a column with decimal commas adds up right in a table that does not say so', () => {
+  const sums = (...cells) => { const f = tab.flattenTable(tab.rowsToTable([['Price'], ...cells.map((c) => [c])])); return [f.sum_price, f.max_price]; };
+  assert.deepEqual(sums('3,50', '4,20'), [7.7, 4.2]);
+  assert.deepEqual(sums('€ 1.234,50', '4,2', '7'), [1245.7, 1234.5]);
+  assert.deepEqual(sums('1,234', '2,000'), [3234, 2000]);        // could be either: thousands, as before
+  assert.deepEqual(sums('1,234.50', '3.25'), [1237.75, 1234.5]);
+  assert.deepEqual(sums('1,234,567', '10'), [1234577, 1234567]);
+});
