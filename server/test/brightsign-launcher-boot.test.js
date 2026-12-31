@@ -140,3 +140,63 @@ test('the breaker file survives a boot and is not clobbered by an unrelated star
     assert.equal(a.count, 1);
   } finally { cleanup(); }
 });
+
+/*
+ * A player that is already running finds a newer payload and RESTARTS. Up to 3.6.0 it only printed the
+ * request, which nothing on a player reads: an XT245 saw a newer payload every day and never took it.
+ */
+function runningBox(modules) {
+  const b = box({ config: { server: 1, updateCheckHours: 0.0001 }, sha: 'aa' });
+  fs.writeFileSync(path.join(b.dir, 'server', 'server.js'), 'console.log("SERVER-STARTED"); setTimeout(() => process.exit(0), 2500);\n');
+  for (const [name, body] of Object.entries(modules)) {
+    fs.mkdirSync(path.join(b.dir, 'node_modules', '@brightsign', name), { recursive: true });
+    fs.writeFileSync(path.join(b.dir, 'node_modules', '@brightsign', name, 'index.js'), body);
+  }
+  return b;
+}
+async function published(dir) {
+  // The boot check sees what is installed; the running check sees something newer.
+  let asked = 0;
+  const srv = http.createServer((req, res) => {
+    asked += 1;
+    res.end(JSON.stringify({ version: '9.9.9', sha256: asked === 1 ? 'aa' : 'b'.repeat(64), size: 1 }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const child = require('node:child_process').spawn(process.execPath, [path.join(dir, 'bs-server-boot.js')], {
+    cwd: dir, env: { ...process.env, ST_STATUS_PORT: '0', ST_PAYLOAD_URL: `http://127.0.0.1:${srv.address().port}/server-payload.zip` },
+  });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
+  await new Promise((r) => child.on('close', r));
+  await new Promise((r) => srv.close(r));
+  return out;
+}
+const SYSTEM = 'module.exports = class { reboot() { process._rawDebug("PLAYER-REBOOT"); } };';
+const PORT = 'module.exports = class { PostBSMessage(m) { console.log("TOLD-AUTORUN " + JSON.stringify(m)); } };';
+
+test('a running player restarts itself for a newer payload, once', async () => {
+  const b = runningBox({ system: SYSTEM, messageport: PORT });
+  try {
+    const out = await published(b.dir);
+    assert.match(out, /SERVER-STARTED/);
+    assert.equal(out.match(/PLAYER-REBOOT/g)?.length, 1, out);
+    assert.doesNotMatch(out, /TOLD-AUTORUN/);
+  } finally { b.cleanup(); }
+});
+
+test('without that call it asks autorun.brs, which restarts the player', async () => {
+  const b = runningBox({ messageport: PORT });
+  try {
+    assert.match(await published(b.dir), /TOLD-AUTORUN \{"type":"reboot"\}/);
+    const brs = fs.readFileSync(path.join(path.dirname(LAUNCHER), 'autorun.brs'), 'utf8');
+    assert.match(brs, /nd\.message\.type = "reboot" then[\s\S]{0,120}RebootSystem\(\)/);
+  } finally { b.cleanup(); }
+});
+
+test('a player that can do neither says so and keeps running', async () => {
+  const b = runningBox({});
+  try {
+    const out = await published(b.dir);
+    assert.match(out, /cannot restart itself .*switch it off and on/);
+  } finally { b.cleanup(); }
+});

@@ -127,6 +127,18 @@ Sub Main()
             ' printing it puts node's own messages on the serial console, which is the only window
             ' into a boot that fails before the screen is up.
             print "[st-server] node: "; ev.GetData()
+            ' The server asks for a restart to install an update (bs-server-boot.js, rebootPlayer).
+            nd = ev.GetData()
+            if type(nd) = "roAssociativeArray" then
+                if type(nd.message) = "roAssociativeArray" then
+                    if type(nd.message.type) = "String" or type(nd.message.type) = "roString" then
+                        if nd.message.type = "reboot" then
+                            print "[st-server] restarting to install an update"
+                            RebootSystem()
+                        end if
+                    end if
+                end if
+            end if
         end if
     end while
 End Sub
