@@ -24,13 +24,15 @@ What the window cannot do, and what is done instead:
 
 States: off -> starting -> ready, or failed. Failure at any point (no comtypes, no loader DLL, no
 runtime, a COM error, no answer within START_TIMEOUT_MS, a browser process that died, a runtime
-whose own probe says no H.264) leaves `usable` false for the rest of the session and calls
+whose own probe says no H.264) leaves `usable` false, for the rest of the session or, after a browser
+process that died, until a new one works (RETRY_MS), and calls
 on_failed(token, why) for an item it was showing, so the engine puts that item back in QtWebEngine.
 """
 
 import hashlib
 import logging
 import os
+import time
 
 from ..logic import web_engine as WE
 from . import codec_probe
@@ -40,6 +42,12 @@ log = logging.getLogger("webview2")
 OFF, STARTING, READY, FAILED = "off", "starting", "ready", "failed"
 START_TIMEOUT_MS = 20000
 READY_CAP_MS = 8000            # a page that never finishes loading is still shown (as Slot.qml does)
+# After a browser process that died while WebView2 worked: start it again, less and less often, and
+# from the shortest wait again once it has worked for an hour.
+RETRY_MS = (10000, 60000, 300000, 1800000)
+STEADY_S = 3600
+# ProcessFailed kinds WebView2 repairs by itself (utility, sandbox helper, GPU): nothing to do.
+SELF_REPAIRED = (4, 5, 6)
 PAINT_SETTLE_MS = 250          # NavigationCompleted is not a painted frame: a short settle first
 
 
@@ -77,6 +85,9 @@ class WebView2Host:
         self.shown = False          # the main Surface revealed the current item
         self._seq = 0
         self._probing = False
+        self._retries = 0
+        self._ready_at = None
+        self._retry_timer = None
         self._start_timer = self._timer_factory(START_TIMEOUT_MS, lambda: self._fail("no answer within %d s" % (START_TIMEOUT_MS // 1000)))
         self._ready_timer = self._timer_factory(READY_CAP_MS, self._ready_cap)
         self._settle_timer = self._timer_factory(PAINT_SETTLE_MS, self._settled)
@@ -94,6 +105,7 @@ class WebView2Host:
         if wanted:
             if self.state in (OFF, FAILED):
                 self.state, self.why = OFF, ""
+                self._retries = 0
                 self._start()
         else:
             self._stop("switched off")
@@ -150,6 +162,7 @@ class WebView2Host:
             self._fail("WebView2 reports no H.264 (h264=%r)" % self.h264, keep_h264=True)
             return
         self.state = READY
+        self._ready_at = time.monotonic()
         log.info("WebView2 ready: H.264 plays; full-screen YouTube, bundle and web page items use it")
         if self._log_remote:
             self._log_remote("info", "WebEngine", "WebView2 in use for full-screen web items (H.264 available)")
@@ -172,9 +185,26 @@ class WebView2Host:
         self._teardown()
         if cur is not None:
             self._call(cur["on_failed"], cur["token"], why, False)
+        # A start that fails after a crash is tried again too; one that never worked is not.
+        if self.wanted and (was == READY or self._retries):
+            if was == READY and time.monotonic() - (self._ready_at or 0) > STEADY_S:
+                self._retries = 0
+            wait = RETRY_MS[min(self._retries, len(RETRY_MS) - 1)]
+            self._retries += 1
+            log.info("WebView2: starting it again in %d s", wait // 1000)
+            self._retry_timer = self._timer_factory(wait, self._retry)
+            self._retry_timer.start()
         self._notify()
 
+    def _retry(self):
+        self._retry_timer = None
+        if self.wanted and self.state == FAILED:
+            self._start()
+
     def _stop(self, why):
+        if self._retry_timer is not None:
+            self._retry_timer.stop()
+            self._retry_timer = None
         cur = self.current
         self.current = None
         self.shown = False
@@ -298,6 +328,9 @@ class WebView2Host:
         self._call(cur["on_event"], cur["token"], ev[0], ev[1])
 
     def _on_process_failed(self, kind):
+        if kind in SELF_REPAIRED:
+            log.info("WebView2: a helper process ended (kind %s); WebView2 starts it again itself", kind)
+            return
         self._fail("the WebView2 browser process failed (kind %s)" % kind)
 
     def on_main_shown(self, token):

@@ -337,6 +337,16 @@ class App:
         if changed:
             self.link.request_refresh(force=True)
 
+    @staticmethod
+    def _back_on_top(win):
+        try:
+            from .platform.windows import display
+            # Asked of Windows, not of Qt: win.isActive() is true for a window Windows refused the focus.
+            if win.isVisible() and display.back_on_top(int(win.winId())):
+                log.info("window put back above the taskbar (Windows did not give it the focus)")
+        except Exception as e:
+            log.warning("could not put the window back on top: %s", e)
+
     # ------------------------------------------------------------------ #1281 web engine
     def set_web_engine_wanted(self, payload):
         """From each payload (engine.on_payload): the dashboard's switch, unless ST_WEB_ENGINE or the
@@ -355,22 +365,27 @@ class App:
         # The page is on screen only while its slot is the main surface's item, full screen and upright.
         self.stage.clearSurface.connect(lambda sid: host.hide() if sid == "main" else None)
         self.stage.layoutModeChanged.connect(lambda: host.hide() if self.stage.layoutMode != "single" else None)
-        self.stage.rotationChanged.connect(lambda: host.drop("the screen was rotated") if self.stage.rotation else None)
+        self.stage.rotationChanged.connect(lambda: host.drop("the screen was rotated") if self.stage.rotation else self._web_engine_handover())
         # Picture-in-picture would be under the native window: the page goes back to QtWebEngine.
-        self.stage.pipsChanged.connect(lambda: host.drop("picture-in-picture is up") if self.stage.pips else None)
+        self.stage.pipsChanged.connect(lambda: host.drop("picture-in-picture is up") if self.stage.pips else self._web_engine_handover())
         for sig in (win.xChanged, win.yChanged, win.widthChanged, win.heightChanged):
             sig.connect(lambda *_: host.on_geometry_changed())
         host.set_wanted(self._web_engine_wanted)
+
+    def _web_engine_handover(self):
+        """WebView2 is ready, or what kept the page out of it (a turned screen, picture-in-picture) is
+        gone: it takes the item on screen, which may be the only one and stay for hours."""
+        try:
+            self.engine.handover_to_webview2()
+        except Exception:
+            log.exception("WebView2 handover")
 
     def _on_web_engine_state(self, state, h264, why):
         """UI thread. WebView2 started, failed or was switched off: declare what holds now, and when
         it is ready, hand it the item already on screen (engine.handover_to_webview2)."""
         log.info("web engine: WebView2 %s%s", state, (" (%s)" % why) if why else "")
         if state == "ready":
-            try:
-                self.engine.handover_to_webview2()
-            except Exception:
-                log.exception("WebView2 handover")
+            App._web_engine_handover(self)
         # A refresh is dropped while the socket is not up (net/link.refresh_register); the register on
         # connect carries the new answer then. A second one shortly after covers a register that was
         # already on its way with the old answer.
@@ -1965,6 +1980,12 @@ class App:
             win.showFullScreen()
             win.raise_()
             win.requestActivate()
+            if sys.platform == "win32":
+                # Windows refuses the focus to a player that was started again in the background (after a
+                # crash or an update) and flashes its taskbar button, which puts the taskbar over the
+                # content. Go back on top, without taking the focus, and only in the first half minute.
+                for ms in (1000, 3000, 8000, 15000, 30000):
+                    QTimer.singleShot(ms, lambda: self._back_on_top(win))
         self._status_changed("starting", None)
         self.show_status("Verifying…", "")
         self.power.start()

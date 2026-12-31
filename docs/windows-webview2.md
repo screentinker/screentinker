@@ -1,8 +1,8 @@
 # WebView2 for web content on the native Windows player (#1281)
 
-Status: **built, opt-in, off by default, not yet run on Windows.** Every part that does not need
-Windows is unit-tested on Linux (below). The COM calls themselves, the window and the codecs have
-not been seen working on a Windows machine; the test script at the end is for the Windows VM.
+Status: **built, opt-in, off by default.** Every part that does not need Windows is unit-tested on
+Linux (below). Seen on a Windows 11 VM (no GPU, no sound card) on 2026-12-30; what was and was not
+looked at is under "Tested, and not".
 
 ## Why
 
@@ -99,11 +99,13 @@ Any of these leaves `usable` false for the rest of the session (or until the swi
 and on), logs one line to the device log, and puts an item that was showing back in QtWebEngine:
 no comtypes or not Windows, no `WebView2Loader.dll`, no runtime, a COM error or a failed creation,
 no answer within 20 s, the runtime's own probe saying no H.264 (a Windows "N" edition without the
-Media Feature Pack), or a browser process that died (`ProcessFailed`). A single page that fails to
+Media Feature Pack). A browser process that died (`ProcessFailed`) does the same, but WebView2 is
+started again after 10 s, then 1, 5 and every 30 minutes, and takes the item on screen back when it
+works; helper processes WebView2 repairs itself (kinds 4 to 6) change nothing. A single page that fails to
 load goes back to QtWebEngine (which retries it with its own back-off) while WebView2 stays usable
 for the next item; that item is not offered to WebView2 again until the next playlist. A rotation of
 the screen or a picture-in-picture appearing hands the current page back as well (and the item goes
-back to WebView2 at its next showing once that has passed).
+back to WebView2 as soon as that has passed).
 
 ### Capability
 

@@ -103,3 +103,19 @@ async def keep_awake():
     global _awake_set
     _kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
     _awake_set = True
+
+
+def back_on_top(hwnd):
+    """Above the taskbar again, without the focus. HWND_TOPMOST alone does nothing for a window that is
+    topmost already, so it leaves the topmost windows for a moment first. False when it has the focus."""
+    fg = _user32.GetForegroundWindow
+    fg.restype = ctypes.c_void_p
+    if fg() == hwnd:
+        return False
+    flags = 0x0001 | 0x0002 | 0x0010 | 0x0200      # NOSIZE | NOMOVE | NOACTIVATE | NOOWNERZORDER
+    fn = _user32.SetWindowPos
+    fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+    fn.restype = ctypes.c_int
+    for after in (-2, -1):                         # HWND_NOTOPMOST, HWND_TOPMOST
+        fn(hwnd, ctypes.c_void_p(after), 0, 0, 0, 0, flags)
+    return True

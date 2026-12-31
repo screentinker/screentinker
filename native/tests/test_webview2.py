@@ -376,7 +376,7 @@ def make_host(tmp_path, backend=None, factory=None):
                           window_factory=lambda st: win)
     start_t, ready_t, settle_t = timers
     return types.SimpleNamespace(host=host, be=be, win=win, states=states, start_t=start_t, ready_t=ready_t,
-                                 settle_t=settle_t, stage=stage)
+                                 settle_t=settle_t, stage=stage, timers=timers)
 
 
 def ready(t, probe=PROBE_YES):
@@ -515,12 +515,57 @@ def test_a_page_that_fails_goes_back_but_webview2_stays(tmp_path):
     assert t.host.usable
 
 
-def test_a_dead_browser_process_falls_back_for_the_session(tmp_path):
-    t = ready(make_host(tmp_path))
+def test_a_dead_browser_process_falls_back_and_is_started_again(tmp_path):
+    made = []
+
+    def factory():
+        made.append(FakeBackend())
+        return made[-1]
+    t = make_host(tmp_path, factory=factory)
+    t.host.set_wanted(True)
+
+    def come_up():
+        made[-1].on_done(True, "")
+        made[-1].on_navigation(True, 0)
+        made[-1].exec_cb(PROBE_YES)
+    come_up()
     _, got = _load(t)
-    t.be.on_process_failed(0)
+    made[-1].on_process_failed(0)
     assert got["failed"] and got["failed"][0][0] == "t1"
     assert t.host.state == H.FAILED and not t.host.usable
+    assert t.timers[-1].active and t.timers[-1].ms == H.RETRY_MS[0]
+    t.timers[-1].fire()
+    assert len(made) == 2 and t.host.state == H.STARTING
+    made[-1].on_done(False, "no runtime now")              # a start that fails after a crash: again, later
+    assert t.timers[-1].active and t.timers[-1].ms == H.RETRY_MS[1]
+    t.timers[-1].fire()
+    come_up()
+    assert t.host.usable
+    for ms in H.RETRY_MS[2:] + (H.RETRY_MS[-1],) * 2:      # it keeps dying: less often, never given up
+        made[-1].on_process_failed(1)
+        assert t.timers[-1].ms == ms
+        t.timers[-1].fire()
+        come_up()
+    t.host._ready_at -= H.STEADY_S + 1                     # it worked for an hour: soon again
+    made[-1].on_process_failed(0)
+    assert t.timers[-1].ms == H.RETRY_MS[0]
+    t.host.set_wanted(False)
+    assert not t.timers[-1].active and t.host.state == H.OFF, "switched off: not started again"
+
+
+def test_a_helper_process_webview2_repairs_itself_changes_nothing(tmp_path):
+    t = ready(make_host(tmp_path))
+    _, got = _load(t)
+    for kind in H.SELF_REPAIRED:
+        t.be.on_process_failed(kind)
+    assert t.host.usable and not got["failed"]
+
+
+def test_a_start_that_never_worked_is_not_tried_again(tmp_path):
+    t = make_host(tmp_path)
+    t.host.set_wanted(True)
+    t.be.on_done(False, "no runtime")
+    assert t.host.state == H.FAILED and len(t.timers) == 3
 
 
 def test_switching_off_hands_the_item_back(tmp_path):
@@ -945,6 +990,21 @@ def test_the_switch_turned_off_puts_the_item_back_in_qtwebengine(tmp_path, monke
     shows = _kinds(t)
     assert shows and shows[-1][0] == "youtube" and shows[-1][1] == t.e.main_token
     assert not t.e._wv2_refused
+
+
+def test_turned_back_upright_the_item_returns_to_webview2(tmp_path, monkeypatch):
+    from screentinker_native.app import App
+    t = _system(tmp_path, monkeypatch)
+    t.e.on_payload(_payload(True), from_cache=True)
+    _become_ready(t)
+    _kinds(t)
+    t.app.stage.rotation = 90
+    t.host.drop("the screen was rotated")
+    App._web_engine_handover(t.app)
+    assert [k for k, _ in _kinds(t)] == ["youtube"], "not while it is turned"
+    t.app.stage.rotation = 0
+    App._web_engine_handover(t.app)
+    assert [k for k, _ in _kinds(t)] == ["external"] and t.host.is_current(t.e.main_token)
 
 
 def test_handover_leaves_items_webview2_may_not_take(tmp_path, monkeypatch):
