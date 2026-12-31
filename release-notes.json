@@ -18,6 +18,23 @@
   ],
   "releases": [
     {
+      "version": "3.6.1",
+      "date": "2026-12-31",
+      "type": "security",
+      "title": "Safer, and easier to trust",
+      "intro": "This release closes a hole that let anyone slow a server down without signing in, so please update your server. It also fixes what a full test of the dashboard and the players found.",
+      "notes": [
+        "In the Simple view, changing what a screen shows no longer rewrites a scheduled playlist on other screens, and no screen is ticked for you when you upload a file or make a sign.",
+        "Tell the AI what to change on a slide, such as a bigger headline or a translation, and only that changes. Preview shows a deck before you save it.",
+        "Member groups can be limited to chosen slide decks and chosen screens, as well as folders and playlists.",
+        "QR codes and countdowns made in the Designer now work on the screen. Open and publish each existing design once to get them.",
+        "A device warning you have snoozed no longer keeps the red badge on its screen. Editors ask before you leave with unsaved changes.",
+        "One Raspberry Pi can drive two TVs with a playlist each, and a presence sensor can switch the screen off when nobody is there.",
+        "Hisense commercial displays switch on and off properly, and playlists move on from a YouTube live stream again.",
+        "Android and BrightSign players no longer get stuck on an update. A BrightSign needs to be switched off and on once more to get this."
+      ]
+    },
+    {
       "version": "3.6.0",
       "date": "2026-12-30",
       "type": "security",
