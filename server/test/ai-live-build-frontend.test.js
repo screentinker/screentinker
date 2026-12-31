@@ -288,7 +288,8 @@ test('views: tokens captured at start, cancel on a failed poll, one job at a tim
   assert.match(slides, /if \(!ended && cancelOnLeave\) cancelJobWithToken\(jobId, token\)/);
   assert.match(slides, /if \(aiBusy \|\| aiLayerBusy\) return;/);
   assert.match(slides, /if \(aiLayerBusy \|\| aiBusy\) return;/);
-  assert.equal((slides.match(/aiButtonsBusy\(container, true\)/g) || []).length, 2, 'both starts disable both buttons');
+  assert.equal((slides.match(/aiButtonsBusy\(container, true\)/g) || []).length, 3, 'every start (generate, change, layers) disables all the buttons');
+  assert.match(slides, /for \(const id of \['#aiGenBtn', '#aiChangeBtn', '#aiLayerBtn'\]\)/);
   assert.match(slides, /if \(liveLayer\) liveLayer\.attach\(\);/);
   for (const f of ['workspace-switcher.js', 'corporate-ui.js']) {
     const src = fs.readFileSync(path.join(FE, 'components', f), 'utf8');

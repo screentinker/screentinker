@@ -269,10 +269,15 @@ sends it); the URL checks always run.
 - `POST /api/ai/generate-slide` and `POST /api/ai/generate-design` (editor) accept optional
   `width`, `height` (slides only), `viewing_distance_m` and `screen_diagonal_in`, and
   answer with an extra `layout` object (`planned`, `archetype`, `regions`, `reviewed`, `fixes`, `dropped`, `notes`).
+- `POST /api/ai/refine-slide` (editor) changes a slide that is there: `{ prompt, slide: { template, fields }, history?, selected?,
+  width, height }`. `history` is a list of earlier `{ request, reply }`, `selected` the `slot`s the request means by "this". The
+  answer is a list of changes, not a slide, and nothing is stored: `{ edits: [{ id, text?, x?, y?, w?, h?, size?, weight?, align?,
+  color?, opacity? }], remove: [id], add: [{ kind, ... }], background?, reply, notes, count }`. `id` is an element's `slot`. The model
+  gets the slide's words, positions and looks, never file ids or links, and only listed properties within their ranges come back.
 
 ### Background jobs (editor)
 
-- `POST /api/ai/generate-design`, `/generate-slide` or `/generate-layered` with `"async": true` in
+- `POST /api/ai/generate-design`, `/generate-slide`, `/refine-slide` or `/generate-layered` with `"async": true` in
   the body (or `?async=1`) answers `202 { job_id, status: "queued" }`. The quick checks (prompt,
   endpoint configured, editor role) still answer at once with their usual status. Without `async`
   the routes answer exactly as before. `429 { code: "too_many_jobs" }` when the workspace already
