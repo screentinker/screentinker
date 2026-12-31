@@ -1469,7 +1469,8 @@ export default {
   'simple.upload.where_title_one': 'ما الشاشات التي ستعرضه؟',
   'simple.upload.where_title_other': 'ما الشاشات التي ستعرضها؟',
   'simple.upload.show_btn': 'العرض على هذه الشاشات',
-  'simple.upload.later_hint': 'ألغِ تحديد كل الشاشات إذا أردت الاحتفاظ بها لوقت لاحق فقط.',
+  'simple.upload.later_hint': 'لا تحدد أي شاشة إذا أردت الاحتفاظ بها لوقت لاحق فقط.',
+  'simple.where.save_only': 'الحفظ لوقت لاحق فقط',
   'simple.upload.saved_title': 'تم الحفظ',
 
   // ---- slides ----
@@ -10476,7 +10477,7 @@ export default {
   'signs.show_on': 'عرضها على {name}',
   'signs.save_btn': 'حفظ اللافتة',
   'signs.where_title': 'ما الشاشات التي ستعرضها؟',
-  'signs.where_hint': 'ألغِ تحديد كل الشاشات لحفظ اللافتة لوقت لاحق فقط.',
+  'signs.where_hint': 'لا تحدد أي شاشة لحفظ اللافتة لوقت لاحق فقط.',
   'signs.show_btn': 'عرضها',
 
   // ---- news ----

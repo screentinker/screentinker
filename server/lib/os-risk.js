@@ -305,8 +305,28 @@ function deviceRisk(db, device, warnings, req) {
   };
 }
 
+/**
+ * For the screens list, whose screens all belong to one workspace: tags each finding warning with
+ * { risk: { state, until } }, so a snoozed or accepted one does not light the card's badge (#1375).
+ * `rows` is [{ id, health_warnings }]. No finding anywhere costs no query.
+ */
+function tagListRisk(db, workspaceId, rows) {
+  const open = rows.filter((r) => r.health_warnings.some((w) => FINDING_CODES.includes(w.code)));
+  if (!open.length) return;
+  const ws = db.prepare('SELECT organization_id FROM workspaces WHERE id = ?').get(workspaceId);
+  if (!ws || !ws.organization_id) return;
+  const rk = classifier(db, ws.organization_id);
+  for (const r of open) {
+    for (const w of r.health_warnings) {
+      if (!FINDING_CODES.includes(w.code)) continue;
+      const c = rk.classify(r.id, w.code);
+      w.risk = { state: c.state, until: c.until };
+    }
+  }
+}
+
 module.exports = {
-  deviceRisk,
+  deviceRisk, tagListRisk,
   FINDING_CODES, SNOOZE_DAYS, DEFAULT_SNOOZE_MAX, CONFIRM_PHRASE, RENEWAL_WINDOW_DAYS, STATES, DAY_S,
   validRenewalMd, mdOf, expiryFor, snoozeMax, findingsOf, cycle, activeSnoozes, classifier, orgFindings,
   cleanReason, createSnooze, accept, acceptanceView, parseSnapshot,

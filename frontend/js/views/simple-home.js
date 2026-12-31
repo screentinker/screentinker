@@ -35,6 +35,7 @@ import { renderStatsPrompt } from './dashboard.js';
 import { publishOrSubmit } from '../components/release.js';
 import { mountChangesRequested } from '../components/changes-requested-home.js';
 import { switchWorkspaceTo } from '../components/corporate-ui.js';
+import { startsTicked, wireScreenChecks } from '../components/screen-checks.js';
 import { mountStockPicker } from '../components/stock-picker.js';
 import { passkeysSupported, suggestedPasskeyName } from '../lib/passkeys.js';
 import { addPasskey, unavailableMessage } from '../components/passkey-setup.js';
@@ -1181,7 +1182,7 @@ async function renderUpload(container, presetIds = []) {
       next: true, nextLabel: t('simple.upload.show_btn'),
       body: `
         <div class="simple-checks">${devices.map((d) => `
-          <label><input type="checkbox" value="${esc(d.id)}" checked> <span>${esc(d.name)}</span>
+          <label><input type="checkbox" value="${esc(d.id)}"${startsTicked(devices)}> <span>${esc(d.name)}</span>
           <small class="simple-screen-status ${online(d) ? 'on' : 'off'}">${esc(statusLabel(d))}</small></label>`).join('')}</div>
         <div class="simple-choice" role="radiogroup" aria-label="${esc(t('simple.change.how_label'))}">
           <label><input type="radio" name="simpleHow" value="add" checked> <span><strong>${esc(t('simple.change.add'))}</strong><small>${esc(t('simple.change.add_desc'))}</small></span></label>
@@ -1190,6 +1191,7 @@ async function renderUpload(container, presetIds = []) {
         <p class="simple-muted">${esc(t('simple.upload.later_hint'))}</p>
         <p class="simple-status" data-status></p>` }));
     container.querySelectorAll('input[name="simpleHow"]').forEach((r) => r.addEventListener('change', () => { how = r.value; }));
+    wireScreenChecks(container, t('simple.upload.show_btn'));
     container.querySelector('[data-guide-next]').addEventListener('click', async (e) => {
       const ids = [...container.querySelectorAll('.simple-checks input:checked')].map((i) => i.value);
       const status = container.querySelector('[data-status]');

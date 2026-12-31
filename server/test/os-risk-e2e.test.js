@@ -234,6 +234,30 @@ test("the device page tags each finding with its state", async () => {
   assert.equal(e.body.os_risk.can_snooze, false);
 });
 
+test('#1375: the screens list tags its findings too, and a snoozed one lights no badge', async () => {
+  const { pathToFileURL } = require('node:url');
+  globalThis.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} }; // i18n.js reads the language from it
+  const health = await import(pathToFileURL(path.join(__dirname, '..', '..', 'frontend', 'js', 'components', 'device-health.js')).href);
+  const row = async () => (await api('GET', '/api/devices', null, editorJwt, wsA)).body.find((d) => d.id === 'risk-pi');
+  assert.equal((await row()).health_warnings.find((w) => w.code === 'os_security_updates').risk.state, 'accepted');
+
+  // No acceptance on record any more: pending, so the card is marked.
+  db.prepare('UPDATE os_risk_acceptances SET expires_at = 1 WHERE organization_id = ?').run(orgA);
+  let d = await row();
+  assert.equal(d.health_warnings.find((w) => w.code === 'os_security_updates').risk.state, 'overdue');
+  assert.ok(health.worstLevel(d), 'an open finding is marked');
+
+  const z = await api('POST', '/api/os-updates/risk/snoozes', { scope: 'device', device_id: 'risk-pi', days: 7, reason: 'old tablet, no patches' }, wsAdminJwt, wsA);
+  assert.equal(z.status, 201);
+  d = await row();
+  assert.ok(d.health_warnings.length >= 2, 'the warnings themselves are still there');
+  assert.equal(health.worstLevel(d), null, 'every one is snoozed: no mark');
+  assert.equal(health.worstLevel({ health_warnings: [...d.health_warnings, { code: 'low_disk', level: 'error' }] }), 'error', 'a new problem still is');
+
+  db.prepare('UPDATE os_risk_snoozes SET expires_at = 1 WHERE device_id = ? AND ended_at IS NULL').run('risk-pi');
+  assert.ok(health.worstLevel(await row()), 'the snooze ran out: marked again');
+});
+
 test('the risk routes are JWT-only, like the rest of the OS updates page', async () => {
   const tok = 'st_' + crypto.randomBytes(16).toString('hex');
   const r = await fetch(BASE + '/api/os-updates/risk/acceptances', {

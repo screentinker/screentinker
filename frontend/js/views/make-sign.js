@@ -23,6 +23,7 @@ import { t, tn } from '../i18n.js';
 import { esc, isPlatformAdmin } from '../utils.js';
 import { openUseModal } from './templates.js';
 import { shell, guideFrame, showOnScreen, simpleCanChange } from './simple-home.js';
+import { startsTicked, wireScreenChecks } from '../components/screen-checks.js';
 import { mountBrandKit } from '../components/brand-kit-editor.js';
 
 const PREVIEW_DEBOUNCE_MS = 350;
@@ -510,7 +511,7 @@ export async function renderSign(container, { simple = false, device: presetId =
       next: true, nextLabel: t('signs.show_btn'),
       body: `
         <div class="simple-checks">${devices.map((d) => `
-          <label><input type="checkbox" value="${esc(d.id)}" checked> <span>${esc(d.name)}</span>
+          <label><input type="checkbox" value="${esc(d.id)}"${startsTicked(devices)}> <span>${esc(d.name)}</span>
           <small class="simple-screen-status ${d.status === 'online' ? 'on' : 'off'}">${esc(d.status === 'online' ? t('simple.status.online') : t('simple.status.offline'))}</small></label>`).join('')}</div>
         <div class="simple-choice" role="radiogroup" aria-label="${esc(t('simple.change.how_label'))}">
           <label><input type="radio" name="signHow" value="add" checked> <span><strong>${esc(t('simple.change.add'))}</strong><small>${esc(t('signs.how_add_desc'))}</small></span></label>
@@ -521,6 +522,7 @@ export async function renderSign(container, { simple = false, device: presetId =
     wireBack(communityWidget ? pickStep : fillStep);
     // A starter set with every sign left out has nothing to show.
     if (queue && skipped.size >= queue.length) container.querySelector('[data-status]').textContent = t('ai_setup.all_skipped');
+    wireScreenChecks(container, t('signs.show_btn'));
     container.querySelectorAll('input[name="signHow"]').forEach((r) => r.addEventListener('change', () => { how = r.value; }));
     container.querySelector('[data-guide-next]').addEventListener('click', () => {
       const ids = [...container.querySelectorAll('.simple-checks input:checked')].map((i) => i.value);
