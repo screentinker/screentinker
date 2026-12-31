@@ -472,6 +472,8 @@ const migrations = [
   "ALTER TABLE devices ADD COLUMN system_brightness REAL",
   "ALTER TABLE devices ADD COLUMN window_brightness REAL",
   "ALTER TABLE devices ADD COLUMN screen_off_timeout_ms INTEGER",
+  // #1311: the presence sensor as the player reports it, JSON { pin, minutes, active_low, state }. NULL = none.
+  "ALTER TABLE devices ADD COLUMN presence_sensor TEXT",
   // The hardware-derived half of a client's fingerprint, kept separately from the identity it
   // now presents. Two identical panels produce the same hardware value, so it identifies a
   // MODEL, not a unit, and can only ever be a hint for reuniting a wiped panel with its row —

@@ -2272,6 +2272,23 @@ async function loadDevice(deviceId, activeTab = null) {
           <h4 style="margin:0 0 8px">${t('power.section_title')}</h4>
           <div id="powerScheduleHost" style="font-size:13px;color:var(--text-muted)">…</div>
         </div>
+        ${can('display.presence_sensor') && canEditWorkspace() ? `
+        <!-- #1311: a presence sensor on the Pi's own pins. The player keeps the setting; this shows what it reports. -->
+        <div id="presenceSection" style="margin-bottom:22px;font-size:13px">
+          <h4 style="margin:0 0 8px">${t('presence.title')} <span class="help-tip" data-tip="${esc(t('presence.tip'))}">?</span></h4>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <label for="presencePin">${t('presence.pin')}</label>
+            <select id="presencePin" class="input input-sm" style="width:auto">
+              <option value="">${t('presence.none')}</option>
+              ${Array.from({ length: 26 }, (_, i) => i + 2).map((n) => `<option value="${n}"${presenceOf(device)?.pin === n ? ' selected' : ''}>GPIO ${n}</option>`).join('')}
+            </select>
+            <label for="presenceMin">${t('presence.minutes')}</label>
+            <input type="number" id="presenceMin" class="input input-sm" min="1" max="240" step="1" value="${presenceOf(device)?.minutes || 10}" style="width:80px">
+            <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="presenceLow"${presenceOf(device)?.active_low ? ' checked' : ''}> ${t('presence.active_low')}</label>
+            <button class="btn btn-secondary btn-sm" id="presenceApply">${t('device.ctl.media_storage_apply')}</button>
+          </div>
+          <div id="presenceState" style="margin-top:6px;font-size:12px;color:${['busy', 'no_access', 'error'].includes(presenceOf(device)?.state) ? 'var(--danger)' : 'var(--text-muted)'}">${presenceOf(device) ? t(`presence.state.${presenceOf(device).state}`) : ''}</div>
+        </div>` : ''}
         ${can('net.wifi') ? `
         <!-- #720 Wi-Fi networks this screen manages. Filled by mountWifiNetworks() (components/wifi-networks.js). -->
         <div id="wifiSection" style="margin-bottom:22px">
@@ -2784,6 +2801,11 @@ function headOfficeTriggerNotes(device) {
     ${h.settings_locked ? `<div class="corp-notice">${cui.LOCK_SVG} ${esc(t('corp.em.locked_settings'))}</div>` : ''}`;
 }
 
+/* #1311: the sensor as the player last reported it, or null. */
+function presenceOf(device) {
+  try { return JSON.parse(device.presence_sensor || 'null'); } catch { return null; }
+}
+
 /*
  * D13: the device controls only org admins may use on a screen head office drives. Each carries a
  * lock, and a click explains instead of sending a command the server refuses. Restart, volume and
@@ -2792,7 +2814,7 @@ function headOfficeTriggerNotes(device) {
 const CORP_GATED_CONTROLS = {
   setServerUrlBtn: 'set_server_url', termRun: 'shell', apkInstall: 'install_apk', ptyConnect: 'shell', forceUpdateBtn: 'update',
   launchAppBtn: 'launch', t2KioskOff: 'kiosk_unlock', screenOffBtn: 'screen_off', remoteScreenOffBtn: 'screen_off', shutdownBtn: 'shutdown',
-  sysTimeout: 'set_screen_timeout', sendPipBtn: 'pip', blockDeviceBtn: 'block', powerSave: 'power',
+  sysTimeout: 'set_screen_timeout', presenceApply: 'set_presence_sensor', sendPipBtn: 'pip', blockDeviceBtn: 'block', powerSave: 'power',
 };
 const CORP_TRIGGER_CONTROLS = ['trigHttp', 'trigUdp', 'trigHttpPort', 'trigUdpPort', 'trigClearAll', 'saveTrigCfgBtn', 'rotateTrigSecretBtn'];
 let corpLockHandler = null;
@@ -4162,6 +4184,19 @@ function setupActions(device) {
         const noDrive = location === 'external' && Number((device.telemetry?.[0] || {}).media_external) !== 1;
         showToast(t(noDrive ? 'device.toast.media_storage_no_drive' : 'device.toast.media_storage_set'), noDrive ? 'warning' : 'success');
       } else if (ack?.reason === 'unsupported') showToast(t('device.toast.command_unsupported', { cmd: label, cap: ack.capability || '' }), 'error');
+      else if (ack?.queued) showToast(t('device.toast.command_queued', { cmd: label }), 'warning');
+      else if (ack?.reason === 'no_ack') showToast(t('device.toast.command_no_ack', { cmd: label }), 'error');
+      else showToast(t('device.toast.command_undeliverable', { cmd: label }), 'error');
+    });
+  });
+
+  document.getElementById('presenceApply')?.addEventListener('click', () => {
+    const pin = Number(document.getElementById('presencePin').value), minutes = Number(document.getElementById('presenceMin').value), label = t('presence.title');
+    if (pin && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 240)) { showToast(t('presence.bad_minutes'), 'error'); return; }
+    const sensor = pin ? { pin, minutes, active_low: document.getElementById('presenceLow').checked } : null;
+    sendCommand(device.id, 'set_presence_sensor', { sensor }, (ack) => {
+      if (ack?.delivered) showToast(t('presence.saved'), 'success');
+      else if (ack?.reason === 'unsupported') showToast(t('device.toast.command_unsupported', { cmd: label, cap: ack.capability || '' }), 'error');
       else if (ack?.queued) showToast(t('device.toast.command_queued', { cmd: label }), 'warning');
       else if (ack?.reason === 'no_ack') showToast(t('device.toast.command_no_ack', { cmd: label }), 'error');
       else showToast(t('device.toast.command_undeliverable', { cmd: label }), 'error');

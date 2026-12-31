@@ -103,3 +103,49 @@ async def keep_awake():
     global _awake_set
     _kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
     _awake_set = True
+
+
+def _taskbar_over(hwnd):
+    """Is a taskbar above this window? Walks up the window order from it."""
+    get = _user32.GetWindow
+    get.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    get.restype = ctypes.c_void_p
+    name = _user32.GetClassNameW
+    name.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+    visible = _user32.IsWindowVisible
+    visible.argtypes = [ctypes.c_void_p]
+    h, buf = hwnd, ctypes.create_unicode_buffer(64)
+    for _ in range(500):                           # the order can change while it is read: never loop
+        h = get(h, 3)                              # GW_HWNDPREV: the next window above
+        if not h:
+            return False
+        if name(h, buf, 64) and buf.value in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd") and visible(h):
+            return True
+    return False
+
+
+class _FlashInfo(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint), ("hwnd", ctypes.c_void_p), ("dwFlags", ctypes.c_uint),
+                ("uCount", ctypes.c_uint), ("dwTimeout", ctypes.c_uint)]
+
+
+def back_on_top(hwnd):
+    """Above the taskbar again, without the focus; True when the taskbar was over the window.
+    Windows flashes the taskbar button of a window it refused the focus, and shows the taskbar for it:
+    the flashing is stopped too. HWND_TOPMOST alone does nothing for a window that is topmost already,
+    so it leaves the topmost windows for a moment first.
+    The windows it owns must move with it, so never SWP_NOOWNERZORDER (0x0200): with that flag the
+    player's window ends up over its own WebView2 window and web items are black (#1281)."""
+    if not _taskbar_over(hwnd):
+        return False
+    info = _FlashInfo(ctypes.sizeof(_FlashInfo), hwnd, 0, 0, 0)      # FLASHW_STOP
+    flash = _user32.FlashWindowEx
+    flash.argtypes = [ctypes.c_void_p]
+    flash(ctypes.addressof(info))
+    flags = 0x0001 | 0x0002 | 0x0010               # NOSIZE | NOMOVE | NOACTIVATE
+    fn = _user32.SetWindowPos
+    fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+    fn.restype = ctypes.c_int
+    for after in (-2, -1):                         # HWND_NOTOPMOST, HWND_TOPMOST
+        fn(hwnd, ctypes.c_void_p(after), 0, 0, 0, 0, flags)
+    return True

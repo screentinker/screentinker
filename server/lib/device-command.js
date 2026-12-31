@@ -109,6 +109,11 @@ const ALLOWED_COMMANDS = Object.freeze([
    * leaves and downloads the assigned content again into the new one (android MediaStorage.kt).
    */
   'set_media_storage',
+  /*
+   * #1311: a presence sensor on the player's own GPIO header: standby while nobody is there. The player keeps the setting and
+   * runs it by itself, inside its power schedule. Gated on display.presence_sensor (no baseline).
+   */
+  'set_presence_sensor',
 ]);
 
 /*
@@ -489,6 +494,16 @@ function validateCommand(type, payload) {
   if (type === 'set_media_storage') {
     const loc = (payload || {}).location;
     if (loc !== 'internal' && loc !== 'external') return { ok: false, error: "set_media_storage: location must be 'internal' or 'external'" };
+    return { ok: true };
+  }
+
+  if (type === 'set_presence_sensor') {
+    const s = (payload || {}).sensor;
+    if (s === null) return { ok: true };                    // no sensor
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return { ok: false, error: 'set_presence_sensor: sensor must be { pin, minutes, active_low } or null' };
+    if (!Number.isInteger(s.pin) || s.pin < 2 || s.pin > 27) return { ok: false, error: 'set_presence_sensor: pin must be a GPIO number from 2 to 27' };
+    if (!Number.isInteger(s.minutes) || s.minutes < 1 || s.minutes > 240) return { ok: false, error: 'set_presence_sensor: minutes must be from 1 to 240' };
+    if (s.active_low !== undefined && typeof s.active_low !== 'boolean') return { ok: false, error: 'set_presence_sensor: active_low must be true or false' };
     return { ok: true };
   }
 

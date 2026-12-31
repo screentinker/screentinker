@@ -54,3 +54,44 @@ test('dashboard wiring: applied from /me, saved from the language select and the
   const lib = fs.readFileSync(path.join(FRONT, 'lib', 'account-prefs.js'), 'utf8');
   assert.match(lib, /if \(!token\) return;/, 'signed out, nothing is sent');
 });
+
+test('two quick choices that arrive in the wrong order: the account ends with the newest', async () => {
+  // The real module, with its three imports replaced.
+  let src = fs.readFileSync(path.join(FRONT, 'lib', 'account-prefs.js'), 'utf8');
+  src = src.replace(/^import .*$/gm, '') + '\nexport const _state = localChoice;';
+  const sent = [];
+  const account = {};
+  globalThis.__prefs = {
+    api: { saveMyPrefs: (d) => new Promise((ok) => sent.push({ d, land: () => { Object.assign(account, d); ok({}); } })) },
+    lang: 'en',
+  };
+  globalThis.localStorage = { getItem: (k) => (k === 'token' ? 't' : null), setItem() {} };
+  try {
+    const head = 'const { api } = globalThis.__prefs; const getLanguage = () => globalThis.__prefs.lang; const setLanguage = (l) => { globalThis.__prefs.lang = l; }; const currentTheme = () => "x"; const setTheme = () => {};\n';
+    const m = await import('data:text/javascript,' + encodeURIComponent(head + src));
+    const tick = () => new Promise((r) => setImmediate(r));
+
+    // One choice is sent once.
+    m.saveAccountPref('language', 'fr');
+    assert.equal(sent.length, 1);
+    sent[0].land(); await tick();
+    assert.equal(sent.length, 1);
+    assert.equal(m._state.language.pending, false);
+
+    // Two at once; the first arrives last.
+    m.saveAccountPref('language', 'de'); m.saveAccountPref('language', 'en');
+    assert.deepEqual(sent.slice(1).map((x) => x.d.language), ['de', 'en'], 'both are sent at once');
+    globalThis.__prefs.lang = 'en';
+    sent[2].land(); await tick();
+    assert.equal(m._state.language.pending, true, 'not settled while one is under way');
+    sent[1].land(); await tick();
+    assert.equal(account.language, 'de', 'the wrong order');
+    m.applyAccountPrefs({ language: 'de' });
+    assert.equal(globalThis.__prefs.lang, 'en', 'a late /me does not switch the page back');
+    assert.equal(sent.length, 4, 'the newest is sent once more');
+    sent[3].land(); await tick();
+    assert.equal(account.language, 'en');
+    assert.equal(sent.length, 4, 'and that is the end of it');
+    assert.equal(m._state.language.pending, false);
+  } finally { delete globalThis.__prefs; delete globalThis.localStorage; }
+});

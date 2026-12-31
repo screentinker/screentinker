@@ -7,7 +7,7 @@ branches on the OS itself.
 import os
 import shutil
 
-from . import display, privileged
+from . import display, gpio, privileged
 
 # Identity on the wire. ⚠️ client_type 'pi' is what the server's platformFamily() keys the linux family
 # on, and what /download/pi and /api/pi/update/check are named after; it stays 'pi' on any Linux box.
@@ -73,7 +73,13 @@ def extra_capabilities(brightness_supported):
         caps.append("system.screen_timeout")
     if any(os.path.exists(p) for p in _capture_devices()):
         caps.append("remote.mic")
+    if gpio.header_chip():
+        caps.append("display.presence_sensor")      # #1311: a Raspberry Pi whose pins this user may read
     return caps
+
+
+def input_pin(pin, active_low):
+    return gpio.InputPin(pin, active_low)
 
 
 def _capture_devices():

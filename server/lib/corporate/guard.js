@@ -421,6 +421,7 @@ const GATED_COMMANDS = Object.freeze({
   kiosk_unlock: 'unlock it', screen_off: 'turn it off', shutdown: 'shut it down',
   // Not in the spec's list, same class: it can blank the panel after N ms of "inactivity".
   set_screen_timeout: 'change its screen timeout',
+  set_presence_sensor: 'change its presence sensor',
   // Same class as install_apk: new software on the screen. On an embedded panel it is a reflash.
   update: 'update its software',
 });

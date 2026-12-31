@@ -147,6 +147,11 @@ const CAPABILITIES = [
    */
   'storage.media_location',
   /*
+   * #1311: a presence sensor wired to the player itself (Raspberry Pi GPIO) can put the screen in standby while nobody is there.
+   * In NO baseline: only a player that found a header it may read declares it.
+   */
+  'display.presence_sensor',
+  /*
    * The panel holds a WEEKLY BACKLIGHT SCHEDULE locally and evaluates it itself, offline, against
    * shared/power-window-vectors.json.
    *
@@ -885,6 +890,7 @@ const COMMAND_CAPABILITY = {
   identify: 'display.identify',
   // Media on a USB drive / SD card or internal storage (android MediaStorage.kt).
   set_media_storage: 'storage.media_location',
+  set_presence_sensor: 'display.presence_sensor',
 
   // audio
   set_volume: 'audio.volume',

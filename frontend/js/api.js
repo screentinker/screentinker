@@ -972,6 +972,8 @@ export const api = {
   // Member groups that hide dashboard pages (routes/member-groups.js), active workspace.
   getMemberGroups: () => request('/member-groups'),
   createMemberGroup: (body) => request('/member-groups', { method: 'POST', body: JSON.stringify(body) }),
+  // Language and theme (lib/account-prefs.js). keepalive: still sent when the tab is closed right after.
+  saveMyPrefs: (data) => request('/auth/me', { method: 'PUT', body: JSON.stringify(data), keepalive: true }),
   updateMemberGroup: (id, body) => request('/member-groups/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(body) }),
   deleteMemberGroup: (id) => request('/member-groups/' + encodeURIComponent(id), { method: 'DELETE' }),
   getOsUpdates: () => request('/os-updates'),
