@@ -201,9 +201,24 @@ Tested on Linux (`native/tests/test_webview2.py`, `server/test/webview2-setting.
   (offscreen) follows the player window, is owned by it and never takes focus;
 - the server: column, payload only when on, route, activity log, dashboard toggle, never copied.
 
-**Not tested (needs Windows):** loading `WebView2Loader.dll`, every COM call and callback, the
-owned window's z-order and focus, H.264 playback, YouTube's acceptance of the served page's origin,
-the screenshot path, the installer build (`build.ps1` SDK download, the `--check`, the bundled DLL).
+Seen on a Windows 11 VM on 2026-12-30 (installer built from this code, a YouTube live stream, a bundle
+that embeds one, an MP4 and a slide in a playlist; step numbers from the script below):
+
+- the loader, the COM calls, H.264 and the live stream (1, 3, 3a, 4 without sound), the bundle (5);
+- the whole playlist turning for several rounds from a cold start, photographed every 3 s: no black
+  web item, nothing left over from the one before (6);
+- Identify covers the stream, which comes back after it; the dashboard's screenshot shows it (7, 8);
+- rotating to portrait and back (9), and killing WebView2's browser process (11): the item goes to
+  QtWebEngine and WebView2 has it again after 10 s.
+
+The VM found two faults no unit test could. A player started without the focus had the taskbar over
+the picture, because Windows shows it for a flashing taskbar button; and putting the player back on
+top with `SWP_NOOWNERZORDER` left the WebView2 window behind it, so web items were black. The player
+now checks whether a taskbar is over it at start and whenever the WebView2 window comes or goes.
+
+**Not looked at on Windows:** a real graphics card (hardware video overlays), sound, the settings menu
+and a screen share over the stream (7), zones (10), a missing loader DLL (12), the config and
+environment overrides (13), two monitors (14), and a run of several hours (15).
 
 ## Windows VM test script
 
