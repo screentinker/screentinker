@@ -71,6 +71,7 @@ test('a saved endpoint maps onto its provider by host, and Azure input becomes t
   assert.equal(detect('https://contoso.services.ai.azure.com/openai/v1'), 'azure');
   assert.equal(detect('https://generativelanguage.googleapis.com/v1beta/openai'), 'gemini');
   assert.equal(detect('https://openrouter.ai/api/v1'), 'openrouter');
+  assert.equal(detect('https://api.atlascloud.ai/v1'), 'atlascloud');
   assert.equal(detect('http://192.168.1.9:11434/v1'), 'ollama');
   assert.equal(detect('https://onehop.ai/v1'), 'other');
   assert.equal(detect(''), '');

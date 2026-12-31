@@ -52,6 +52,7 @@ speaks. "Depends" means it works for some deployments or servers and not others.
 | OpenRouter | Yes | No | No | Prepaid credits, per token at each model's price | Router to many providers; OpenRouter keeps no prompts by default, each provider has its own policy | Easy |
 | xAI (Grok) | Yes | Yes | No | Pay as you go: per token, per image | xAI cloud | Easy |
 | Anthropic (Claude) | Yes | No | No | Pay as you go, per token | Anthropic cloud; API content not used for training by default | Easy |
+| Atlas Cloud | Yes | No | No | Pay as you go, per token | Atlas Cloud cloud; see its data policy | Easy |
 | Ollama | Yes | No (add sd.cpp / ComfyUI) | No (add Speaches) | Free, open source (MIT); your hardware | On your own network | Some setup |
 | LM Studio | Yes | No (add sd.cpp / ComfyUI) | No (add Speaches) | Free, including at work; your hardware | On your own computer | Some setup |
 | Other OpenAI-compatible | Yes | Depends | Depends | That service's | That service's | Advanced |
@@ -140,6 +141,12 @@ Examples: text `grok-4.7`, images `grok-imagine-image-2.0`.
 
 Example: `claude-sonnet-5-5`.
 
+### Atlas Cloud
+
+1. Create a key at <https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=screentinker>.
+2. Choose **Atlas Cloud**, paste the key. Model names carry the maker, e.g. `deepseek-ai/...`; Settings lists the models your key can use.
+3. ScreenTinker uses it for text only; turn on a separate image endpoint for images.
+
 ### Ollama (on your own hardware)
 
 1. Install Ollama (<https://ollama.com/download>) on a machine with a graphics card if you can,
@@ -194,6 +201,7 @@ and `text` responses, not the `vtt` ScreenTinker asks for.
   <https://openrouter.ai/pricing>
 - xAI image generation: <https://docs.grok.com/docs/guides/image-generations>; models and
   pricing: <https://docs.grok.com/developers/models>
+- Atlas Cloud: docs <https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=screentinker>; pricing <https://www.atlascloud.ai/pricing?utm_source=github&utm_medium=link&utm_campaign=screentinker>
 - Anthropic OpenAI SDK compatibility: <https://platform.claude.com/docs/en/api/openai-sdk>;
   training on API data:
   <https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training>; pricing:

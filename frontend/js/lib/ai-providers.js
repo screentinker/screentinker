@@ -73,6 +73,12 @@ export const PROVIDERS = [
     models: { chat: '', image: '', speech: '' },
   },
   {
+    id: 'atlascloud', base: 'https://api.atlascloud.ai/v1', images: false, keyUrl: 'https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=screentinker',
+    caps: { text: 'yes', images: 'no', speech: 'no' }, setup: 'easy', where: 'cloud', free: false,
+    pricingUrl: 'https://www.atlascloud.ai/pricing?utm_source=github&utm_medium=link&utm_campaign=screentinker',
+    models: { chat: '', image: '', speech: '' },
+  },
+  {
     id: 'other', base: '', images: true, keyUrl: '',
     caps: { text: 'yes', images: 'some', speech: 'some' }, setup: 'advanced', where: 'depends', free: false,
     pricingUrl: '',

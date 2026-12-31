@@ -76,7 +76,7 @@ test('the picker and the guide use one provider list', async () => {
   assert.doesNotMatch(SETTINGS, /(const|let|var) PROVIDERS\s*=/, 'ai-settings.js keeps no list of its own');
   assert.match(SETTINGS, /\$\('#aiProvider'\)\.replaceChildren\(\.\.\.PROVIDERS\.map\(/, 'the picker options come from PROVIDERS');
   const ids = PROVIDERS.map((p) => p.id);
-  for (const id of ['openai', 'azure', 'gemini', 'openrouter', 'xai', 'anthropic', 'ollama', 'lmstudio', 'other']) assert.ok(ids.includes(id), id);
+  for (const id of ['openai', 'azure', 'gemini', 'openrouter', 'xai', 'anthropic', 'atlascloud', 'ollama', 'lmstudio', 'other']) assert.ok(ids.includes(id), id);
   assert.equal(new Set(ids).size, ids.length, 'no duplicate ids');
   assert.equal(ids[ids.length - 1], 'other', 'providerOf() falls back to the last entry, "other"');
   // Every provider detectProvider() can return is in the list.

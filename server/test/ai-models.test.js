@@ -156,6 +156,7 @@ test('a known API host without its API path', () => {
     ['https://generativelanguage.googleapis.com', 'https://generativelanguage.googleapis.com/v1beta/openai'],
     ['https://generativelanguage.googleapis.com/v1beta', 'https://generativelanguage.googleapis.com/v1beta/openai'],
     ['https://openrouter.ai/v1', 'https://openrouter.ai/api/v1'],
+    ['https://api.atlascloud.ai', 'https://api.atlascloud.ai/v1'],
     ['http://localhost:11434', 'http://localhost:11434/v1'],
     ['http://192.168.1.5:1234', 'http://192.168.1.5:1234/v1'],
   ];
@@ -182,7 +183,7 @@ test('Azure: the old deployments shape gets the v1 shape suggested; the v1 shape
 
 test('good URLs get no advice', () => {
   for (const url of ['https://contoso.services.ai.azure.com/models', 'https://api.openai.com/v1', 'https://generativelanguage.googleapis.com/v1beta/openai',
-    'https://openrouter.ai/api/v1', 'https://onehop.ai/v1', 'http://localhost:11434/v1', 'https://llm.example.org/v1', '']) {
+    'https://openrouter.ai/api/v1', 'https://api.atlascloud.ai/v1', 'https://onehop.ai/v1', 'http://localhost:11434/v1', 'https://llm.example.org/v1', '']) {
     assert.deepEqual(m.urlWarnings(url, 'base_url'), [], url);
   }
 });

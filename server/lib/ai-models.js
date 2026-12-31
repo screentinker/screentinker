@@ -282,6 +282,7 @@ const API_PATHS = [
   [/^openrouter\.ai$/, '/api/v1'],
   [/^api\.x\.ai$/, '/v1'],
   [/^api\.mistral\.ai$/, '/v1'],
+  [/^api\.atlascloud\.ai$/, '/v1'],
   [/^api\.anthropic\.com$/, '/v1'],
   [/^api\.groq\.com$/, '/openai/v1'],
   [/^api\.together\.(xyz|ai)$/, '/v1'],
