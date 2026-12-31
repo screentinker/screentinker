@@ -27,6 +27,7 @@ import { t, tn, getLanguage } from '../i18n.js';
 import { openLanguageDialog, languageButtonHtml, languageButtonEl } from '../components/language-menu.js';
 import { esc, screenshotUrl, hydrateAuthImages } from '../utils.js';
 import { showToast } from '../components/toast.js';
+import { isScopeLimitedNow } from '../lib/scope-limits.js';
 import { setUiMode } from '../components/ui-mode.js';
 import { plansVisible } from '../components/plan-nudges.js';
 import { isPlatformAdmin, inManagerApp, openOutsideApp, isTouchFirst } from '../utils.js';
@@ -926,6 +927,13 @@ async function useSameAs(device, playlist) {
   return false;
 }
 
+/** #1192: a person limited to some folders cannot add outside them; their first one is used, as Content does. */
+async function uploadFolder() {
+  if (!isScopeLimitedNow()) return undefined;
+  const folders = await api.getFolders().catch(() => []);
+  return (folders.find((f) => f.scope_root) || folders[0] || {}).id;
+}
+
 function wireDrop(area, input, onFiles) {
   area.addEventListener('click', (e) => { if (!e.target.closest('button')) input.click(); });
   input.addEventListener('change', () => { const f = [...(input.files || [])]; input.value = ''; if (f.length) onFiles(f); });
@@ -1072,7 +1080,7 @@ async function renderChange(container, presetId) {
     const go = async (files) => {
       busy(tn('simple.uploading', files.length));
       try {
-        const up = await api.uploadContent(files, (pct) => { status.textContent = `${tn('simple.uploading', files.length)} ${pct}%`; });
+        const up = await api.uploadContent(files, (pct) => { status.textContent = `${tn('simple.uploading', files.length)} ${pct}%`; }, await uploadFolder());
         const items = (Array.isArray(up) ? up : [up]).filter((c) => c && c.id);
         const r = await showOnScreen(device, items.map((c) => c.id), how, { devices, playlists, quiet: true });
         doneStep(r.review ? t('simple.done.review', { name: device.name }) : tn('simple.done.shown', items.length, { name: device.name }), r.review, r.scheduled);
@@ -1160,7 +1168,7 @@ async function renderUpload(container, presetIds = []) {
     wireDrop(container.querySelector('[data-drop]'), container.querySelector('[data-file]'), async (files) => {
       status.textContent = tn('simple.uploading', files.length);
       try {
-        const up = await api.uploadContent(files, (pct) => { status.textContent = `${tn('simple.uploading', files.length)} ${pct}%`; });
+        const up = await api.uploadContent(files, (pct) => { status.textContent = `${tn('simple.uploading', files.length)} ${pct}%`; }, await uploadFolder());
         uploaded = (Array.isArray(up) ? up : [up]).filter((c) => c && c.id);
         if (devices.length) screensStep();
         else doneOnly(tn('simple.upload.saved', uploaded.length));

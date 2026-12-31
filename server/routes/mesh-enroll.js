@@ -674,7 +674,8 @@ module.exports = function meshEnrollRoutes(db, { requireAuth, config, onUplinkCh
        * another organisation and shown on their dashboard.
        */
       nodeNameIsDefault: !store.nameWasChosen(db),
-      canMint: !!config.meshAcceptEnrollment,
+      // Whether THIS person may hand out a code (POST /pair/code: the instance owner), not only this server.
+      canMint: !!config.meshAcceptEnrollment && !!req.user && req.user.role === 'platform_admin',
       canEnroll: !!config.meshAllowUplink,
       uplinks: rows.map((e) => ({
         edgeId: e.id,

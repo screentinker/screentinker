@@ -260,6 +260,8 @@ async function consumeAcceptInvite(inviteId) {
     showToast(mapAcceptError(err), 'error');
     clearPendingInvite();
     _acceptInFlight = false;
+    // Nothing was drawn for the invite address: go to the first page, or it stays blank.
+    if (window.location.hash.startsWith('#/accept-invite')) window.location.hash = '#/';
   }
 }
 

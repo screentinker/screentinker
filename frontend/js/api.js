@@ -380,20 +380,29 @@ function storedToken() {
  * The server refused the request before doing anything, so sending it again is safe.
  */
 const sessionChanges = new Set();
-async function replacedSince(token) {
+async function replacedSince(token, ownChange) {
   if (!token) return false;
-  if (sessionChanges.size) await Promise.allSettled([...sessionChanges]);
+  // ⚠️ A change never waits here: it is in the list itself, and would wait for its own answer for ever.
+  if (sessionChanges.size && !ownChange) await Promise.allSettled([...sessionChanges]);
   const now = storedToken();
   return !!now && now !== token;
 }
 function newSession(url, options) {
-  const change = request(url, options).then(keepSession);
+  const change = request(url, { ...options, sessionChange: true }).then(keepSession);
   const settled = change.catch(() => {}).finally(() => sessionChanges.delete(settled));
   sessionChanges.add(settled);
   return change;
 }
 
-async function request(url, options = {}) {
+/*
+ * A change that is refused with 401 may mean "that password is wrong", not "you are signed out". Ask the
+ * server which: with a login that still works, it is an ordinary error with the server's own words.
+ */
+async function stillSignedIn() {
+  try { return (await fetch(API_BASE + '/auth/me', { headers: getAuthHeaders() })).ok; } catch { return false; }
+}
+
+async function request(url, { sessionChange = false, ...options } = {}) {
   const routed = remoteRoute(url, options.method);
   if (routed && routed.refuse) throw new Error(routed.refuse);
   if (routed && routed.empty) return [];
@@ -421,7 +430,10 @@ async function request(url, options = {}) {
     ...options,
   });
   let res = await send();
-  if (res.status === 401 && await replacedSince(sentWith)) res = await send();
+  if (res.status === 401 && await replacedSince(sentWith, sessionChange)) res = await send();
+  if (res.status === 401 && sessionChange && await stillSignedIn()) {
+    throw requestError(401, await res.json().catch(() => ({ error: res.statusText })));
+  }
   if (res.status === 401) {
     // Token expired or invalid - redirect to login
     localStorage.removeItem('token');

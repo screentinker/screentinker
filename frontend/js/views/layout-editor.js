@@ -2,7 +2,7 @@ import { api, assertLocalCallAllowed } from '../api.js';
 import { showToast } from '../components/toast.js';
 import { confirmDialog, promptDialog, openDialog } from '../components/library/dialog.js';
 import { t, tn } from '../i18n.js';
-import { esc, canWrite, readOnlyNote } from '../utils.js';
+import { esc, canWrite, readOnlyNote, isPlatformAdmin } from '../utils.js';
 import { renderApprovalBar } from '../components/approval-actions.js';
 import { snapMove, snapResize } from '../components/snap.js';
 import { guardUnsaved } from '../components/unsaved.js';
@@ -57,8 +57,10 @@ async function renderList(container) {
   document.getElementById('newLayoutBtn').onclick = async () => {
     const name = await promptDialog({ label: t('layout.prompt_name') });
     if (!name) return;
-    const layout = await API('/layouts', { method: 'POST', body: JSON.stringify({ name, zones: [{ name: t('layout.default_zone_name'), x_percent: 0, y_percent: 0, width_percent: 100, height_percent: 100 }] }) });
-    window.location.hash = `#/layout/${layout.id}`;
+    try {
+      const layout = await API('/layouts', { method: 'POST', body: JSON.stringify({ name, zones: [{ name: t('layout.default_zone_name'), x_percent: 0, y_percent: 0, width_percent: 100, height_percent: 100 }] }) });
+      window.location.hash = `#/layout/${layout.id}`;
+    } catch (err) { showToast(err.message, 'error'); }
   };
 
   try {
@@ -72,7 +74,8 @@ async function renderList(container) {
 
     container.querySelectorAll('[data-use-template]').forEach(btn => {
       btn.onclick = async () => {
-        const layout = await API(`/layouts/${btn.dataset.useTemplate}/duplicate`, { method: 'POST', body: '{}' });
+        let layout;
+        try { layout = await API(`/layouts/${btn.dataset.useTemplate}/duplicate`, { method: 'POST', body: '{}' }); } catch (err) { showToast(err.message, 'error'); return; }
         window.location.hash = `#/layout/${layout.id}`;
       };
     });
@@ -100,6 +103,11 @@ async function renderList(container) {
   }
 }
 
+// The built-in templates are the platform's (server: routes/layouts.js).
+function mayDeleteTemplates() {
+  try { return isPlatformAdmin(JSON.parse(localStorage.getItem('user') || 'null')); } catch { return false; }
+}
+
 function renderLayoutCard(layout, isTemplate) {
   const zoneCount = layout.zones?.length || 0;
   const zonesText = tn('layout.zone_count', zoneCount);
@@ -123,7 +131,7 @@ function renderLayoutCard(layout, isTemplate) {
           ? `<button class="btn btn-primary btn-sm" ${canWrite() ? '' : 'hidden'} data-use-template="${layout.id}">${t('layout.use_template')}</button>`
           : `<button class="btn btn-secondary btn-sm" data-edit-layout="${layout.id}">${t('common.edit')}</button>`
         }
-        <button class="btn btn-danger btn-sm" ${canWrite() ? '' : 'hidden'} data-delete-layout="${layout.id}" data-layout-name="${esc(layout.name)}" style="margin-inline-start:4px">${t('common.delete')}</button>
+        <button class="btn btn-danger btn-sm" ${canWrite() && (!isTemplate || mayDeleteTemplates()) ? '' : 'hidden'} data-delete-layout="${layout.id}" data-layout-name="${esc(layout.name)}" style="margin-inline-start:4px">${t('common.delete')}</button>
       </div>
     </div>
   `;

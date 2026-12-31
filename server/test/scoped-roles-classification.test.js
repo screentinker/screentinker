@@ -74,7 +74,7 @@ test('every config/api-surface.js router is classified, with a reason, and nothi
   }
   for (const p of Object.keys(rscope.ROUTERS)) assert.ok(mounted.has(p), `${p} is classified but not mounted`);
   // Exactly these are aware. Making another one aware needs its handlers in SCOPE_HANDLERS.
-  assert.deepEqual([...rscope.AWARE].sort(), ['/api/approvals', '/api/content', '/api/folders', '/api/my-screens', '/api/playlists', '/api/revisions', '/api/slide-decks']);
+  assert.deepEqual([...rscope.AWARE].sort(), ['/api/approvals', '/api/content', '/api/folders', '/api/my-screens', '/api/playlists', '/api/revisions', '/api/slide-decks', '/api/white-label']);
 });
 
 test('server.js mounts the scope gate on every tenant and agency router, and plugins get it too', () => {
@@ -229,6 +229,12 @@ const SCOPE_HANDLERS = Object.freeze({
     'POST /:id/request-changes': SUBMISSION,
     'POST /:id/publish': { why: 'loadSubmission, and the smart playlists outside the scope', uses: /loadSubmission\(req, res\)[\s\S]*draftChangesUngranted/ },
   },
+  // Only the look of the dashboard: a limited person saw the default name and colours instead of the brand.
+  'routes/white-label.js': {
+    'GET /': { why: 'name, logo and colours of the active workspace, no items', uses: /resolveBranding\(db, \{ workspaceId: req\.workspaceId \|\| null \}\)/ },
+    'GET /domain/:domain': { why: 'the public fields the sign-in page shows to anyone', uses: /publicBranding\(/ },
+    'POST /': { why: 'workspace admins only, and an admin is never scoped', uses: /requireWorkspaceAdmin/ },
+  },
   'routes/my-screens.js': {
     'GET /': { why: 'the granted screens, and playlist names of theirs only', uses: /limited[\s\S]*JSON\.stringify\(\[\.\.\.scope\.screens\]\)[\s\S]*present\(r, scope\)/ },
     'PUT /:id/playlist': { why: 'a granted screen and a granted playlist', uses: /limited[\s\S]*scope\.screens\.has\([\s\S]*scope\.playlists\.has\(/ },
@@ -259,7 +265,7 @@ const SCOPE_HANDLERS = Object.freeze({
 });
 
 test('every handler of a scope-aware router is classified, and uses its check', () => {
-  const fileOf = { '/api/content': 'routes/content.js', '/api/folders': 'routes/folders.js', '/api/playlists': 'routes/playlists.js', '/api/approvals': 'routes/approvals.js', '/api/revisions': 'routes/revisions.js', '/api/slide-decks': 'routes/slide-decks.js', '/api/my-screens': 'routes/my-screens.js' };
+  const fileOf = { '/api/content': 'routes/content.js', '/api/folders': 'routes/folders.js', '/api/playlists': 'routes/playlists.js', '/api/approvals': 'routes/approvals.js', '/api/revisions': 'routes/revisions.js', '/api/slide-decks': 'routes/slide-decks.js', '/api/my-screens': 'routes/my-screens.js', '/api/white-label': 'routes/white-label.js' };
   assert.deepEqual(Object.keys(fileOf).sort(), [...rscope.AWARE].sort());
   for (const rel of Object.values(fileOf)) {
     const table = SCOPE_HANDLERS[rel];

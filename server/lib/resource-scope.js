@@ -108,7 +108,7 @@ const ROUTERS = Object.freeze({
   '/api/library-folders': { mode: 'refused', why: 'playlist folders are phase 2: the snapshot lists every playlist' },
   '/api/provision': { mode: 'refused', why: 'pairing screens' },
   '/api/teams': { mode: 'refused', why: 'disabled (503); refused like everything else' },
-  '/api/white-label': { mode: 'refused', why: 'workspace branding (Settings)' },
+  '/api/white-label': { mode: 'aware', why: 'the look of the dashboard: name, logo and colours, no items; changing it is for workspace admins, and an admin is never scoped' },
   '/api/signs': { mode: 'refused', why: 'signs make slide decks and playlists' },
   '/api/brand-kit': { mode: 'refused', why: 'the brand kit names content' },
   '/api/experiments': { mode: 'refused', why: 'experiments rewrite playlist items' },
