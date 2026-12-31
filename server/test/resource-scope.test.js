@@ -180,6 +180,7 @@ test('cleanScope: ids must be folders and playlists of this workspace', () => {
   assert.ok(rscope.cleanScope(db, W.a, { mode: 'all', playlists: [P.lobby] }).error);
   assert.ok(rscope.cleanScope(db, W.a, { mode: 'limited', playlists: 'x' }).error);
   assert.deepEqual(rscope.cleanScope(db, W.a, { mode: 'limited', content_folders: [F.lobby, F.lobby], playlists: [P.lobby] }).value,
-    { mode: 'limited', content_folders: [F.lobby], playlists: [P.lobby], slide_decks: [] });
+    { mode: 'limited', content_folders: [F.lobby], playlists: [P.lobby], slide_decks: [], screens: [] });
   assert.ok(rscope.cleanScope(db, W.a, { mode: 'limited', slide_decks: ['nope'] }).error);
+  assert.ok(rscope.cleanScope(db, W.a, { mode: 'limited', screens: ['nope'] }).error);
 });

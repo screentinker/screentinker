@@ -1,6 +1,8 @@
 {
  "_readme": "What every POST, PUT, PATCH and DELETE handler is. test/handler-classes.test.js fails for a handler that is not here and asks a running server whether each class holds. public: no dashboard session (it checks its own credential, or is open to anyone); self: a signed-in person's own account; read: changes nothing; mutate, publish, privileged (makes media, spends money, controls a screen or carries sound and picture) and administrative: never for a viewer.",
- "unproven": {},
+ "unproven": {
+  "PUT /api/my-screens/:id/playlist": "answers 404 to everybody who is not limited to some screens; a limited viewer is refused in scoped-roles-e2e.test.js"
+ },
  "public": [
   "ALL /.well-known/{*rest}",
   "POST /api/agency/content",
@@ -367,6 +369,7 @@
   "POST /api/schedules",
   "DELETE /api/schedules/:id",
   "PUT /api/schedules/:id",
+  "PUT /api/my-screens/:id/playlist",
   "POST /api/slide-decks/:id/publish",
   "POST /api/subscription/assign"
  ],

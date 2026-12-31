@@ -103,7 +103,7 @@ test('wiring: the router checks Simple tasks, and the Simple home prunes its lin
   assert.match(home, /import \{ pruneHiddenLinks, isPageHidden \} from '\.\.\/lib\/hidden-pages\.js'/);
   const shell = home.slice(home.indexOf('export function shell('), home.indexOf('export function shell(') + 4000);
   assert.match(shell, /pruneHiddenLinks\(container, u\)/, 'every Simple page drawn by shell() is pruned');
-  assert.match(home, /const screensHidden = isPageHidden\(cachedUser\(\), 'dashboard'\)/);
+  assert.match(home, /const screensHidden = limited \|\| isPageHidden\(cachedUser\(\), 'dashboard'\)/);
 });
 
 test('the Manager app refuses a Gallery upload when Content is hidden, before uploading', () => {

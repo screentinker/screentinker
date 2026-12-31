@@ -18,7 +18,7 @@ after(() => fs.rmSync(DATA_DIR, { recursive: true, force: true }));
 const start = () => execFileSync(process.execPath, ['-e', "require('./db/database'); process.exit(0)"],
   { cwd: path.join(__dirname, '..'), env: { ...process.env, DATA_DIR, NODE_ENV: 'test', SELF_HOSTED: 'true', JWT_SECRET: 'x' }, encoding: 'utf8' });
 
-test('a database from before slide decks could be granted keeps its grants', () => {
+test('a database from before slide decks and screens could be granted keeps its grants', () => {
   fs.mkdirSync(path.dirname(DBPATH), { recursive: true });
   start();
   let db = new Database(DBPATH);
@@ -26,7 +26,7 @@ test('a database from before slide decks could be granted keeps its grants', () 
   const now = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'member_group_scopes'").get().sql;
   assert.match(now, /'slide_deck'/);
   db.exec('DROP TABLE member_group_scopes');
-  db.exec(now.replace(/,\s*'slide_deck'/, ''));
+  db.exec(now.replace(/,\s*'slide_deck', 'screen'/, ''));
   const ins = db.prepare('INSERT INTO member_group_scopes (group_id, kind, resource_id, added_by, added_at) VALUES (?, ?, ?, ?, ?)');
   const g = db.prepare("INSERT INTO member_groups (id, workspace_id, name, scope_mode) VALUES (?, 'w', ?, 'limited')");
   g.run('g1', 'one'); g.run('g2', 'two');
@@ -35,15 +35,15 @@ test('a database from before slide decks could be granted keeps its grants', () 
   const rows = db.prepare('SELECT * FROM member_group_scopes ORDER BY added_at').all();
   db.close();
 
-  assert.match(start(), /slide decks can be granted/);
+  assert.match(start(), /slide decks and screens can be granted/);
   db = new Database(DBPATH);
   assert.deepEqual(db.prepare('SELECT * FROM member_group_scopes ORDER BY added_at').all(), rows);
-  db.prepare("INSERT INTO member_group_scopes (group_id, kind, resource_id) VALUES ('g1', 'slide_deck', 'd1')").run();
+  db.prepare("INSERT INTO member_group_scopes (group_id, kind, resource_id) VALUES ('g1', 'slide_deck', 'd1'), ('g1', 'screen', 's1')").run();
   assert.throws(() => db.prepare("INSERT INTO member_group_scopes (group_id, kind, resource_id) VALUES ('g1', 'widget', 'x')").run(), /CHECK/);
   assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_member_group_scopes_resource'").get());
   db.pragma('foreign_keys = ON');
   db.prepare("DELETE FROM member_groups WHERE id = 'g2'").run();
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM member_group_scopes WHERE group_id = 'g2'").get().n, 0, 'the cascade stays');
   db.close();
-  assert.doesNotMatch(start(), /slide decks can be granted/);
+  assert.doesNotMatch(start(), /slide decks and screens can be granted/);
 });

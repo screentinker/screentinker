@@ -74,7 +74,7 @@ test('every config/api-surface.js router is classified, with a reason, and nothi
   }
   for (const p of Object.keys(rscope.ROUTERS)) assert.ok(mounted.has(p), `${p} is classified but not mounted`);
   // Exactly these are aware. Making another one aware needs its handlers in SCOPE_HANDLERS.
-  assert.deepEqual([...rscope.AWARE].sort(), ['/api/approvals', '/api/content', '/api/folders', '/api/playlists', '/api/revisions', '/api/slide-decks']);
+  assert.deepEqual([...rscope.AWARE].sort(), ['/api/approvals', '/api/content', '/api/folders', '/api/my-screens', '/api/playlists', '/api/revisions', '/api/slide-decks']);
 });
 
 test('server.js mounts the scope gate on every tenant and agency router, and plugins get it too', () => {
@@ -229,6 +229,10 @@ const SCOPE_HANDLERS = Object.freeze({
     'POST /:id/request-changes': SUBMISSION,
     'POST /:id/publish': { why: 'loadSubmission, and the smart playlists outside the scope', uses: /loadSubmission\(req, res\)[\s\S]*draftChangesUngranted/ },
   },
+  'routes/my-screens.js': {
+    'GET /': { why: 'the granted screens, and playlist names of theirs only', uses: /limited[\s\S]*JSON\.stringify\(\[\.\.\.scope\.screens\]\)[\s\S]*present\(r, scope\)/ },
+    'PUT /:id/playlist': { why: 'a granted screen and a granted playlist', uses: /limited[\s\S]*scope\.screens\.has\([\s\S]*scope\.playlists\.has\(/ },
+  },
   'routes/slide-decks.js': {
     'GET /fonts': { why: 'the typefaces of the workspace, which screens fetch without a login', uses: /fontsForWorkspace\(req\.workspaceId\)/ },
     'GET /qr-preview': { why: 'draws a code from the request alone, no rows', uses: /slideRender\.qrSvg\(/ },
@@ -255,7 +259,7 @@ const SCOPE_HANDLERS = Object.freeze({
 });
 
 test('every handler of a scope-aware router is classified, and uses its check', () => {
-  const fileOf = { '/api/content': 'routes/content.js', '/api/folders': 'routes/folders.js', '/api/playlists': 'routes/playlists.js', '/api/approvals': 'routes/approvals.js', '/api/revisions': 'routes/revisions.js', '/api/slide-decks': 'routes/slide-decks.js' };
+  const fileOf = { '/api/content': 'routes/content.js', '/api/folders': 'routes/folders.js', '/api/playlists': 'routes/playlists.js', '/api/approvals': 'routes/approvals.js', '/api/revisions': 'routes/revisions.js', '/api/slide-decks': 'routes/slide-decks.js', '/api/my-screens': 'routes/my-screens.js' };
   assert.deepEqual(Object.keys(fileOf).sort(), [...rscope.AWARE].sort());
   for (const rel of Object.values(fileOf)) {
     const table = SCOPE_HANDLERS[rel];

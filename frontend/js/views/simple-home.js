@@ -47,6 +47,7 @@ import { renderNews } from './simple-news.js';
 import { on, off } from '../socket.js';
 // Member groups: tiles and links for pages this person has hidden are not shown.
 import { pruneHiddenLinks, isPageHidden } from '../lib/hidden-pages.js';
+import { isScopeLimited, hasMyScreens } from '../lib/scope-limits.js';
 import { confirmDialog, openDialog } from '../components/library/dialog.js';
 
 const SAMPLE_URL = '/assets/samples/welcome-screen.jpg';
@@ -173,7 +174,9 @@ export function guideFrame({ step, total, icon, title, body, back = true, next =
 async function renderHome(container) {
   const canChange = simpleCanChange();
   // Member groups: with the Screens page hidden, the home has no screen list (or Share under it).
-  const screensHidden = isPageHidden(cachedUser(), 'dashboard');
+  // #1192: nor for a limited person; the screens they may choose for have their own page.
+  const limited = isScopeLimited(cachedUser());
+  const screensHidden = limited || isPageHidden(cachedUser(), 'dashboard');
   const multiWs = switchableWorkspaces(cachedUser()).length > 0;
   shell(container, `
     <div id="simpleAdminNotices"></div>
@@ -190,6 +193,8 @@ async function renderHome(container) {
       <a class="simple-task" href="#/simple/sign"><span class="simple-task-icon">&#127991;&#65039;</span><span><strong>${esc(t('signs.task'))}</strong><small>${esc(t('signs.task_desc'))}</small></span></a>
       <a class="simple-task" href="#/simple/news"><span class="simple-task-icon">&#128240;</span><span><strong>${esc(t('news.simple.task'))}</strong><small>${esc(t('news.simple.task_desc'))}</small></span></a>` : ''}
       ${canChange ? `<a class="simple-task" href="#/simple/requests"><span class="simple-task-icon">&#128229;</span><span><strong>${esc(t('simple.task.requests'))}</strong><small>${esc(t('simple.task.requests_desc'))}</small></span></a>` : ''}
+      ${hasMyScreens(cachedUser()) ? `<a class="simple-task" href="#/screens"><span class="simple-task-icon">&#128250;</span><span><strong>${esc(t('nav.displays'))}</strong><small>${esc(t('my_screens.subtitle'))}</small></span></a>` : ''}
+      ${limited && !isPageHidden(cachedUser(), 'slides') ? `<a class="simple-task" href="#/slides"><span class="simple-task-icon">&#127902;&#65039;</span><span><strong>${esc(t('nav.slides'))}</strong><small>${esc(t('slides.editor.subtitle'))}</small></span></a>` : ''}
       ${canManageTeam() ? `<a class="simple-task" href="#/simple/team"><span class="simple-task-icon">&#128101;</span><span><strong>${esc(t('simple.task.team'))}</strong><small>${esc(t('simple.task.team_desc'))}</small></span></a>` : ''}
       <a class="simple-task" href="#/simple/help"><span class="simple-task-icon">&#10067;</span><span><strong>${esc(t('simple.task.help'))}</strong><small>${esc(t('simple.task.help_desc'))}</small></span></a>
     </div>
@@ -1538,7 +1543,7 @@ export function render(container, hash = window.location.hash || '#/') {
   // change the fresh /me lands a moment later (app.js refreshCurrentUser → 'user-refreshed'): draw
   // home and team again then, or they would show the previous workspace's name, role and tasks.
   // Change and Upload are left alone so a half-finished task is not wiped.
-  const accessKey = (u) => (u ? `${u.current_workspace_id}|${u.current_workspace_role}|${(u.accessible_workspaces || []).length}` : '');
+  const accessKey = (u) => (u ? `${u.current_workspace_id}|${u.current_workspace_role}|${(u.accessible_workspaces || []).length}|${JSON.stringify(u.scope || null)}` : '');
   const drawnFor = accessKey(cachedUser());
   const onRefreshed = (e) => {
     const h = window.location.hash || '#/';

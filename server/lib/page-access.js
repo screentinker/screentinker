@@ -57,7 +57,7 @@ const CORE_PAGES = Object.freeze({
   // their per-screen settings.
   dashboard: {
     api: [],
-    write: ['/api/devices', '/api/groups', '/api/assignments', '/api/pip', '/api/display-power-schedules',
+    write: ['/api/devices', '/api/my-screens', '/api/groups', '/api/assignments', '/api/pip', '/api/display-power-schedules',
       '/api/device-endpoints', '/api/device-wifi', '/api/device-led', '/api/provision', '/api/screen-verification',
       '/api/screen-share', '/api/enrollment-keys'],
   },

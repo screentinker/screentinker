@@ -1,12 +1,12 @@
-# Scoped roles: limiting a member to some folders, playlists and slide decks (#1192)
+# Scoped roles: limiting a member to some folders, playlists, slide decks and screens (#1192)
 
-**Status: phase 1, reviews and slide decks are built.** A member group can limit its members to some content folders,
-playlists and slide decks of a workspace: "the info desk can edit the Lobby playlist and the Lobby folder, and nothing
+**Status: phase 1, reviews, slide decks and screens are built.** A member group can limit its members to some content
+folders, playlists, slide decks and screens of a workspace: "the info desk can edit the Lobby playlist and the Lobby folder, and nothing
 else". This is the last part of #1153 (member groups, [member-groups.md](member-groups.md)).
 
 Code: `server/lib/resource-scope.js` (the rules, the router classification, the gate),
 `server/lib/tenancy.js` (`reachableContext`), the per-row checks in `server/routes/content.js`,
-`server/routes/folders.js`, `server/routes/playlists.js` and `server/routes/slide-decks.js`, `server/routes/member-groups.js` (the API),
+`server/routes/folders.js`, `server/routes/playlists.js`, `server/routes/slide-decks.js` and `server/routes/my-screens.js`, `server/routes/member-groups.js` (the API),
 `frontend/js/components/member-groups.js` (the editor). Tests: `server/test/resource-scope.test.js`,
 `server/test/scoped-roles-e2e.test.js`, `server/test/scoped-roles-classification.test.js`,
 `server/test/scoped-roles-bypass.test.js` (the review's bypasses, and the source audits below),
@@ -18,7 +18,7 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 
 - A member group has a scope: **All of the workspace** (`scope_mode = 'all'`, the default and what
   every existing group has, so nothing changes on upgrade) or **Only what is ticked below**
-  (`'limited'`), with a list of content folders, one of playlists and one of slide decks.
+  (`'limited'`), with a list of content folders, one of playlists, one of slide decks and one of screens.
 - A person is **scoped** in a workspace when at least one group that applies to them there (their own
   groups and everyone-groups) is limited. They reach the **union** of the grants of those groups. A
   group left on "All of the workspace" grants nothing and does **not** lift a limit another group sets
@@ -27,7 +27,7 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
   are also a direct member), platform staff. A limited group may list them; the editor names them as
   "not limited". Editors and viewers can be scoped; a scoped viewer stays read only inside the scope.
 - **Fail closed.** A limited group with no grants reaches nothing. `member_group_scopes` has no foreign
-  key to the folder, playlist or deck, so deleting a granted one removes it from the scope and
+  key to the folder, playlist, deck or screen, so deleting a granted one removes it from the scope and
   never lifts the limit. A grant of another workspace's id grants nothing (the resolver joins the live
   rows of the group's own workspace).
 - **A folder grant covers its subtree**, resolved on each request. A folder moved out of a granted
@@ -42,6 +42,9 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 - **A slide deck grant** is the deck: its slides, its versions and publishing it. Publishing makes or
   updates the deck's own playlist, but does not grant that playlist: to put it on a screen or edit it
   as a playlist is somebody else's job unless it is granted too. Granted by id, not by library folder.
+- **A screen grant** is one thing: choosing which of the person's own playlists that screen plays. It
+  gives no settings, commands, pictures, schedules or reports. Screens are granted one by one, not by
+  screen group, because every editor may put a screen into a group.
 
 ## Rules for a scoped person
 
@@ -61,10 +64,12 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 | Playlist writes (rename, description, playback order, background, default zone; items add, edit, duplicate, selection incl. `paste`, bulk, reorder; discard; publish) | Allowed on a granted playlist as the role allows. Every content id in the body must be in scope (404 otherwise). Refused with 403 `scope_restricted`: smart rules, the playlist's layout, widget, slide, nested playlist, layout and slot items, layout zone sources; a `zone_id` or `default_zone_id` that is not a zone of a granted playlist's layout or a zone an item of a granted playlist sits in (unknown zones answer the same); duplicating a widget, nested, layout or slot item, or an item of content outside their folders. |
 | A content id of workspace A in a body for a playlist of workspace B | 404 like an unknown id when they are scoped in A, in scope or not (`lib/tenancy.js` `foreignWorkspaceReachable`); never "not in this playlist's workspace". The same for nested playlists, zone sources and layouts. |
 | Slide deck list and deck by id | Only granted decks; any other answers 404 like an unknown id, on every route. |
-| Slide deck save | The editor sends the whole document, so what was in it already stays allowed (an admin put it there). Anything new must be theirs: a new content id outside their folders answers 404 (`Content not found`); a new data source tag (`{{ds:...}}`) and a slide naming a widget that is not this deck's own are refused (403 `scope_restricted`). Every string of the document is looked at, not a list of known fields (`deckDocRefusal`). The widget rule is what keeps a publish from writing over another deck's slide on its screens. |
+| Slide deck save, and preview of an unsaved deck | The editor sends the whole document, so what was in it already stays allowed (an admin put it there). Anything new must be theirs: a new content id outside their folders answers 404 (`Content not found`); a new data source tag (`{{ds:...}}`) and a slide naming a widget that is not this deck's own are refused (403 `scope_restricted`). Every string of the document is looked at, not a list of known fields (`deckDocRefusal`). The widget rule is what keeps a publish from writing over another deck's slide on its screens. |
 | Slide deck publish | Allowed as the role allows. Refused with 403 `scope_deck_playlist` when the deck's playlist is not granted and holds unpublished changes: the publish would release somebody else's unfinished work. |
 | Slide deck create, duplicate, delete | Refused (403 `scope_restricted`): a new deck would be in nobody's scope. |
-| Create, delete, assign to a screen, smart preview | Refused (403 `scope_restricted`). |
+| Screens (`/api/my-screens`) | `GET` lists the granted screens: id, name, online or not, whether a video wall, head office or a schedule decides what plays, and the playlist by name only when it is theirs (otherwise just that it is another one). `PUT /:id/playlist` sets a granted playlist on a granted screen, as assigning does for everyone else. Another screen or playlist answers 404 like an unknown id. A video wall panel (409 `scope_screen_wall`) and a screen head office drives (409 `scope_screen_mandated`) are refused. |
+| `/api/devices` and everything else about screens | Refused (403 `scope_restricted`). `/api/my-screens` exists so that the thirty-odd routes of `/api/devices` (commands, remote control, addresses, moves) can stay shut. A person who is not limited gets 404 there. |
+| Create or delete a playlist, `POST /api/playlists/:id/assign`, smart preview | Refused (403 `scope_restricted`). |
 | Reviews (`/api/approvals`) | Submit, follow, withdraw, and publish once approved, for content in the folder set, granted playlists and granted decks. Any other submission (another kind, a request from outside, an item outside the scope) answers 404 and is in no list. They are never a reviewer, so approving and asking for changes are refused (403 `not_reviewer`). The settings leave out the reviewers and members, the counts cover the scope, and neither screen ids nor the pool of an "On this day" playlist are sent. |
 | Version history (`/api/revisions`) | List, look at, compare and preview versions of the same items; publish or discard a content draft. Restoring is refused (403 `scope_restricted`): an old version can hold items, a layout or rules outside the scope. An old version shows the item as it was, including playlist items an admin has since taken out. |
 | Publishing or discarding a content draft that is not all theirs | Refused with 403 `scope_smart_playlist` when it would change what an ungranted smart playlist picks: the draft can be an admin's restore, or the rules can have changed since the edit. |
@@ -78,8 +83,8 @@ User guide: [Users and roles](../frontend/guides/digital-signage-users-roles.htm
 | Agency token they minted earlier | `PUT /api/tokens/:id/targets` and `/upload-folder` refuse 403 `scope_restricted` when they are scoped in the token's bound workspace, before any id is looked at. |
 | Mail and background work | Not a reviewer while scoped (`lib/approvals.js`), no freshness digest for that workspace, no content request mails; a Canva link of theirs syncs only content in their folders, and a cloud folder sync they set up is paused. |
 
-`GET /api/auth/me` returns `scope: null | { content_folders: [{ id, name }], playlists: [{ id, name }], slide_decks: [{ id, name }] }`
-for the active workspace, and its `hidden_pages` include every core page but Content, Playlists, Reviews and (with a deck granted) Slides, so
+`GET /api/auth/me` returns `scope: null | { content_folders: [{ id, name }], playlists: [{ id, name }], slide_decks: [{ id, name }], screens: [{ id, name }] }`
+for the active workspace, and its `hidden_pages` include every core page but Content, Playlists, Reviews, Slides (with a deck granted) and Screens (with a screen granted), so
 the sidebar, the Simple view and the Manager app show only those.
 
 The dashboard reads that `scope` (never a refusal) and does not offer what is always refused
@@ -95,11 +100,11 @@ page instead. The server refuses all of them whatever the dashboard shows.
 
 Two layers, and neither alone is enough.
 
-### Layer 1: every router is classified, and only six let a scoped person in
+### Layer 1: every router is classified, and only seven let a scoped person in
 
 `ROUTERS` in `lib/resource-scope.js` classifies every router of `server/config/api-surface.js`:
 
-- **aware**: `/api/content`, `/api/folders`, `/api/playlists`, `/api/approvals`, `/api/revisions`, `/api/slide-decks`. Every handler filters by scope (layer 2).
+- **aware**: `/api/content`, `/api/folders`, `/api/playlists`, `/api/approvals`, `/api/revisions`, `/api/slide-decks`, `/api/my-screens`. Every handler filters by scope (layer 2).
 - **refused**: every other tenant and agency router. `scopeGate` answers a person scoped in the
   request's workspace 403 `{ code: 'scope_restricted' }`, **reads included**, because their reads name
   playlists and content (screen detail, schedules, reports, activity...).
@@ -169,15 +174,15 @@ the scope.
 ALTER TABLE member_groups ADD COLUMN scope_mode TEXT NOT NULL DEFAULT 'all';   -- 'all' | 'limited'
 CREATE TABLE member_group_scopes (
   group_id TEXT NOT NULL REFERENCES member_groups(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('content_folder', 'playlist', 'slide_deck')),
+  kind TEXT NOT NULL CHECK (kind IN ('content_folder', 'playlist', 'slide_deck', 'screen')),
   resource_id TEXT NOT NULL,             -- no foreign key on purpose: fail closed
   added_by TEXT, added_at INTEGER,
   PRIMARY KEY (group_id, kind, resource_id)
 );
 ```
 
-- Migration `#1192 scoped roles` in `server/db/database.js`; additive, default `'all'`. `#1192 scoped slide decks`
-  rebuilds the table once for the third kind (SQLite cannot change a CHECK), keeping its rows.
+- Migration `#1192 scoped roles` in `server/db/database.js`; additive, default `'all'`. `#1192 scoped slide decks and screens`
+  rebuilds the table once for the two later kinds (SQLite cannot change a CHECK), keeping its rows.
 - Trust export: category `members` (`lib/trust/export-tables.js`). An organization import skips it like
   the groups themselves (`lib/trust/import-tables.js`); a whole-server restore restores it.
 - A replica applying copied member groups, group members, scopes, memberships or users re-applies the
@@ -194,9 +199,9 @@ CREATE TABLE member_group_scopes (
 ## API
 
 `/api/member-groups` (workspace admins): `POST` and `PUT /:id` take
-`scope: { mode: 'all' | 'limited', content_folders: [ids], playlists: [ids], slide_decks: [ids] }` (ids of this workspace,
+`scope: { mode: 'all' | 'limited', content_folders: [ids], playlists: [ids], slide_decks: [ids], screens: [ids] }` (ids of this workspace,
 400 otherwise; at most 500). `GET` returns each group's `scope` with names and `not_limited` (the admins
-it does not limit), and `scope_options` (the workspace's folders, playlists and slide decks for the pickers).
+it does not limit), and `scope_options` (the workspace's folders, playlists, slide decks and screens for the pickers).
 
 Errors: an out-of-scope id answers 404 with the route's usual not-found body; a refused router or action
 403 `{ error, code: 'scope_restricted' }`; content outside the folders 403 `{ code: 'scope_folder_required' }`;
@@ -265,8 +270,7 @@ organizations and workspaces whose creator is their admin, restores and imports)
 2. Playlist library folders (`/api/library-folders/playlist` snapshot filtered), content requests
    (destinations in scope), agency tokens (targets intersected with the scope), minting tokens.
 3. Export my data filtered by scope instead of refused.
-4. Further kinds: ~~slide decks~~ (built), widgets, layouts, then screens and screen groups (assigning a granted
-   playlist to a granted screen), each converting its refused router to an aware one with its handlers
+4. Further kinds: ~~slide decks~~ and ~~screens~~ (built), widgets, layouts, screen groups, each converting its refused router to an aware one with its handlers
    in `SCOPE_HANDLERS`.
 
 Refresh the inventory with `node scripts/scope-inventory.js` (in `server/`; `--summary`, `--mounts`).

@@ -34,13 +34,15 @@
 function isPlatformStaff(role) { return require('../middleware/auth').isPlatformStaff(role); }
 
 const SCOPE_MODES = Object.freeze(['all', 'limited']);
-const GRANT_KINDS = Object.freeze({ content_folders: 'content_folder', playlists: 'playlist', slide_decks: 'slide_deck' });
+const GRANT_KINDS = Object.freeze({ content_folders: 'content_folder', playlists: 'playlist', slide_decks: 'slide_deck', screens: 'screen' });
 const MAX_GRANTS = 500;
 // The dashboard pages a scoped person can still open (everything else is hidden for them in /me).
 const SCOPE_PAGES = Object.freeze(['content', 'playlists', 'reviews']);
-// And this one when at least one deck is granted to them.
+// And these when at least one deck, or one screen, is granted to them. For a limited person the Screens
+// page is the small one (frontend/js/views/my-screens.js, routes/my-screens.js).
 
 const DECK_PAGE = 'slides';
+const SCREEN_PAGE = 'dashboard';
 
 const REFUSED = 'This is outside what you can reach in this workspace.';
 function refusedBody() { return { error: REFUSED, code: 'scope_restricted' }; }
@@ -70,6 +72,7 @@ const ROUTERS = Object.freeze({
   '/api/playlists': { mode: 'aware', why: 'playlists and their items filtered (routes/playlists.js loadPlaylistAccess)' },
   // PUBLIC_ROUTERS
   '/api/devices': { mode: 'refused', why: 'screens, and the playlist and content each one plays' },
+  '/api/my-screens': { mode: 'aware', why: 'the granted screens: list, and which of their playlists plays (routes/my-screens.js)' },
   '/api/assignments': { mode: 'refused', why: 'what plays on a screen: playlist and content ids' },
   '/api/layouts': { mode: 'refused', why: 'layouts are not a scoped kind yet; deleting one rewrites playlists' },
   '/api/widgets': { mode: 'refused', why: 'widgets are not a scoped kind yet; their config names content' },
@@ -217,7 +220,8 @@ function missingSchema(e) { return /no such (table|column)/i.test(String(e && e.
 /**
  * null when this person is not limited in this workspace; otherwise
  * { workspaceId, folders: Set (granted folders and every folder below them), anchors: Set (the granted
- *   folders themselves), playlists: Set, decks: Set }.
+ *   folders themselves), playlists: Set, decks: Set,
+ *   screens: Set }.
  */
 function scopeForUser(db, userId, role, workspaceId) {
   if (!userId || !workspaceId) return null;
@@ -241,7 +245,7 @@ function scopeForUser(db, userId, role, workspaceId) {
     throw e;
   }
   if (!groups.length) return null;
-  const scope = { workspaceId: ws.id, folders: new Set(), anchors: new Set(), playlists: new Set(), decks: new Set() };
+  const scope = { workspaceId: ws.id, folders: new Set(), anchors: new Set(), playlists: new Set(), decks: new Set(), screens: new Set() };
   let grants = [];
   // ⚠️ Fail closed: a limited group whose grants cannot be read reaches nothing.
   try {
@@ -273,6 +277,12 @@ function scopeForUser(db, userId, role, workspaceId) {
   if (deckIds.length) {
     for (const r of db.prepare('SELECT id FROM slide_decks WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?))').all(ws.id, JSON.stringify(deckIds))) {
       scope.decks.add(r.id);
+    }
+  }
+  const screenIds = grants.filter((g) => g.kind === 'screen').map((g) => g.resource_id);
+  if (screenIds.length) {
+    for (const r of db.prepare('SELECT id FROM devices WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?))').all(ws.id, JSON.stringify(screenIds))) {
+      scope.screens.add(r.id);
     }
   }
   return scope;
@@ -643,23 +653,24 @@ const NAMED_SQL = Object.freeze({
   content_folder: 'SELECT id, name FROM content_folders WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY name COLLATE NOCASE',
   playlist: 'SELECT id, name FROM playlists WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY name COLLATE NOCASE',
   slide_deck: 'SELECT id, name FROM slide_decks WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY name COLLATE NOCASE',
+  screen: 'SELECT id, name FROM devices WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY name COLLATE NOCASE',
 });
 
-/** Validates body.scope ({ mode, content_folders?, playlists?, slide_decks? }) for a group of this workspace. */
+/** Validates body.scope ({ mode, content_folders?, playlists?, slide_decks?, screens? }) for a group of this workspace. */
 function cleanScope(db, workspaceId, raw) {
   if (raw === undefined) return { value: undefined };
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'scope must be an object: { mode, content_folders, playlists, slide_decks }' };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'scope must be an object: { mode, content_folders, playlists, slide_decks, screens }' };
   if (!SCOPE_MODES.includes(raw.mode)) return { error: "scope.mode must be 'all' or 'limited'" };
-  const out = { mode: raw.mode, content_folders: [], playlists: [], slide_decks: [] };
+  const out = { mode: raw.mode, content_folders: [], playlists: [], slide_decks: [], screens: [] };
   for (const key of Object.keys(GRANT_KINDS)) {
     const list = raw[key] === undefined ? [] : raw[key];
     if (!Array.isArray(list) || list.some((x) => typeof x !== 'string' || !x || x.length > 64)) return { error: `scope.${key} must be a list of ids` };
     out[key] = [...new Set(list)];
   }
   const total = Object.keys(GRANT_KINDS).reduce((n, key) => n + out[key].length, 0);
-  if (total > MAX_GRANTS) return { error: `A group can reach at most ${MAX_GRANTS} folders, playlists and slide decks.` };
+  if (total > MAX_GRANTS) return { error: `A group can reach at most ${MAX_GRANTS} folders, playlists, slide decks and screens.` };
   if (out.mode === 'all' && total) {
-    return { error: "scope lists folders, playlists or slide decks only when scope.mode is 'limited'" };
+    return { error: "scope lists folders, playlists, slide decks or screens only when scope.mode is 'limited'" };
   }
   // Every id must be a folder or playlist of THIS workspace. Another workspace's id is the same 400
   // as an unknown one.
@@ -671,6 +682,8 @@ function cleanScope(db, workspaceId, raw) {
   if (out.playlists.some((id) => !pls.has(id))) return { error: 'scope.playlists must be playlists of this workspace' };
   const decks = known('slide_deck', out.slide_decks);
   if (out.slide_decks.some((id) => !decks.has(id))) return { error: 'scope.slide_decks must be slide decks of this workspace' };
+  const screens = known('screen', out.screens);
+  if (out.screens.some((id) => !screens.has(id))) return { error: 'scope.screens must be screens of this workspace' };
   return { value: out };
 }
 
@@ -681,10 +694,10 @@ function setScope(db, groupId, scope, byUser) {
   for (const [key, kind] of Object.entries(GRANT_KINDS)) for (const id of scope[key]) ins.run(groupId, kind, id, byUser || null);
 }
 
-/** A group's scope for the API: { mode, content_folders: [{ id, name }], playlists: [{ id, name }], slide_decks: [{ id, name }] }. Deleted grants are left out. */
+/** A group's scope for the API: { mode, content_folders: [{ id, name }], playlists: [{ id, name }], slide_decks: [{ id, name }], screens: [{ id, name }] }. Deleted grants are left out. */
 function groupScopeView(db, group) {
   const mode = group && group.scope_mode === 'limited' ? 'limited' : 'all';
-  const out = { mode, content_folders: [], playlists: [], slide_decks: [] };
+  const out = { mode, content_folders: [], playlists: [], slide_decks: [], screens: [] };
   if (mode !== 'limited') return out;
   let rows = [];
   try { rows = db.prepare('SELECT kind, resource_id FROM member_group_scopes WHERE group_id = ?').all(group.id); } catch (e) { if (!missingSchema(e)) throw e; }
@@ -692,6 +705,7 @@ function groupScopeView(db, group) {
   out.content_folders = db.prepare(NAMED_SQL.content_folder).all(group.workspace_id, ids('content_folder'));
   out.playlists = db.prepare(NAMED_SQL.playlist).all(group.workspace_id, ids('playlist'));
   out.slide_decks = db.prepare(NAMED_SQL.slide_deck).all(group.workspace_id, ids('slide_deck'));
+  out.screens = db.prepare(NAMED_SQL.screen).all(group.workspace_id, ids('screen'));
   return out;
 }
 
@@ -700,13 +714,14 @@ function describeScope(db, req, workspaceId) {
   const scope = scopeFor(db, req, workspaceId);
   if (!scope) return null;
   const list = (kind, set) => (set.size ? db.prepare(NAMED_SQL[kind]).all(workspaceId, JSON.stringify([...set])) : []);
-  return { content_folders: list('content_folder', scope.anchors), playlists: list('playlist', scope.playlists), slide_decks: list('slide_deck', scope.decks) };
+  return { content_folders: list('content_folder', scope.anchors), playlists: list('playlist', scope.playlists), slide_decks: list('slide_deck', scope.decks), screens: list('screen', scope.screens) };
 }
 
-/** Core page ids hidden for a scoped person: every page but SCOPE_PAGES, and Slides when no deck is granted. */
+/** Core page ids hidden for a scoped person: every page but SCOPE_PAGES, and Slides or Screens when none is granted. */
 function pagesHiddenByScope(corePageIds, scope) {
   const decks = !!(scope && scope.slide_decks && scope.slide_decks.length);
-  return corePageIds.filter((p) => !SCOPE_PAGES.includes(p) && !(decks && p === DECK_PAGE));
+  const screens = !!(scope && scope.screens && scope.screens.length);
+  return corePageIds.filter((p) => !SCOPE_PAGES.includes(p) && !(decks && p === DECK_PAGE) && !(screens && p === SCREEN_PAGE));
 }
 
 module.exports = {

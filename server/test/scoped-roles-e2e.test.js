@@ -613,6 +613,75 @@ test('slide decks: the granted one only, and nothing outside the scope gets in t
   assert.deepEqual((await mine('GET', '/api/slide-decks')).body, []);
 });
 
+test('screens: a granted screen plays a granted playlist, and that is all', async () => {
+  const mine = (m, u, b, who = U.editor) => api(m, u, b, who.jwt, A());
+  const missing = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const add = db.prepare(`INSERT INTO devices (id, name, status, workspace_id, user_id, device_token, client_type, platform, ip_address, created_at)
+                          VALUES (?, ?, 'online', ?, ?, ?, 'pi', 'Linux', '10.9.8.7', strftime('%s','now'))`);
+  add.run(other, 'Cafe screen', A(), U.owner.id, crypto.randomBytes(32).toString('hex'));
+  assert.equal((await api('POST', `/api/playlists/${P.cafe}/assign`, { device_id: U.device }, U.owner.jwt, A())).status, 200);
+  const scope = { mode: 'limited', content_folders: [F.lobby], playlists: [P.lobby] };
+  const set = (extra) => api('PUT', `/api/member-groups/${groupId}`, { scope: { ...scope, ...extra } }, U.owner.jwt, A());
+
+  // Nothing granted: an empty list, the Screens page hidden, and no screen to change.
+  assert.deepEqual((await mine('GET', '/api/my-screens')).body, []);
+  assert.ok((await mine('GET', '/api/auth/me')).body.hidden_pages.includes('dashboard'));
+  assert.equal((await mine('PUT', `/api/my-screens/${U.device}/playlist`, { playlist_id: P.lobby })).status, 404);
+  assert.equal((await set({ screens: [missing] })).status, 400);
+  const g = await set({ screens: [U.device] });
+  assert.deepEqual(g.body.scope.screens, [{ id: U.device, name: 'Lobby screen' }]);
+
+  const me = (await mine('GET', '/api/auth/me')).body;
+  assert.ok(!me.hidden_pages.includes('dashboard') && me.hidden_pages.includes('schedule'));
+  // Exactly these facts, and not the name of a playlist that is not theirs.
+  assert.deepEqual((await mine('GET', '/api/my-screens')).body,
+    [{ id: U.device, name: 'Lobby screen', online: false, playlist: null, plays_other: true, locked: null, scheduled: false }]);
+
+  // Any other screen, and any other playlist, answers like an unknown one.
+  for (const id of [other, missing]) assert.deepEqual(await mine('PUT', `/api/my-screens/${id}/playlist`, { playlist_id: P.lobby }), { status: 404, body: { error: 'Screen not found' } });
+  for (const id of [P.cafe, missing]) assert.deepEqual(await mine('PUT', `/api/my-screens/${U.device}/playlist`, { playlist_id: id }), { status: 404, body: { error: 'Playlist not found' } });
+  for (const bad of [undefined, null, 7, '', [P.lobby], { a: 1 }]) assert.equal((await mine('PUT', `/api/my-screens/${U.device}/playlist`, { playlist_id: bad })).status, 400);
+  const playing = (id) => db.prepare('SELECT playlist_id FROM devices WHERE id = ?').get(id).playlist_id;
+  assert.equal(playing(U.device), P.cafe, 'nothing was changed by the refused ones');
+  assert.equal((await mine('PUT', `/api/my-screens/${U.device}/playlist`, { playlist_id: P.lobby }, U.viewer)).status, 403, 'a viewer looks only');
+  assert.equal((await mine('GET', '/api/my-screens', undefined, U.viewer)).body.length, 1);
+
+  const ok = await mine('PUT', `/api/my-screens/${U.device}/playlist`, { playlist_id: P.lobby });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.playlist.id, P.lobby);
+  assert.equal(playing(U.device), P.lobby);
+  assert.equal(playing(other), null);
+
+  // The rest of the screen stays shut: details, commands, moves, schedules, pictures.
+  for (const [m, u, b] of [['GET', `/api/devices/${U.device}`], ['GET', '/api/devices'], ['POST', `/api/devices/${U.device}/command`, { type: 'reboot' }],
+    ['PUT', `/api/devices/${U.device}`, { name: 'x' }], ['DELETE', `/api/devices/${U.device}`], ['GET', `/api/devices/${U.device}/screenshot`],
+    ['POST', `/api/playlists/${P.lobby}/assign`, { device_id: U.device }]]) {
+    const r = await mine(m, u, b);
+    assert.equal(r.status, 403, `${m} ${u}`); assert.equal(r.body.code, 'scope_restricted');
+  }
+  // A video wall panel plays the wall's playlist, and head office's screen plays head office's.
+  db.pragma('foreign_keys = OFF');
+  db.prepare("UPDATE devices SET wall_id = 'w1' WHERE id = ?").run(U.device);
+  const wall = await mine('PUT', `/api/my-screens/${U.device}/playlist`, { playlist_id: P.lobby });
+  assert.equal(wall.status, 409); assert.equal(wall.body.code, 'scope_screen_wall');
+  db.prepare('UPDATE devices SET wall_id = NULL WHERE id = ?').run(U.device);
+  db.pragma('foreign_keys = ON');
+
+  // View only for the Screens area applies here too, and people who are not limited use /api/devices.
+  const ro = await api('POST', '/api/member-groups', { name: 'Look only', member_ids: [U.editor.id], readonly_pages: ['dashboard'] }, U.owner.jwt, A());
+  assert.equal(ro.status, 201, JSON.stringify(ro.body));
+  const held = await mine('PUT', `/api/my-screens/${U.device}/playlist`, { playlist_id: P.lobby });
+  assert.equal(held.status, 403); assert.equal(held.body.code, 'area_read_only');
+  assert.equal((await api('DELETE', `/api/member-groups/${ro.body.id}`, undefined, U.owner.jwt, A())).status, 200);
+  for (const who of [U.free, U.owner, U.admin]) assert.equal((await mine('GET', '/api/my-screens', undefined, who)).status, 404);
+  // An API token never reaches it: signed-in people only.
+  assert.equal((await api('GET', '/api/my-screens', undefined, U.editor.token)).status, 401);
+
+  assert.equal((await set({ screens: [] })).status, 200);
+  assert.deepEqual((await mine('GET', '/api/my-screens')).body, []);
+});
+
 test('every other router answers 403 scope_restricted, reads included', async () => {
   const urls = ['/api/devices', '/api/schedules', '/api/reports/plays', '/api/activity', '/api/widgets',
     '/api/library-folders/playlist', '/api/tokens', '/api/groups',

@@ -70,7 +70,8 @@ import { isPlatformAdmin, showOrgOverview } from './utils.js';
 import { initNavGroups } from './components/nav-groups.js';
 import { applyUiMode, isSimpleMode, setUiMode } from './components/ui-mode.js';
 import { hiddenPageForHash, hiddenPageForAddress, syncHiddenNav, mixerAvailable, homeHashFor } from './lib/hidden-pages.js';
-import { applyScopeClass } from './lib/scope-limits.js';
+import { applyScopeClass, hasMyScreens } from './lib/scope-limits.js';
+import * as myScreens from './views/my-screens.js';
 import * as simpleHome from './views/simple-home.js';
 import { installBrowserKey } from './lib/browser-key.js';
 import { syncReadonlyBanner, installReadonlyToast } from './components/readonly-banner.js';
@@ -273,6 +274,9 @@ function consumePendingInviteToast() {
   } catch {}
 }
 
+// #1192: the Screens page; the small one for a person limited to some screens.
+const screensView = () => (hasMyScreens(getCurrentUser()) ? myScreens : dashboard);
+
 // Map nav-link data-view to its translation key.
 const NAV_LABEL_KEYS = {
   dashboard: 'nav.displays',
@@ -416,6 +420,9 @@ async function refreshCurrentUser() {
     // #945: a plugin page opened before /me said plugins are on (first load after sign-in) fell
     // through to the home page. Now that it has said so, show the page that was asked for.
     if (hash.startsWith('#/plugins/') && pluginPagesEnabled(fresh) && !selectedRemoteOrg() && currentView !== pluginPage) route();
+    // #1192: and the Screens page, drawn before /me said whether this person is limited to some screens.
+    // A reload for the reason given below: the full page may still be loading and would draw over it.
+    else if ((currentView === dashboard || currentView === myScreens) && currentView !== screensView()) window.location.reload();
     // #1069: and a hidden page opened from a cached account that did not know it was hidden yet.
     // That includes the Broadcast home: #/ IS the mixer desk there, and hiddenPageForHash('#/') is
     // null, so a desk still showing once /me says the mixer is gone is sent to the normal home.
@@ -849,17 +856,17 @@ function route() {
     mixer.render(app);
   } else if ((hash === '#/mixer' || hash.startsWith('#/mixer/')) && !document.documentElement.classList.contains('has-broadcast')) {
     // The mixer is for self-hosted instances; anywhere else its address is just the home page.
-    currentView = dashboard;
-    dashboard.render(app);
+    currentView = screensView();
+    currentView.render(app);
   } else if (hash === '#/mixer' || hash.startsWith('#/mixer/')) {
     currentView = mixer;
     mixer.render(app, hash.split('/')[2] || 'desk');
   } else if (hash === '#/screens') {
-    currentView = dashboard;
-    dashboard.render(app);
+    currentView = screensView();
+    currentView.render(app);
   } else if (hash === '#/' || hash === '#' || hash === '') {
-    currentView = dashboard;
-    dashboard.render(app);
+    currentView = screensView();
+    currentView.render(app);
   } else if (hash.startsWith('#/device/')) {
     const deviceId = hash.split('#/device/')[1].split('/')[0];
     currentView = deviceDetail;
@@ -1064,15 +1071,15 @@ function route() {
     // — the back button skips over it instead of looping back into the guard.
     if (getCurrentUser()?.hide_billing) {
       history.replaceState(null, '', window.location.pathname + '#/');
-      currentView = dashboard;
-      dashboard.render(app);
+      currentView = screensView();
+      currentView.render(app);
     } else {
       currentView = billing;
       billing.render(app);
     }
   } else {
-    currentView = dashboard;
-    dashboard.render(app);
+    currentView = screensView();
+    currentView.render(app);
   }
 }
 

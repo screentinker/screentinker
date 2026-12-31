@@ -7,7 +7,8 @@
  *
  * What a limited person can do: content in their folders (upload, remote URL, YouTube, live stream,
  * hold, edit, delete), the items of their playlists (add content, reorder, edit, publish), the slides
- * of their decks (edit, publish), and the reviews and history of all three. What
+ * of their decks (edit, publish), and the reviews and history of all three, and choosing which of their playlists plays on
+ * their screens (views/my-screens.js). What
  * they cannot: create or delete playlists or decks, change a playlist's layout, smart rules, lock or screens,
  * add widgets, slides, kiosk pages, nested playlists, layout items or slots, and every other area
  * (screens, schedules, slides, widgets, requests, imports from other systems, cameras, Canva, stock,
@@ -19,7 +20,12 @@ export function isScopeLimited(user) {
   return !!(user && user.scope && typeof user.scope === 'object');
 }
 
-/** The same for the signed-in account as cached by app.js (localStorage 'user'). Never throws. */
+/** Limited, with screens granted: the Screens page is the small one (views/my-screens.js). */
+export function hasMyScreens(user) {
+  return isScopeLimited(user) && Array.isArray(user.scope.screens) && user.scope.screens.length > 0;
+}
+
+/** isScopeLimited for the signed-in account as cached by app.js (localStorage 'user'). Never throws. */
 export function isScopeLimitedNow() {
   try { return isScopeLimited(JSON.parse(localStorage.getItem('user') || 'null')); } catch { return false; }
 }
@@ -88,7 +94,7 @@ export function pickerTabAllowed(user, tab) {
  */
 const REFUSED_ADDRESSES = ['#/add-screen', '#/simple/change', '#/simple/share', '#/simple/sign', '#/simple/ai-setup',
   '#/simple/brand', '#/simple/news', '#/simple/requests', '#/simple/import', '#/simple/team', '#/migrate',
-  '#/signs', '#/ai-setup', '#/translate'];
+  '#/signs', '#/ai-setup', '#/translate', '#/device'];
 export function scopeRefusesAddress(user, hash) {
   if (!isScopeLimited(user)) return false;
   const h = String(hash || '');
