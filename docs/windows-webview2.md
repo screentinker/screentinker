@@ -1,8 +1,8 @@
 # WebView2 for web content on the native Windows player (#1281)
 
-Status: **built, opt-in, off by default, not yet run on Windows.** Every part that does not need
-Windows is unit-tested on Linux (below). The COM calls themselves, the window and the codecs have
-not been seen working on a Windows machine; the test script at the end is for the Windows VM.
+Status: **built, opt-in, off by default.** Every part that does not need Windows is unit-tested on
+Linux (below). Seen on a Windows 11 VM (no GPU, no sound card) on 2026-12-30; what was and was not
+looked at is under "Tested, and not".
 
 ## Why
 
@@ -99,11 +99,13 @@ Any of these leaves `usable` false for the rest of the session (or until the swi
 and on), logs one line to the device log, and puts an item that was showing back in QtWebEngine:
 no comtypes or not Windows, no `WebView2Loader.dll`, no runtime, a COM error or a failed creation,
 no answer within 20 s, the runtime's own probe saying no H.264 (a Windows "N" edition without the
-Media Feature Pack), or a browser process that died (`ProcessFailed`). A single page that fails to
+Media Feature Pack). A browser process that died (`ProcessFailed`) does the same, but WebView2 is
+started again after 10 s, then 1, 5 and every 30 minutes, and takes the item on screen back when it
+works; helper processes WebView2 repairs itself (kinds 4 to 6) change nothing. A single page that fails to
 load goes back to QtWebEngine (which retries it with its own back-off) while WebView2 stays usable
 for the next item; that item is not offered to WebView2 again until the next playlist. A rotation of
 the screen or a picture-in-picture appearing hands the current page back as well (and the item goes
-back to WebView2 at its next showing once that has passed).
+back to WebView2 as soon as that has passed).
 
 ### Capability
 
@@ -199,9 +201,24 @@ Tested on Linux (`native/tests/test_webview2.py`, `server/test/webview2-setting.
   (offscreen) follows the player window, is owned by it and never takes focus;
 - the server: column, payload only when on, route, activity log, dashboard toggle, never copied.
 
-**Not tested (needs Windows):** loading `WebView2Loader.dll`, every COM call and callback, the
-owned window's z-order and focus, H.264 playback, YouTube's acceptance of the served page's origin,
-the screenshot path, the installer build (`build.ps1` SDK download, the `--check`, the bundled DLL).
+Seen on a Windows 11 VM on 2026-12-30 (installer built from this code, a YouTube live stream, a bundle
+that embeds one, an MP4 and a slide in a playlist; step numbers from the script below):
+
+- the loader, the COM calls, H.264 and the live stream (1, 3, 3a, 4 without sound), the bundle (5);
+- the whole playlist turning for several rounds from a cold start, photographed every 3 s: no black
+  web item, nothing left over from the one before (6);
+- Identify covers the stream, which comes back after it; the dashboard's screenshot shows it (7, 8);
+- rotating to portrait and back (9), and killing WebView2's browser process (11): the item goes to
+  QtWebEngine and WebView2 has it again after 10 s.
+
+The VM found two faults no unit test could. A player started without the focus had the taskbar over
+the picture, because Windows shows it for a flashing taskbar button; and putting the player back on
+top with `SWP_NOOWNERZORDER` left the WebView2 window behind it, so web items were black. The player
+now checks whether a taskbar is over it at start and whenever the WebView2 window comes or goes.
+
+**Not looked at on Windows:** a real graphics card (hardware video overlays), sound, the settings menu
+and a screen share over the stream (7), zones (10), a missing loader DLL (12), the config and
+environment overrides (13), two monitors (14), and a run of several hours (15).
 
 ## Windows VM test script
 

@@ -377,7 +377,7 @@ def make_host(tmp_path, backend=None, factory=None):
                           window_factory=lambda st: win)
     start_t, ready_t, settle_t = timers
     return types.SimpleNamespace(host=host, be=be, win=win, states=states, start_t=start_t, ready_t=ready_t,
-                                 settle_t=settle_t, stage=stage)
+                                 settle_t=settle_t, stage=stage, timers=timers)
 
 
 def ready(t, probe=PROBE_YES):
@@ -516,12 +516,57 @@ def test_a_page_that_fails_goes_back_but_webview2_stays(tmp_path):
     assert t.host.usable
 
 
-def test_a_dead_browser_process_falls_back_for_the_session(tmp_path):
-    t = ready(make_host(tmp_path))
+def test_a_dead_browser_process_falls_back_and_is_started_again(tmp_path):
+    made = []
+
+    def factory():
+        made.append(FakeBackend())
+        return made[-1]
+    t = make_host(tmp_path, factory=factory)
+    t.host.set_wanted(True)
+
+    def come_up():
+        made[-1].on_done(True, "")
+        made[-1].on_navigation(True, 0)
+        made[-1].exec_cb(PROBE_YES)
+    come_up()
     _, got = _load(t)
-    t.be.on_process_failed(0)
+    made[-1].on_process_failed(0)
     assert got["failed"] and got["failed"][0][0] == "t1"
     assert t.host.state == H.FAILED and not t.host.usable
+    assert t.timers[-1].active and t.timers[-1].ms == H.RETRY_MS[0]
+    t.timers[-1].fire()
+    assert len(made) == 2 and t.host.state == H.STARTING
+    made[-1].on_done(False, "no runtime now")              # a start that fails after a crash: again, later
+    assert t.timers[-1].active and t.timers[-1].ms == H.RETRY_MS[1]
+    t.timers[-1].fire()
+    come_up()
+    assert t.host.usable
+    for ms in H.RETRY_MS[2:] + (H.RETRY_MS[-1],) * 2:      # it keeps dying: less often, never given up
+        made[-1].on_process_failed(1)
+        assert t.timers[-1].ms == ms
+        t.timers[-1].fire()
+        come_up()
+    t.host._ready_at -= H.STEADY_S + 1                     # it worked for an hour: soon again
+    made[-1].on_process_failed(0)
+    assert t.timers[-1].ms == H.RETRY_MS[0]
+    t.host.set_wanted(False)
+    assert not t.timers[-1].active and t.host.state == H.OFF, "switched off: not started again"
+
+
+def test_a_helper_process_webview2_repairs_itself_changes_nothing(tmp_path):
+    t = ready(make_host(tmp_path))
+    _, got = _load(t)
+    for kind in H.SELF_REPAIRED:
+        t.be.on_process_failed(kind)
+    assert t.host.usable and not got["failed"]
+
+
+def test_a_start_that_never_worked_is_not_tried_again(tmp_path):
+    t = make_host(tmp_path)
+    t.host.set_wanted(True)
+    t.be.on_done(False, "no runtime")
+    assert t.host.state == H.FAILED and len(t.timers) == 3
 
 
 def test_switching_off_hands_the_item_back(tmp_path):
@@ -948,6 +993,21 @@ def test_the_switch_turned_off_puts_the_item_back_in_qtwebengine(tmp_path, monke
     assert not t.e._wv2_refused
 
 
+def test_turned_back_upright_the_item_returns_to_webview2(tmp_path, monkeypatch):
+    from screentinker_native.app import App
+    t = _system(tmp_path, monkeypatch)
+    t.e.on_payload(_payload(True), from_cache=True)
+    _become_ready(t)
+    _kinds(t)
+    t.app.stage.rotation = 90
+    t.host.drop("the screen was rotated")
+    App._web_engine_handover(t.app)
+    assert [k for k, _ in _kinds(t)] == ["youtube"], "not while it is turned"
+    t.app.stage.rotation = 0
+    App._web_engine_handover(t.app)
+    assert [k for k, _ in _kinds(t)] == ["external"] and t.host.is_current(t.e.main_token)
+
+
 def test_handover_leaves_items_webview2_may_not_take(tmp_path, monkeypatch):
     t = _system(tmp_path, monkeypatch)
     t.e.on_payload(_payload(True), from_cache=True)
@@ -955,3 +1015,78 @@ def test_handover_leaves_items_webview2_may_not_take(tmp_path, monkeypatch):
     _kinds(t)
     _become_ready(t)
     assert _kinds(t) == [] and t.host.current is None
+
+
+def _back_on_top_with(above, monkeypatch=None):
+    """display.back_on_top with a pretend user32: `above` lists the window classes over ours."""
+    import ast
+    import ctypes
+    import pathlib
+    import types
+    src = (pathlib.Path(__file__).parent.parent / "screentinker_native/platform/windows/display.py").read_text(encoding="utf-8")
+    parts = [n for n in ast.parse(src).body if getattr(n, "name", "") in ("_taskbar_over", "_FlashInfo", "back_on_top")]
+    assert len(parts) == 3
+    calls = []
+
+    class F:
+        def __init__(self, f):
+            self.f = f
+
+        def __call__(self, *a):
+            return self.f(*a)
+
+    def class_name(h, buf, n):
+        buf.value = above[h - 101][0]
+        return 1
+
+    user32 = types.SimpleNamespace(
+        GetWindow=F(lambda h, cmd: (101 if h == 5 else h + 1) if (0 if h == 5 else h - 100) < len(above) else None),
+        GetClassNameW=F(class_name), IsWindowVisible=F(lambda h: above[h - 101][1]),
+        FlashWindowEx=F(lambda p: calls.append("flash off") or 1),
+        SetWindowPos=F(lambda h, after, x, y, w, c, flags: calls.append((h, ctypes.c_ssize_t(after.value).value, flags)) or 1))
+    ns = {"ctypes": ctypes, "_user32": user32}
+    exec(compile(ast.Module(parts, []), "display.py", "exec"), ns)
+    return ns["back_on_top"](5), calls
+
+
+def test_back_on_top_only_when_the_taskbar_is_over_the_player():
+    assert _back_on_top_with([]) == (False, [])
+    assert _back_on_top_with([("Qt683QWindowToolSaveBits", 1)]) == (False, []), "its own web window is no reason"
+    assert _back_on_top_with([("Shell_TrayWnd", 0)]) == (False, []), "a hidden taskbar neither"
+    for bar in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+        done, calls = _back_on_top_with([("Qt683QWindowToolSaveBits", 1), (bar, 1)])
+        assert done and calls[0] == "flash off"
+        assert [(h, after) for h, after, _ in calls[1:]] == [(5, -2), (5, -1)]
+        # SWP_NOOWNERZORDER (0x0200) leaves the web window behind: every WebView2 item is black (seen on Windows 11).
+        assert all(flags & 0x0010 and not flags & 0x0200 for _, _, flags in calls[1:]), "no focus taken, owned windows move too"
+
+
+def test_the_player_hears_when_the_web_window_comes_and_goes():
+    """Windows can put the taskbar over the player at that moment (app._start_web_engine_host)."""
+    from screentinker_native.ui import webview2_host as H
+    seen = []
+
+    class W:
+        def show(self):
+            seen.append("show")
+
+        def hide(self):
+            seen.append("hide")
+
+        def follow_stage(self):
+            return 10, 10
+
+    class B:
+        def __getattr__(self, name):
+            return lambda *a: None
+
+    host = H.WebView2Host.__new__(H.WebView2Host)
+    host.window, host.backend, host.state, host.stage = W(), B(), H.READY, None
+    host.shown, host.covered, host.current, host.on_screen = True, False, {"spec": {}}, False
+    host.on_window_change = lambda: seen.append("changed")
+    host._apply_visibility()
+    host._apply_visibility()
+    host.shown = False
+    host._apply_visibility()
+    host._apply_visibility()
+    assert seen == ["show", "changed", "show", "hide", "changed", "hide"]
