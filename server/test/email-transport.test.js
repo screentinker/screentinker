@@ -191,3 +191,10 @@ test('cc threads into both transport payloads', () => {
   assert.ok(!('cc' in mod.buildSmtpMessage('to@x.com', 'S', 'b', '<p>b</p>')));
   assert.ok(!('ccRecipients' in mod.buildGraphPayload('to@x.com', 'S', '<p>b</p>')));
 });
+
+test('a sender without any address is named as missing at startup', () => {
+  const { mod } = loadEmail({ ...SMTP_OK, SMTP_USER: 'apikey', SMTP_PASSWORD: 'p', SMTP_FROM: 'ScreenTinker' });
+  const es = mod.emailConfigStatus();
+  assert.equal(es.configured, false); assert.equal(es.partiallyConfigured, true);
+  assert.match(es.missing.join(), /SMTP_FROM \(a full email address/);
+});

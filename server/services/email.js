@@ -46,7 +46,7 @@ function smtpMissing() {
   const missing = [];
   if (!config.smtpHost) missing.push('SMTP_HOST');
   if (!config.smtpPort) missing.push('SMTP_PORT');
-  if (!smtpFromAddress()) missing.push('SMTP_FROM (or SMTP_USER)');
+  if (!smtpFromAddress()) missing.push('SMTP_FROM (a full email address; or SMTP_USER, when that is one)');
   if (config.smtpUser && !config.smtpPassword) missing.push('SMTP_PASSWORD');
   return missing;
 }
@@ -161,14 +161,41 @@ function buildGraphPayload(to, subject, html, fromName, cc, bcc) {
 
 // ─────────────────────────── SMTP (nodemailer) ───────────────────────────
 
-// Parse the bare address out of SMTP_FROM ("Name <a@b.com>" or "a@b.com");
-// fall back to SMTP_USER when SMTP_FROM has no usable address.
+const FULL_ADDRESS = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+$|^[^\s@<>"(),;:]+@\[[^\s@<>\[\]]+\]$/;
+
+/*
+ * The sender as { name, address }, or null without one.
+ *
+ * nodemailer 11 refuses the whole message when the sender is not exactly an address, where 10 guessed.
+ * A setting that has worked for years must not stop password resets, so what people really have in SMTP_FROM is
+ * read here: the value in quotes (docker keeps the quotes of an env file), a name before or after the address
+ * without < >, or only a name (then the address is SMTP_USER).
+ */
+function smtpSender() {
+  let from = String(config.smtpFrom || '').trim();
+  const quoted = /^(["'])(.*)\1$/.exec(from);
+  if (quoted && !quoted[2].includes(quoted[1])) from = quoted[2].trim();
+  const user = String(config.smtpUser || '').trim();
+  let name = from, address = '';
+  const angle = /^([^<>]*)<([^<>]*)>?[\s;,]*$/.exec(from);
+  if (angle) [, name, address] = angle;
+  else {
+    const words = from.split(/\s+/);
+    const at = words.filter((w) => w.includes('@'));
+    if (at.length === 1) { address = at[0].replace(/^["']+|["';,]+$/g, ''); name = words.filter((w) => w !== at[0]).join(' '); }
+  }
+  address = address.trim();
+  if (!FULL_ADDRESS.test(address)) {
+    if (!FULL_ADDRESS.test(user)) return null;
+    address = user;
+  }
+  name = name.trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+  return { name: name.includes('@') ? '' : name, address };
+}
+
 function smtpFromAddress() {
-  const from = config.smtpFrom || '';
-  const m = /<([^>]+)>/.exec(from);
-  if (m) return m[1].trim();
-  if (from.includes('@')) return from.trim();
-  return (config.smtpUser || '').trim();
+  const sender = smtpSender();
+  return sender ? sender.address : '';
 }
 
 function getSmtpTransporter() {
@@ -185,11 +212,13 @@ function getSmtpTransporter() {
 }
 
 // Pure message builder (exported for tests). fromName overrides the display name
-// while keeping the configured From address; otherwise SMTP_FROM is used verbatim.
+// while keeping the configured From address; otherwise SMTP_FROM is used, as smtpSender() reads it.
 function buildSmtpMessage(to, subject, text, html, fromName, headers, cc, bcc) {
-  const from = fromName
-    ? { name: fromName, address: smtpFromAddress() }
-    : (config.smtpFrom || smtpFromAddress());
+  const sender = smtpSender() || { name: '', address: '' };
+  const name = fromName || sender.name;
+  // "Name <address>" and a bare address go out as written.
+  const asWritten = !fromName && (config.smtpFrom === sender.address || (/^[^"<>@]*<[^<>]+>$/.test(config.smtpFrom) && config.smtpFrom.endsWith(`<${sender.address}>`)));
+  const from = asWritten ? config.smtpFrom : name ? { name, address: sender.address } : sender.address;
   const msg = { from, to, subject, html };
   const ccList = (Array.isArray(cc) ? cc : (cc ? [cc] : [])).filter(Boolean);
   const bccList = (Array.isArray(bcc) ? bcc : (bcc ? [bcc] : [])).filter(Boolean);
@@ -308,4 +337,5 @@ module.exports = {
   buildSmtpMessage,
   buildGraphPayload,
   smtpFromAddress,
+  smtpSender,
 };

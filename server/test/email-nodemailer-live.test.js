@@ -9,7 +9,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const net = require('node:net');
 const nodemailer = require('nodemailer');
-const { buildSmtpMessage } = require('../services/email');
+process.env.SMTP_FROM = 'ScreenTinker <noreply@example.com>';
+const config = require('../config');
+const { buildSmtpMessage, smtpSender } = require('../services/email');
 
 // A minimal SMTP server that answers enough of the protocol to accept one message and
 // records the conversation, so assertions can be made about what went over the wire.
@@ -90,5 +92,50 @@ test('buildSmtpMessage output is something the installed nodemailer can send', a
     transporter.close();
   } finally {
     srv.close();
+  }
+});
+
+test('every way people write SMTP_FROM still sends, from the right address', async () => {
+  const { srv, port, seen } = await startFakeSmtp();
+  const before = [config.smtpFrom, config.smtpUser];
+  const transporter = nodemailer.createTransport({ host: '127.0.0.1', port, secure: false, tls: { rejectUnauthorized: false } });
+  try {
+    for (const [from, user, address, name] of [
+      ['a@b.com', '', 'a@b.com', ''],
+      ['<a@b.com>', '', 'a@b.com', ''],
+      ['Lobby <a@b.com>', '', 'a@b.com', 'Lobby'],
+      ['Lobby <a@b.com', '', 'a@b.com', 'Lobby'],
+      ['"Lobby, Main" <a@b.com>', '', 'a@b.com', 'Lobby, Main'],
+      ['Lobby, Main <a@b.com>', '', 'a@b.com', 'Lobby, Main'],
+      ['Lobby (TV) <a@b.com>', '', 'a@b.com', 'Lobby (TV)'],
+      ['"a@b.com"', '', 'a@b.com', ''],                     // quotes kept from a docker env file
+      ["'a@b.com'", '', 'a@b.com', ''],
+      ['"Lobby <a@b.com>"', '', 'a@b.com', 'Lobby'],
+      ['Lobby a@b.com', '', 'a@b.com', 'Lobby'],
+      ['a@b.com Lobby', '', 'a@b.com', 'Lobby'],
+      ['a@b.com;', '', 'a@b.com', ''],
+      ['a@b.com <c@d.com>', '', 'c@d.com', ''],
+      ['noreply@localhost', '', 'noreply@localhost', ''],
+      ['noreply@[127.0.0.1]', '', 'noreply@[127.0.0.1]', ''],
+      ['Lobby', 'u@e.com', 'u@e.com', 'Lobby'],             // only a name
+      ['', 'u@e.com', 'u@e.com', ''],
+      ['x@y@b.com', 'u@e.com', 'u@e.com', ''],
+    ]) {
+      config.smtpFrom = from; config.smtpUser = user;
+      assert.deepEqual(smtpSender(), { name, address }, from);
+      for (const override of [undefined, 'Shop "One" <x>']) {
+        seen.commands.length = 0; seen.data = '';
+        await transporter.sendMail(buildSmtpMessage('to@x.com', 'S', 't', '<p>h</p>', override));
+        assert.ok(seen.commands.some((c) => c.startsWith(`MAIL FROM:<${address}>`)), `${from}: ${seen.commands.join(' | ')}`);
+      }
+    }
+    // Nothing that is an address: said at startup, not found out at the first password reset.
+    for (const [from, user] of [['Lobby', ''], ['Lobby', 'apikey'], ['', 'apikey'], ['a@b.com c@d.com', '']]) {
+      config.smtpFrom = from; config.smtpUser = user;
+      assert.equal(smtpSender(), null, `${from}/${user}`);
+    }
+  } finally {
+    [config.smtpFrom, config.smtpUser] = before;
+    transporter.close(); srv.close();
   }
 });

@@ -40,7 +40,7 @@
     "minimatch": "^11.0.28",
     "multer": "^2.4.0",
     "node-ical": "^0.28.0",
-    "nodemailer": "^10.6.11",
+    "nodemailer": "^11.4.1",
     "omggif": "^1.0.10",
     "otplib": "^13.6.0",
     "qrcode": "^1.5.4",
