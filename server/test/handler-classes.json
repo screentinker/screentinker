@@ -375,6 +375,7 @@
   "POST /api/ai/generate-design",
   "POST /api/ai/generate-layered",
   "POST /api/ai/generate-slide",
+  "POST /api/ai/refine-slide",
   "POST /api/ai/hosted/generate",
   "DELETE /api/ai/jobs/:id",
   "POST /api/ai/private/starter",
