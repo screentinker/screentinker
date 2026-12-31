@@ -501,7 +501,7 @@ class ZoneManager(
                 // #624 play to end: the zone moves on when the video ends; its duration is only the
                 // fallback while the page has not reported the video's length. A one-item zone loops.
                 val toEnd = multi && a.optInt("play_to_end", 0) == 1
-                if (toEnd) webView.addJavascriptInterface(ZoneYoutubeBridge(zone.id, gen, System.currentTimeMillis(), advance), PlayToEnd.BRIDGE)
+                if (toEnd) webView.addJavascriptInterface(ZoneYoutubeBridge(zone.id, gen, System.currentTimeMillis(), durationMs, advance), PlayToEnd.BRIDGE)
                 // #129: initial mute from the per-item flag (was hardcoded mute=1). Live
                 // per-zone mute isn't wired (device:mute-changed targets the fullscreen item).
                 val html = com.remotedisplay.player.util.WebViewSupport.youtubeEmbedHtml(remoteUrl, isMuted, if (toEnd) gen.toLong() else null)
@@ -928,14 +928,14 @@ class ZoneManager(
      * while the zone still shows the item it was created for — the same generation check every other
      * zone callback makes.
      */
-    private inner class ZoneYoutubeBridge(val zoneId: String, val gen: Int, val startedAt: Long, val advance: () -> Unit) {
+    private inner class ZoneYoutubeBridge(val zoneId: String, val gen: Int, val startedAt: Long, val slotMs: Long, val advance: () -> Unit) {
         private fun current() = zoneGeneration[zoneId] == gen
 
         @android.webkit.JavascriptInterface
         fun duration(token: Long, sec: Double) {
             handler.post {
                 if (!current()) return@post
-                val ms = PlayToEnd.safetyMs(sec, System.currentTimeMillis() - startedAt) ?: return@post
+                val ms = PlayToEnd.safetyMs(sec, System.currentTimeMillis() - startedAt, slotMs) ?: return@post
                 cancelZoneRotation(zoneId)
                 scheduleZoneAdvance(zoneId, ms, advance)
             }

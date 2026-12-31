@@ -563,7 +563,7 @@ class PlaylistController:
         item = self.current_item
         if not self.plays_to_end(item):
             return
-        ms = PL.play_to_end_safety_ms(length_sec, _now_ms() - self.item_started_at)
+        ms = PL.play_to_end_safety_ms(length_sec, _now_ms() - self.item_started_at, slot_ms(item))
         if ms is not None:
             self._schedule_advance(ms)
 

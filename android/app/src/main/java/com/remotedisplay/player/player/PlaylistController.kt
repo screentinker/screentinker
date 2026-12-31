@@ -395,7 +395,7 @@ class PlaylistController(
     fun onYoutubeLength(lengthSec: Double) {
         val item = currentItem ?: return
         if (!playsToEnd(item)) return
-        val ms = PlayToEnd.safetyMs(lengthSec, System.currentTimeMillis() - itemStartedAt) ?: return
+        val ms = PlayToEnd.safetyMs(lengthSec, System.currentTimeMillis() - itemStartedAt, slotMs(item)) ?: return
         scheduleAdvance(ms)
     }
 
