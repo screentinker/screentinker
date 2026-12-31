@@ -770,6 +770,7 @@ router.post('/youtube', async (req, res) => {
     if (!dest.ok) return;
     const { url, name } = req.body;
     if (!url) return res.status(400).json({ error: 'url is required' });
+    if (typeof url !== 'string') return res.status(400).json({ error: 'Invalid YouTube URL' });
 
     // Extract YouTube video ID from various URL formats
     const videoId = extractYoutubeId(url);
@@ -782,7 +783,7 @@ router.post('/youtube', async (req, res) => {
     // without re-querying oEmbed on each loop (remote_url is the only signal players
     // get; the /shorts/ origin is otherwise lost after ingest). YouTube ignores the
     // unknown param, and players read the video id — not the full URL — for the embed.
-    let filename = name;
+    let filename = typeof name === 'string' ? name : '';
     let isVertical = /\/shorts\//i.test(url);
     try {
       const oembedRes = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`);
