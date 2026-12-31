@@ -1295,8 +1295,9 @@ async function createWallFromSelection() {
       grid_col: i % cols,
       grid_row: Math.floor(i / cols),
     }));
+    let saved;
     try {
-      await cui.withImpactAck((o) => api.setWallDevices(wall.id, placement, o));
+      saved = await cui.withImpactAck((o) => api.setWallDevices(wall.id, placement, o));
     } catch (e) {
       // Declined "I've checked these": the wall exists, empty — open it so the person can decide.
       if (!e.cancelled) throw e;
@@ -1306,6 +1307,7 @@ async function createWallFromSelection() {
     }
     selectedDeviceIds.clear();
     showToast(t('dashboard.wall.created'), 'success');
+    if (saved?.left_groups?.length) showToast(t('wall.toast.left_groups', { groups: saved.left_groups.join(', ') }), 'info');
     window.location.hash = `#/wall/${wall.id}`;
   } catch (e) {
     showToast(e.message, 'error');

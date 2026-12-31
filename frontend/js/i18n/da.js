@@ -12026,4 +12026,5 @@ export default {
   'enroll.revoke': 'Tilbagekald',
   'enroll.revoke_confirm': 'Tilbagekald denne tilmeldingsnøgle? Skærme, den allerede har tilføjet, bliver; ingen nye skærme kan bruge den.',
   'enroll.revoked_toast': 'Tilmeldingsnøgle tilbagekaldt',
+  'wall.toast.left_groups': "Skærme på en videovæg er ikke i nogen gruppe. De forlod: {groups}",
 };

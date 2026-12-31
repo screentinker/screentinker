@@ -12300,4 +12300,5 @@ export default {
   'enroll.revoke': 'Revogar',
   'enroll.revoke_confirm': 'Revogar esta chave de inscrição? As telas que ela já adicionou permanecem; nenhuma tela nova poderá usá-la.',
   'enroll.revoked_toast': 'Chave de inscrição revogada',
+  'wall.toast.left_groups': "As telas de um video wall não ficam em nenhum grupo. Grupos deixados: {groups}",
 };

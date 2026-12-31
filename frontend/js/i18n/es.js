@@ -12217,4 +12217,5 @@ export default {
   'enroll.revoke': 'Revocar',
   'enroll.revoke_confirm': '¿Revocar esta clave de inscripción? Las pantallas que ya añadió se quedan; ninguna pantalla nueva podrá usarla.',
   'enroll.revoked_toast': 'Clave de inscripción revocada',
+  'wall.toast.left_groups': "Las pantallas de un muro de video no pertenecen a ningún grupo. Han salido de: {groups}",
 };

@@ -12462,4 +12462,5 @@ export default {
   'enroll.revoke': 'Intrekken',
   'enroll.revoke_confirm': 'Deze registratiesleutel intrekken? Schermen die hij al heeft toegevoegd blijven; geen nieuw scherm kan hem gebruiken.',
   'enroll.revoked_toast': 'Registratiesleutel ingetrokken',
+  'wall.toast.left_groups': "Schermen op een videowall zitten in geen enkele groep. Verlaten: {groups}",
 };

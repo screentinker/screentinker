@@ -16419,4 +16419,5 @@ export default {
   'whatsnew.availability': 'التوفر:',
   'whatsnew.learn_more': 'معرفة المزيد',
   'whatsnew.also_new': 'أيضًا في هذا الإصدار',
+  'wall.toast.left_groups': "الشاشات في جدار الفيديو لا تنتمي إلى أي مجموعة. غادرت: {groups}",
 };

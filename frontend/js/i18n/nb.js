@@ -11997,4 +11997,5 @@ export default {
   'enroll.revoke': 'Tilbakekall',
   'enroll.revoke_confirm': 'Tilbakekalle denne registreringsnøkkelen? Skjermer den allerede har lagt til, blir værende; ingen nye skjermer kan bruke den.',
   'enroll.revoked_toast': 'Registreringsnøkkel tilbakekalt',
+  'wall.toast.left_groups': "Skjermer på en videovegg er ikke i noen gruppe. De forlot: {groups}",
 };

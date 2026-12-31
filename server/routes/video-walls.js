@@ -418,6 +418,10 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
   const incomingIds = new Set(devices.map(d => d.device_id));
   const removedIds = [...previousIds].filter(id => !incomingIds.has(id));
 
+  // Joining a wall takes a screen out of its groups (below); the answer names them, so the page can say so.
+  const leftGroups = devices.length ? db.prepare(`SELECT DISTINCT g.name FROM device_group_members m JOIN device_groups g ON g.id = m.group_id
+    WHERE m.device_id IN (${devices.map(() => '?').join(',')}) ORDER BY g.name`).all(...devices.map((d) => d.device_id)).map((g) => g.name) : [];
+
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM video_wall_devices WHERE wall_id = ?').run(req.params.id);
     db.prepare("UPDATE devices SET wall_id = NULL WHERE wall_id = ?").run(req.params.id);
@@ -485,7 +489,7 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
   // A screen that left the wall is eligible for dynamic groups again (lib/device-group-rules.js).
   for (const id of removedIds) require('../lib/device-group-rules').reconcileDeviceAsSystem(db, req.app.get('io'), id);
 
-  res.json(loadWallWithDevices(req.params.id));
+  res.json({ ...loadWallWithDevices(req.params.id), left_groups: leftGroups });
 });
 
 // Set wall content (legacy single-video path — kept for back-compat).

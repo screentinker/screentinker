@@ -12133,4 +12133,5 @@ export default {
   'enroll.revoke': 'Revoca',
   'enroll.revoke_confirm': 'Revocare questa chiave di registrazione? Gli schermi già aggiunti restano; nessun nuovo schermo potrà usarla.',
   'enroll.revoked_toast': 'Chiave di registrazione revocata',
+  'wall.toast.left_groups': "Gli schermi di un video wall non fanno parte di alcun gruppo. Gruppi lasciati: {groups}",
 };

@@ -12313,4 +12313,5 @@ export default {
   'browser_key.extra': "New in what you just saved, but not added by you ({n}): {names}. It reaches your screens only if you allow it.",
   'browser_key.allow': "Allow",
   'browser_key.failed': "This browser could not be registered ({error}). New content you add here will not reach your screens. Please tell your administrator.",
+  'wall.toast.left_groups': "Screens on a video wall are in no group. They left: {groups}",
 };

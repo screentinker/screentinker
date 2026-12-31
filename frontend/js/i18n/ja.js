@@ -12051,4 +12051,5 @@ export default {
   'enroll.revoke': '取り消し',
   'enroll.revoke_confirm': 'この登録キーを取り消しますか？追加済みの画面はそのまま残ります。新しい画面はこのキーを使えなくなります。',
   'enroll.revoked_toast': '登録キーを取り消しました',
+  'wall.toast.left_groups': "ビデオウォールの画面はグループに属しません。離脱したグループ: {groups}",
 };

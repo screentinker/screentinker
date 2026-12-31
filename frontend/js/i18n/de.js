@@ -12102,4 +12102,5 @@ export default {
   'enroll.revoke': 'Widerrufen',
   'enroll.revoke_confirm': 'Diesen Registrierungsschlüssel widerrufen? Bereits hinzugefügte Bildschirme bleiben; kein neuer Bildschirm kann ihn verwenden.',
   'enroll.revoked_toast': 'Registrierungsschlüssel widerrufen',
+  'wall.toast.left_groups': "Bildschirme einer Videowand sind in keiner Gruppe. Verlassen: {groups}",
 };

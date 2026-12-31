@@ -12381,4 +12381,5 @@ export default {
   'enroll.revoke': 'Unieważnij',
   'enroll.revoke_confirm': 'Unieważnić ten klucz rejestracji? Dodane już ekrany pozostaną; żaden nowy ekran nie będzie mógł go użyć.',
   'enroll.revoked_toast': 'Unieważniono klucz rejestracji',
+  'wall.toast.left_groups': "Ekrany na ścianie wideo nie należą do żadnej grupy. Opuszczone grupy: {groups}",
 };

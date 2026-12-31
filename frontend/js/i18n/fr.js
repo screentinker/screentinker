@@ -12051,4 +12051,5 @@ export default {
   'enroll.revoke': 'Révoquer',
   'enroll.revoke_confirm': 'Révoquer cette clé d’inscription ? Les écrans déjà ajoutés restent ; aucun nouvel écran ne pourra l’utiliser.',
   'enroll.revoked_toast': 'Clé d’inscription révoquée',
+  'wall.toast.left_groups': "Les écrans d’un mur vidéo ne font partie d’aucun groupe. Groupes quittés : {groups}",
 };

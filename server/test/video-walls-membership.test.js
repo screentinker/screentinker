@@ -157,3 +157,13 @@ test('the boot verifier lets exactly the wall-panel change through', () => {
   assert.equal(r.status, 'verified', JSON.stringify(r.changed));
   assert.equal(db.prepare('SELECT source FROM device_resolved_playlist WHERE device_id = ?').get('wm-q').source, 'wall');
 });
+
+test('placing a screen says which groups it left', async () => {
+  const wall = (await call('POST', '/api/walls', { name: 'Groups' })).json.id;
+  db.prepare("INSERT INTO device_groups (id, user_id, workspace_id, name) VALUES ('wm-g', ?, ?, 'Lobby screens')").run(U, WS);
+  db.prepare("INSERT INTO device_group_members (group_id, device_id) VALUES ('wm-g', 'wm-c')").run();
+  const put = () => call('PUT', `/api/walls/${wall}/devices`, { devices: [{ device_id: 'wm-c', grid_col: 0, grid_row: 0 }] });
+  assert.deepEqual((await put()).json.left_groups, ['Lobby screens']);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM device_group_members WHERE device_id = 'wm-c'").get().n, 0);
+  assert.deepEqual((await put()).json.left_groups, [], 'saving again has nothing to say');
+});
