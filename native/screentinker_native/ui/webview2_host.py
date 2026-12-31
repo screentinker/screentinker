@@ -82,6 +82,8 @@ class WebView2Host:
         self.window = None
         self.covered = False
         self.current = None         # {"token", "key", "spec", "on_ready", "on_event", "on_failed", "ready"}
+        self.on_screen = False                # the window is up now; on_window_change() tells the player
+        self.on_window_change = None
         self.shown = False          # the main Surface revealed the current item
         self._seq = 0
         self._probing = False
@@ -395,6 +397,11 @@ class WebView2Host:
             else:
                 self.backend.set_muted(True)
                 self.window.hide()
+            now = self.visible()
+            if now != self.on_screen:
+                self.on_screen = now
+                if self.on_window_change is not None:
+                    self.on_window_change()
         except Exception:
             log.debug("visibility change failed", exc_info=True)
 

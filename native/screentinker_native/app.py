@@ -341,9 +341,8 @@ class App:
     def _back_on_top(win):
         try:
             from .platform.windows import display
-            # Asked of Windows, not of Qt: win.isActive() is true for a window Windows refused the focus.
             if win.isVisible() and display.back_on_top(int(win.winId())):
-                log.info("window put back above the taskbar (Windows did not give it the focus)")
+                log.info("window put back above the taskbar (it was over the player)")
         except Exception as e:
             log.warning("could not put the window back on top: %s", e)
 
@@ -361,6 +360,9 @@ class App:
                                           log_remote=self.log_remote)
         self.webview2 = host
         self.stage.native_overlay = host
+        if sys.platform == "win32":
+            # When that window appears or goes, Windows can put the taskbar over the player again.
+            host.on_window_change = lambda: [QTimer.singleShot(ms, lambda: self._back_on_top(win)) for ms in (150, 1500)]
         self.stage._tell_overlay()        # the status card is up at start: covered from the beginning
         # The page is on screen only while its slot is the main surface's item, full screen and upright.
         self.stage.clearSurface.connect(lambda sid: host.hide() if sid == "main" else None)

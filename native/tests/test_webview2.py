@@ -1016,15 +1016,15 @@ def test_handover_leaves_items_webview2_may_not_take(tmp_path, monkeypatch):
     assert _kinds(t) == [] and t.host.current is None
 
 
-def test_back_on_top_takes_the_web_window_along(monkeypatch):
-    """Above the taskbar again: the windows the player owns move with it. With SWP_NOOWNERZORDER
-    (0x0200) they stay behind, and every WebView2 item is black (seen on Windows 11)."""
+def _back_on_top_with(above, monkeypatch=None):
+    """display.back_on_top with a pretend user32: `above` lists the window classes over ours."""
     import ast
     import ctypes
     import pathlib
     import types
     src = (pathlib.Path(__file__).parent.parent / "screentinker_native/platform/windows/display.py").read_text(encoding="utf-8")
-    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "back_on_top")
+    parts = [n for n in ast.parse(src).body if getattr(n, "name", "") in ("_taskbar_over", "_FlashInfo", "back_on_top")]
+    assert len(parts) == 3
     calls = []
 
     class F:
@@ -1034,11 +1034,58 @@ def test_back_on_top_takes_the_web_window_along(monkeypatch):
         def __call__(self, *a):
             return self.f(*a)
 
-    user32 = types.SimpleNamespace(GetForegroundWindow=F(lambda: 7),
-                                   SetWindowPos=F(lambda h, after, x, y, w, c, flags: calls.append((h, ctypes.c_ssize_t(after.value).value, flags)) or 1))
+    def class_name(h, buf, n):
+        buf.value = above[h - 101][0]
+        return 1
+
+    user32 = types.SimpleNamespace(
+        GetWindow=F(lambda h, cmd: (101 if h == 5 else h + 1) if (0 if h == 5 else h - 100) < len(above) else None),
+        GetClassNameW=F(class_name), IsWindowVisible=F(lambda h: above[h - 101][1]),
+        FlashWindowEx=F(lambda p: calls.append("flash off") or 1),
+        SetWindowPos=F(lambda h, after, x, y, w, c, flags: calls.append((h, ctypes.c_ssize_t(after.value).value, flags)) or 1))
     ns = {"ctypes": ctypes, "_user32": user32}
-    exec(compile(ast.Module([fn], []), "display.py", "exec"), ns)
-    assert ns["back_on_top"](7) is False and calls == [], "it has the focus: nothing to do"
-    assert ns["back_on_top"](5) is True
-    assert [(h, after) for h, after, _ in calls] == [(5, -2), (5, -1)]
-    assert all(flags & 0x0010 and not flags & 0x0200 for _, _, flags in calls), "no focus taken, owned windows move too"
+    exec(compile(ast.Module(parts, []), "display.py", "exec"), ns)
+    return ns["back_on_top"](5), calls
+
+
+def test_back_on_top_only_when_the_taskbar_is_over_the_player():
+    assert _back_on_top_with([]) == (False, [])
+    assert _back_on_top_with([("Qt683QWindowToolSaveBits", 1)]) == (False, []), "its own web window is no reason"
+    assert _back_on_top_with([("Shell_TrayWnd", 0)]) == (False, []), "a hidden taskbar neither"
+    for bar in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+        done, calls = _back_on_top_with([("Qt683QWindowToolSaveBits", 1), (bar, 1)])
+        assert done and calls[0] == "flash off"
+        assert [(h, after) for h, after, _ in calls[1:]] == [(5, -2), (5, -1)]
+        # SWP_NOOWNERZORDER (0x0200) leaves the web window behind: every WebView2 item is black (seen on Windows 11).
+        assert all(flags & 0x0010 and not flags & 0x0200 for _, _, flags in calls[1:]), "no focus taken, owned windows move too"
+
+
+def test_the_player_hears_when_the_web_window_comes_and_goes():
+    """Windows can put the taskbar over the player at that moment (app._start_web_engine_host)."""
+    from screentinker_native.ui import webview2_host as H
+    seen = []
+
+    class W:
+        def show(self):
+            seen.append("show")
+
+        def hide(self):
+            seen.append("hide")
+
+        def follow_stage(self):
+            return 10, 10
+
+    class B:
+        def __getattr__(self, name):
+            return lambda *a: None
+
+    host = H.WebView2Host.__new__(H.WebView2Host)
+    host.window, host.backend, host.state, host.stage = W(), B(), H.READY, None
+    host.shown, host.covered, host.current, host.on_screen = True, False, {"spec": {}}, False
+    host.on_window_change = lambda: seen.append("changed")
+    host._apply_visibility()
+    host._apply_visibility()
+    host.shown = False
+    host._apply_visibility()
+    host._apply_visibility()
+    assert seen == ["show", "changed", "show", "hide", "changed", "hide"]
