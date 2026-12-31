@@ -9,6 +9,11 @@
   as "a bit more" work, and so does a selected element with "make this red". It works with your own AI endpoint, smaller local
   models included, because the model only answers with a short list of changes. (#1342)
 
+### Fixed
+- **Android: an update left waiting at its install dialog no longer blocks the next one.** On a player that is not the
+  device owner, an update that once stayed at "Do you want to update this app?" kept every later attempt from being
+  confirmed automatically, so the screen never updated by itself. (#1376, thanks @AndyN7 for the logs that found it)
+
 ### Security
 
 - **ws 8.23.4** (GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525): without a login, someone

@@ -106,9 +106,11 @@ class UpdateChecker(private val context: Context) {
                     }
                     // Logcat only — NOT report(): these fire per attempt, and #139 keeps the
                     // device:log/dashboard channel to state transitions (enter-backoff, clear).
-                    // GHSA-rvxj 3.2: a final result closes the accessibility auto-confirm window.
-                    android.content.pm.PackageInstaller.STATUS_SUCCESS -> { OtaInstallWindow.disarm(); Log.i(TAG, "Update installed successfully") }
-                    else -> { OtaInstallWindow.disarm(); Log.w(TAG, "Install status: ${intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)}") }
+                    // GHSA-rvxj 3.2: a final result closes the accessibility auto-confirm window, but
+                    // only the result of the session that opened it (#1376: an abandoned leftover
+                    // session's INSTALL_FAILED_ABORTED closed the new session's window).
+                    android.content.pm.PackageInstaller.STATUS_SUCCESS -> { closeWindowFor(intent); Log.i(TAG, "Update installed successfully") }
+                    else -> { closeWindowFor(intent); Log.w(TAG, "Install status: ${intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)}") }
                 }
             }
         }
@@ -120,6 +122,11 @@ class UpdateChecker(private val context: Context) {
         }
         installReceiverRegistered = true
         installReceiver = receiver
+    }
+
+    private fun closeWindowFor(intent: Intent) {
+        val sid = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_SESSION_ID, OtaInstallWindow.NO_SESSION)
+        if (!OtaInstallWindow.disarmFor(sid)) Log.i(TAG, "Result of an earlier install session ($sid): auto-confirm stays open for the current one")
     }
 
     fun startPeriodicCheck() {
@@ -654,6 +661,8 @@ class UpdateChecker(private val context: Context) {
                     Log.i(TAG, "Silent install (device owner / delegated scope): USER_ACTION_NOT_REQUIRED")
                 }
                 sessionId = installer.createSession(params)
+                // Before commit: from here on only this session's result closes the auto-confirm window.
+                OtaInstallWindow.bindSession(sessionId)
                 val session = installer.openSession(sessionId)
 
                 apkFile.inputStream().use { input ->
