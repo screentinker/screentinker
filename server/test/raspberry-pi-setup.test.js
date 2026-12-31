@@ -367,9 +367,10 @@ test('native: the desktop autostart writes a log file (an autostart entry has no
   const launcher = fs.readFileSync(path.join(ROOT, 'native', 'packaging', 'linux', 'screentinker-pi'), 'utf8');
   const fn = launcher.match(/def cmd_autostart\(args\):\n([\s\S]*?)\n\ndef /);
   assert.ok(fn);
-  assert.match(fn[1], /player\.log/);
+  assert.match(launcher.match(/def open_log\(folder\):\n([\s\S]*?)\n\ndef /)[1], /player\.log/);
   assert.match(fn[1], /os\.dup2\(fd, 2\)/);
-  assert.ok(fn[1].indexOf('dup2') < fn[1].indexOf('cmd_run(args)'), 'redirect before exec');
+  assert.ok(fn[1].indexOf('dup2') < fn[1].indexOf('Minder('), 'redirect before any player starts');
+  assert.match(fn[1], /out = open_log\([\s\S]*stdout=out, stderr=out/, 'and each player writes to its own');
 });
 
 // Runs the native arm's REAL mode detection + kiosk cleanup against a fake root, with systemctl

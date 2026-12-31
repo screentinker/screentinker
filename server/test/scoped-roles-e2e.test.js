@@ -569,10 +569,16 @@ test('slide decks: the granted one only, and nothing outside the scope gets in t
     const x = await doc(); put(x);
     const r = await save(x);
     assert.equal(r.status, 404, String(put)); assert.deepEqual(r.body, NOT_FOUND);
+    // Nor can the unsaved deck be previewed with it.
+    const shown = await mine('POST', `/api/slide-decks/${mineId}/preview-session`, { doc: x });
+    assert.equal(shown.status, 404, String(put)); assert.deepEqual(shown.body, NOT_FOUND);
   }
+  assert.equal((await mine('POST', `/api/slide-decks/${mineId}/preview-session`, { doc: await doc() })).status, 201, 'their own deck can');
+  assert.equal((await mine('POST', `/api/slide-decks/${otherId}/preview-session`, {})).status, 404);
   // A data source shows workspace data they cannot open.
   d = await doc(); d.slides[1].fields.title = 'Sales {{ds:revenue.total}}';
   assert.equal((await save(d)).status, 403);
+  assert.equal((await mine('POST', `/api/slide-decks/${mineId}/preview-session`, { doc: d })).status, 403);
 
   // Publish works, and makes the deck's own playlist, which stays outside their reach.
   const pub = await mine('POST', `/api/slide-decks/${mineId}/publish`, {});

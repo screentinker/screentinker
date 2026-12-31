@@ -8,6 +8,7 @@ const { resourceAccess } = require('../lib/tenancy');
 const deckLib = require('../lib/slide-deck');
 const slideRender = require('../lib/slide-render');
 const slideLimits = require('../lib/slide-limits');
+const slidePreview = require('../lib/slide-preview');
 const rscope = require('../lib/resource-scope');
 
 /*
@@ -92,6 +93,22 @@ function refuseOversized(res, rawDoc) {
   if (!problem) return false;
   res.status(422).json(slideLimits.errorBody(problem));
   return true;
+}
+
+/*
+ * #1192: what a limited person adds to a slide must be theirs (lib/resource-scope.js deckDocRefusal), to
+ * save it and to preview it. The document as sent AND as it will be stored are both looked at.
+ */
+function refuseOutsideScope(req, res, deck, sent, clean) {
+  const scope = rscope.scopeFor(db, req, deck.workspace_id);
+  if (!scope) return false;
+  // The deck's own published slides count as already there: undo can bring a removed slide back.
+  let own = [];
+  try { own = JSON.parse(deck.published_widget_ids || '[]'); } catch (_) { own = []; }
+  const why = rscope.deckDocRefusal(db, scope, [parseDoc(deck), own], [sent, clean]);
+  if (why === 'content') res.status(404).json({ error: 'Content not found' });
+  else if (why) res.status(403).json(rscope.refusedBody());
+  return !!why;
 }
 
 /*
@@ -282,17 +299,7 @@ router.put('/:id', (req, res) => {
   if (req.body && req.body.doc !== undefined && refuseOversized(res, req.body.doc)) return;
   const doc = req.body && req.body.doc !== undefined
     ? deckLib.normalizeDeck(req.body.doc) : deckLib.normalizeDeck(parseDoc(deck));
-  // #1192: what a limited person adds to a slide must be theirs (lib/resource-scope.js deckDocRefusal).
-  // The document as sent AND as it will be stored are both looked at.
-  if (req.body && req.body.doc !== undefined) {
-    const scope = rscope.scopeFor(db, req, deck.workspace_id);
-    // The deck's own published slides count as already there: undo can bring a removed slide back.
-    let own = [];
-    try { own = JSON.parse(deck.published_widget_ids || '[]'); } catch (_) { own = []; }
-    const why = scope && rscope.deckDocRefusal(db, scope, [parseDoc(deck), own], [req.body.doc, doc]);
-    if (why === 'content') return res.status(404).json({ error: 'Content not found' });
-    if (why) return res.status(403).json(rscope.refusedBody());
-  }
+  if (req.body && req.body.doc !== undefined && refuseOutsideScope(req, res, deck, req.body.doc, doc)) return;
 
   const docJson = JSON.stringify(doc);
   // The revision check and the write are one statement: two saves that both passed the check above
@@ -382,6 +389,35 @@ function publishDeckNow(deck, req) {
   }
   return out;
 }
+
+/*
+ * #1344: play the deck as it is in the editor, without saving or publishing it (lib/slide-preview.js). Reading is enough: nothing
+ * is written. The player loads the payload with the session that asked for it; the id alone is not enough.
+ */
+router.post('/:id/preview-session', (req, res) => {
+  const deck = checkDeckAccess(req, res);
+  if (!deck) return;
+  const b = req.body || {}, doc = b.doc === undefined ? parseDoc(deck) : b.doc;
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return res.status(400).json({ error: 'doc must be a deck document', field: 'doc' });
+  if (refuseOversized(res, doc)) return;
+  if (refuseOutsideScope(req, res, deck, doc, deckLib.normalizeDeck(doc))) return;
+  try {
+    const out = slidePreview.create({ deck, doc, userId: req.user.id, aspect: typeof b.aspect === 'string' ? b.aspect : null });
+    res.status(201).json({ id: out.id, slides: out.slides, player_url: `/player?preview=1&deck_preview=${out.id}` });
+  } catch (e) {
+    console.error('[slide-deck] preview failed:', e && e.message);
+    res.status(500).json({ error: 'Could not preview this deck.' });
+  }
+});
+
+router.get('/preview-session/:sid/preview-payload', (req, res) => {
+  const s = slidePreview.get(String(req.params.sid));
+  if (!s || s.userId !== req.user.id) return res.status(410).json({ error: 'This preview has expired. Open it again.' });
+  req.params.id = s.deckId;
+  if (!checkDeckAccess(req, res)) return;
+  res.set('Cache-Control', 'no-store');
+  res.json(s.payload);
+});
 
 router.post('/:id/publish', (req, res) => {
   const deck = checkDeckAccess(req, res, true);

@@ -108,7 +108,7 @@ function entries(state = {}) {
       url: '/tizen/ScreenTinker.wgt',
       guide: '/guides/samsung-tv-digital-signage.html',
       available: !!wgt.exists,
-      version: wgt.version || null,
+      version: wgt.release || wgt.version || null,
       size: formatSize(wgt.size),
       absent: 'No signed .wgt is hosted on this instance. Open the web player in the panel’s Web Browser app instead (URL Launcher cannot open it).',
       fallback: '/player',

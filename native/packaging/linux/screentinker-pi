@@ -7,6 +7,9 @@
   screentinker-pi run                  start the player in the foreground (what the service runs)
   screentinker-pi status               show configuration and service state
   screentinker-pi unpair               forget this panel's pairing (as root, or as the player user)
+  screentinker-pi screens              which TV each player is on (desktop mode; one Pi can drive several)
+  screentinker-pi screens add [OUTPUT] [--main OUTPUT] | remove NAME                (as root)
+                                       one more player for one more TV, with its own pairing code
   screentinker-pi audience-addon install [--server URL] | remove | status          (as root)
                                        the OPTIONAL audience-counting add-on (OpenCV + face model,
                                        ~54 MB) from the configured server; off unless installed
@@ -19,10 +22,12 @@ Two run modes:
   lite     Pi OS Lite, no desktop: a system service draws straight to the display over KMS (eglfs)
            as the dedicated `screentinker` user. The recommended shape for signage.
   desktop  Pi OS with a desktop: the player starts full screen inside the desktop session of --user
-           (labwc / wayfire / X11), through /etc/xdg/autostart.
+           (labwc / wayfire / X11), through /etc/xdg/autostart, which also starts it again when it dies
+           and runs one more player for each further TV (`screens add`).
 """
 
 import argparse
+import fcntl
 import glob
 import hashlib
 import json
@@ -30,10 +35,13 @@ import os
 import pwd
 import re
 import shutil
+import signal
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 
@@ -287,6 +295,7 @@ def cmd_setup(args):
         print("⚠️  The dashboard's remote terminal runs as %s — if that user has sudo, so does the terminal." % user)
     else:
         cfg.pop("desktop_user", None)
+        save_cfg(cfg)       # before the service starts: it does not run while the saved mode is desktop
         sh("systemctl", "enable", SERVICE)
         sh("systemctl", "restart", SERVICE)
         print("Lite mode: the player runs as a system service on the display (screentinker-pi.service).")
@@ -321,27 +330,252 @@ def write_enroll_key(key, path=None, chown=os.chown, group=None):
     os.replace(tmp, path)
 
 
+# ------------------------------------------------------------------ desktop mode: one player per TV
+
+EXIT_BY_OPERATOR = 42      # app.py: somebody chose "Exit player" on the screen, so leave it closed
+MAX_SCREENS = 4
+OUTPUT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{1,31}$")          # HDMI-A-1, DSI-1
+SCREEN_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")            # app.py instance_name()
+
+
+def players(cfg):
+    """[(name, output)]: the first player ('' = the one a Pi always had; output None = where the
+    desktop puts it) and the further ones from `screens add`. Bad entries are left out."""
+    main = cfg.get("display")
+    out = [("", main if OUTPUT_RE.match(str(main or "")) else None)]
+    extra = cfg.get("screens")
+    for s in extra if isinstance(extra, list) else []:
+        name, output = (str(s.get("name") or ""), str(s.get("display") or "")) if isinstance(s, dict) else ("", "")
+        if SCREEN_NAME_RE.match(name) and OUTPUT_RE.match(output) and name not in [n for n, _ in out]:
+            out.append((name, output))
+    return out[:MAX_SCREENS]
+
+
+def outputs(base="/sys/class/drm"):
+    """{'HDMI-A-1': connected?} for every video output of this Pi."""
+    found = {}
+    for d in sorted(glob.glob(os.path.join(base, "card[0-9]*-*"))):
+        try:
+            with open(os.path.join(d, "status")) as f:
+                found[os.path.basename(d).split("-", 1)[1]] = f.read().strip() == "connected"
+        except OSError:
+            continue
+    return {n: c for n, c in found.items() if not n.startswith("Writeback")}
+
+
+def desktop_alive(env=None):
+    """Is the desktop these players draw on still there? After a log-out there is nothing to restart on."""
+    env = os.environ if env is None else env
+    path = None
+    if env.get("WAYLAND_DISPLAY"):
+        path = os.path.join(env.get("XDG_RUNTIME_DIR") or "", env["WAYLAND_DISPLAY"])
+    else:
+        m = re.match(r"^(?:unix)?:(\d+)", env.get("DISPLAY") or "")
+        if m:
+            path = "/tmp/.X11-unix/X" + m.group(1)
+    if path is None:
+        return bool(env.get("DISPLAY"))         # X on another machine: cannot tell, so assume it is
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(5)
+    try:
+        s.connect(path)
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+class Minder:
+    """Runs the desktop players and starts one again when it dies, which nothing did before (#1304: the
+    TV showed the desktop until somebody logged in again). Quick deaths back off, 3 s up to a minute."""
+
+    def __init__(self, spawn, wanted, alive=desktop_alive, now=time.monotonic, log=print):
+        self.spawn, self.wanted, self.alive, self.now, self.log = spawn, wanted, alive, now, log
+        self.running = {}      # (name, output) -> (process, started)
+        self.due = {}          # (name, output) -> (when, wait)
+        self.closed = set()    # names an operator closed; they come back at the next login
+
+    def step(self):
+        """One look around. False when there is nothing left to mind."""
+        want = self.wanted()
+        for who in [w for w in self.running if w not in want]:       # removed, or moved to another TV
+            self.stop_one(self.running.pop(who)[0])
+        self.due = {w: d for w, d in self.due.items() if w in want}
+        for who, (proc, started) in list(self.running.items()):
+            code = proc.poll()
+            if code is None:
+                continue
+            del self.running[who]
+            if code == EXIT_BY_OPERATOR:
+                self.log("player %s was closed from its menu: it starts again at the next login" % (who[0] or "1"))
+                self.closed.add(who[0])
+                continue
+            quick = self.now() - started < 60
+            wait = min(60, self.due[who][1] * 2) if quick and who in self.due else 3
+            self.log("player %s stopped (exit %s): starting it again in %d s" % (who[0] or "1", code, wait))
+            self.due[who] = (self.now() + wait, wait)
+        todo = [w for w in want if w not in self.running and w[0] not in self.closed
+                and self.now() >= self.due.get(w, (0, 0))[0]]
+        if todo and not self.alive():
+            self.log("the desktop is gone: stopping")
+            return False
+        for who in todo:
+            self.running[who] = (self.spawn(*who), self.now())
+        return any(w[0] not in self.closed for w in want)
+
+    @staticmethod
+    def stop_one(proc):
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+    def stop(self):
+        for proc, _ in self.running.values():
+            if proc.poll() is None:
+                proc.terminate()
+        for proc, _ in self.running.values():
+            self.stop_one(proc)
+        self.running = {}
+
+
+def open_log(folder):
+    """player.log in `folder`, for appending. An autostart entry has no journal: without a file, a
+    player that dies at login leaves no trace."""
+    try:
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "player.log")
+        if os.path.exists(path) and os.path.getsize(path) > 5_000_000:
+            os.replace(path, path + ".1")
+        return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    except OSError:
+        return None
+
+
 def cmd_autostart(args):
-    """Invoked by /etc/xdg/autostart in EVERY desktop session: start only for the configured user."""
+    """Invoked by /etc/xdg/autostart in EVERY desktop session: start only for the configured user, then
+    stay to mind the player(s) until the session ends."""
     cfg = load_cfg()
     me = pwd.getpwuid(os.getuid()).pw_name
     if cfg.get("mode") != "desktop" or cfg.get("desktop_user") != me:
         return 0
-    # An autostart entry has no journal: without a file, a player that dies at login leaves no trace.
     state = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), SERVICE)
+    rundir = os.environ.get("XDG_RUNTIME_DIR") or state
     try:
         os.makedirs(state, exist_ok=True)
-        path = os.path.join(state, "player.log")
-        if os.path.exists(path) and os.path.getsize(path) > 5_000_000:
-            os.replace(path, path + ".1")
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        lock = open(os.path.join(rundir, "screentinker-pi.lock"), "w")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("the player is already running in this desktop")
+        return 0
+    except OSError:
+        lock = None
+    fd = open_log(state)
+    if fd is not None:
         os.dup2(fd, 1)
         os.dup2(fd, 2)
         os.close(fd)
-    except OSError:
-        pass
-    args.rest = []
-    cmd_run(args)
+
+    def spawn(name, output):
+        env = dict(os.environ)
+        env.pop("ST_INSTANCE", None)
+        if name:
+            env["ST_INSTANCE"] = name
+        if output:
+            env["ST_DISPLAY"] = output       # not --display: Qt takes that for the X server on X11
+        out = open_log(os.path.join(state, "players", name) if name else state)
+        try:
+            return subprocess.Popen([sys.executable, os.path.abspath(__file__), "run"], env=env,
+                                    stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+        finally:
+            if out is not None:
+                os.close(out)
+
+    last = {"cfg": cfg}
+
+    def wanted():
+        # Read again each time, so `screens add` shows up without a new login. A file that cannot be
+        # read just now keeps what we had.
+        now = load_cfg()
+        if now.get("mode") == "desktop":
+            last["cfg"] = now
+        return players(last["cfg"])
+
+    minder = Minder(spawn, wanted, log=lambda m: print("%s minder: %s" % (time.strftime("%F %T"), m), flush=True))
+
+    def bye(*_):
+        raise SystemExit(0)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, bye)
+    try:
+        while minder.step():
+            time.sleep(2)
+    finally:
+        minder.stop()
+    return 0
+
+
+def cmd_service_allowed(args):
+    """ExecCondition of the Lite service. In desktop mode the player runs in the desktop session; the
+    service would bring up a second one with its own pairing code, fighting for the screen (#1304)."""
+    if load_cfg().get("mode") == "desktop":
+        print("this Pi is set up for desktop mode, so the service does not start a second player "
+              "(sudo screentinker-pi setup URL --mode lite changes that)")
+        return 1
+    return 0
+
+
+def cmd_screens(args, found=None):
+    cfg = load_cfg()
+    have = outputs() if found is None else found
+    action = args.action or "list"
+    if action == "list":
+        for name, output in players(cfg):
+            print("%-8s %s" % (name or "main", output or "(where the desktop puts it)"))
+        print("outputs: " + (", ".join("%s%s" % (n, "" if c else " (nothing connected)") for n, c in have.items()) or "none found"))
+        return 0
+    need_root()
+    if cfg.get("mode") != "desktop":
+        sys.exit("one Pi can drive more than one TV in desktop mode only (Pi OS with a desktop; "
+                 "sudo screentinker-pi setup URL --mode desktop)")
+    now = players(cfg)
+    if action == "remove":
+        if not args.name or args.name not in [n for n, _ in now if n]:
+            sys.exit("no such screen: %s (see screentinker-pi screens)" % (args.name or ""))
+        cfg["screens"] = [{"name": n, "display": o} for n, o in now if n and n != args.name]
+        save_cfg(cfg)
+        print("Removed. Its pairing stays on this Pi, so adding it again brings the same screen back.")
+        return 0
+    if len(now) >= MAX_SCREENS:
+        sys.exit("at most %d screens on one Pi" % MAX_SCREENS)
+    taken = {o for n, o in now if n}
+    free = [n for n, c in have.items() if c and n not in taken]
+    main = args.main or now[0][1]
+    output = args.name or next((n for n in free if n != (main or (free or [None])[0])), None)
+    if output is None:
+        sys.exit("found no second TV. Outputs: %s. Name one to add it anyway, e.g. screens add HDMI-A-2"
+                 % (", ".join("%s %s" % (n, "connected" if c else "not connected") for n, c in have.items()) or "none"))
+    main = main or next((n for n in free if n != output), None)
+    for o in (output, main):
+        if o and (not OUTPUT_RE.match(o) or (have and o not in have)):
+            sys.exit("no output called %s here. This Pi has: %s" % (o, ", ".join(have) or "none"))
+    if output == main or output in taken:
+        sys.exit("%s already has a player" % output)
+    if main is None:
+        sys.exit("cannot tell which output the first player should use; add --main OUTPUT")
+    names = [n for n, _ in now]
+    name = next(str(i) for i in range(2, 2 + MAX_SCREENS) if str(i) not in names)
+    cfg["display"] = main
+    cfg["screens"] = [{"name": n, "display": o} for n, o in now if n] + [{"name": name, "display": output}]
+    save_cfg(cfg)
+    print("Main player on %s, player %s on %s." % (main, name, output))
+    print("The new TV shows its own pairing code in a few seconds: add it in the dashboard like any screen.")
+    print("If it still shows the desktop after a minute, reboot the Pi.")
+    print("The wrong way round? sudo screentinker-pi screens remove %s, then screens add %s --main %s" % (name, main, output))
+    return 0
 
 
 def cmd_status(args):
@@ -657,6 +891,12 @@ def main():
                         "the panel adds itself to that workspace instead of showing a pairing code")
     sub.add_parser("run", help="start the player; any further options (--server, -v, --windowed) pass through")
     sub.add_parser("autostart")
+    sub.add_parser("service-allowed")
+    c = sub.add_parser("screens", help="one Pi, several TVs (desktop mode): list, add or remove a player")
+    c.add_argument("action", nargs="?", choices=("list", "add", "remove"))
+    c.add_argument("name", nargs="?", metavar="OUTPUT|NAME",
+                   help="add: the TV's output, e.g. HDMI-A-2 (default: the connected one without a player); remove: the player")
+    c.add_argument("--main", metavar="OUTPUT", help="add: the output the first player stays on")
     sub.add_parser("status")
     sub.add_parser("unpair")
     sub.add_parser("forget-signer", help="this screen trusts the next signer it meets (its server was rebuilt); needs root")
@@ -678,6 +918,10 @@ def main():
         return cmd_setup(args)
     if args.cmd == "autostart":
         return cmd_autostart(args)
+    if args.cmd == "service-allowed":
+        return cmd_service_allowed(args)
+    if args.cmd == "screens":
+        return cmd_screens(args)
     if args.cmd == "status":
         return cmd_status(args)
     if args.cmd == "forget-signer":

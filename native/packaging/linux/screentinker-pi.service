@@ -17,6 +17,7 @@ RuntimeDirectory=screentinker-pi
 Environment=XDG_RUNTIME_DIR=/run/screentinker-pi
 Environment=ST_STATE_DIR=/var/lib/screentinker-pi
 Environment=HOME=/var/lib/screentinker-pi
+ExecCondition=/usr/bin/screentinker-pi service-allowed
 ExecStart=/usr/bin/screentinker-pi run
 Restart=always
 RestartSec=3
