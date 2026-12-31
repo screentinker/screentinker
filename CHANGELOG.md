@@ -2,11 +2,6 @@
 
 ## Unreleased
 
-### Slides
-
-- **Preview shows the deck as it is in the editor** (#1344), before it is saved or published, in a window on the same page.
-  Screens and the version history are not touched.
-
 ### Security
 
 - **ws 8.23.4** (GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525): without a login, someone
