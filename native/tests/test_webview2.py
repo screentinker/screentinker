@@ -1014,3 +1014,31 @@ def test_handover_leaves_items_webview2_may_not_take(tmp_path, monkeypatch):
     _kinds(t)
     _become_ready(t)
     assert _kinds(t) == [] and t.host.current is None
+
+
+def test_back_on_top_takes_the_web_window_along(monkeypatch):
+    """Above the taskbar again: the windows the player owns move with it. With SWP_NOOWNERZORDER
+    (0x0200) they stay behind, and every WebView2 item is black (seen on Windows 11)."""
+    import ast
+    import ctypes
+    import pathlib
+    import types
+    src = (pathlib.Path(__file__).parent.parent / "screentinker_native/platform/windows/display.py").read_text(encoding="utf-8")
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "back_on_top")
+    calls = []
+
+    class F:
+        def __init__(self, f):
+            self.f = f
+
+        def __call__(self, *a):
+            return self.f(*a)
+
+    user32 = types.SimpleNamespace(GetForegroundWindow=F(lambda: 7),
+                                   SetWindowPos=F(lambda h, after, x, y, w, c, flags: calls.append((h, ctypes.c_ssize_t(after.value).value, flags)) or 1))
+    ns = {"ctypes": ctypes, "_user32": user32}
+    exec(compile(ast.Module([fn], []), "display.py", "exec"), ns)
+    assert ns["back_on_top"](7) is False and calls == [], "it has the focus: nothing to do"
+    assert ns["back_on_top"](5) is True
+    assert [(h, after) for h, after, _ in calls] == [(5, -2), (5, -1)]
+    assert all(flags & 0x0010 and not flags & 0x0200 for _, _, flags in calls), "no focus taken, owned windows move too"
