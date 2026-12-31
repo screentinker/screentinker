@@ -364,3 +364,14 @@ that never arrived.
   tells an installer to check the cable.
 
 `adb logcat -s DeviceHttp:I` shows each request, its status and its duration.
+
+## Hisense: Screen Off does nothing
+
+On some Hisense commercial displays (seen on a DM66D) Android accepts "go to sleep" and stays awake. The player then uses the
+display's own **IP Control** app (`com.xbh.ipcontrol`), on the display itself: it asks for the panel's status, switches it, and asks
+again. No extra permission is needed, the network stays up while the panel is dark, and it works with power schedules too.
+
+- It is only tried on a Hisense, or where that app is installed, and only on `127.0.0.1` port 8000 with monitor id 01 (the
+  defaults). Keep IP Control on in the display's menu, with those values.
+- If it does not answer, the player does what it does on any other Android screen.
+- While the panel is dark the player keeps running behind it, so its plays are still counted.

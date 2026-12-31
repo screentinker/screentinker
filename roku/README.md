@@ -58,6 +58,34 @@ Roku does not let an app keep itself running. For a signage screen:
 - **Settings → System → Advanced system settings → Control by mobile apps:** *Enabled*, if a device on
   the network should relaunch the player after a power cut.
 
+### Opening it again by itself
+
+`tools/keep-open.py` does that from any computer on the same network that is always on (a Raspberry Pi, a NAS, a PC). It needs
+Python 3 and nothing else:
+
+```
+python3 keep-open.py 192.168.1.40 192.168.1.41
+```
+
+Every 30 seconds it asks each Roku which app is open, and opens ScreenTinker when the Roku is back on its home screen. Another app
+that somebody opened stays open (`--always` changes that) and a TV that is off stays off (`--wake`). A sideloaded player:
+`--app-id dev`. Give the Rokus a fixed address in your router. To have it always running on Linux, as
+`/etc/systemd/system/roku-keep-open.service`:
+
+```
+[Unit]
+After=network-online.target
+Wants=network-online.target
+[Service]
+ExecStart=/usr/bin/python3 /opt/keep-open.py 192.168.1.40
+DynamicUser=yes
+Restart=always
+[Install]
+WantedBy=multi-user.target
+```
+
+Then `sudo systemctl enable --now roku-keep-open`.
+
 ## Remote
 
 | Key | |

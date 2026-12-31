@@ -29,6 +29,7 @@ const privateAi = require('../lib/private-ai');
 const aiModels = require('../lib/ai-models');
 // Planned layouts for generate-design / generate-slide: grid, roles, our own coordinates (lib/ai-layout.js).
 const aiLayout = require('../lib/ai-layout');
+const aiRefine = require('../lib/ai-refine');
 // Settings > AI "AI model speed" and env AI_TIMEOUT_SCALE: one multiplier over every AI timeout here.
 const aiTimeout = require('../lib/ai-timeout');
 // Background generation (async: true): job rows, parts of the live build, and the boot sweep.
@@ -1026,6 +1027,33 @@ router.post('/generate-slide', async (req, res) => {
 
   const ctx = layoutContextFor(req, 'slide', false);
   return dispatch(req, res, 'slide', (job) => slideWork(req, prompt, ctx, job));
+});
+
+/*
+ * POST /api/ai/refine-slide — editor+; change the slide on the canvas (#1342). Body: { prompt, slide: {template, fields}, history?, selected?,
+ * width, height }. Answers with a list of changes for the editor to apply (lib/ai-refine.js), not with a slide. Nothing is stored.
+ */
+router.post('/refine-slide', async (req, res) => {
+  if (!canEdit(req)) return res.status(403).json({ error: 'Editor access required' });
+  const b = req.body || {}, prompt = String(b.prompt || '').trim().slice(0, 500);
+  if (!prompt) return res.status(400).json({ error: 'Prompt required' });
+  const now = aiRefine.view(b.slide);
+  if (!now.elements.length) return res.status(400).json({ error: 'There is nothing on this slide to change yet.', field: 'slide' });
+  const ctx = layoutContextFor(req, 'slide', false);
+  return dispatch(req, res, 'slide', async (job) => {
+    job.progress({ stage: 'filling' });
+    const out = await askModelForJson({
+      workspaceId: req.workspaceId, system: aiRefine.systemPrompt(ctx), user: aiRefine.userPrompt(b.slide, prompt, b.history, b.selected),
+      timeoutMs: budgetFor(req.workspaceId).oneShotMs, signal: job.signal,
+    });
+    if (out.aborted) return { aborted: true };
+    // Never 502: Cloudflare replaces a 502 body (see UPSTREAM_STATUS).
+    if (out.error) return { status: out.status && out.status !== 502 ? out.status : UPSTREAM_STATUS, body: { error: out.error, ...(out.code ? { code: out.code } : {}) } };
+    const changes = aiRefine.normalize(out.parsed, b.slide);
+    if (!changes.count) return { status: UPSTREAM_STATUS, body: { error: changes.notes[0] || 'The AI changed nothing. Try saying it differently.' } };
+    logActivity(req.user.id, 'ai_refine_slide', `Changed a slide with AI (${changes.count} changes)`, null, getClientIp(req), req.workspaceId);
+    return { status: 200, body: changes };
+  });
 });
 
 /**

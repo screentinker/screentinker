@@ -3777,7 +3777,7 @@ function connectBtnFunc() {
 const _previewQS = new URLSearchParams(location.search);
 if (VIEWER_MODE) {
   bootViewer(VIEWER);
-} else if (_previewQS.get("preview") === "1" && (_previewQS.get("playlist") || _previewQS.get("device"))) {
+} else if (_previewQS.get("preview") === "1" && (_previewQS.get("playlist") || _previewQS.get("device") || _previewQS.get("deck_preview"))) {
   bootPreview(_previewQS);
 } else if (mirrorHold) {
   showMirrorHold(mirrorHold);
@@ -3921,7 +3921,9 @@ function bootPreview(qs) {
   const playlistId = qs.get("playlist");
   const deviceId = qs.get("device");
   let url;
-  if (playlistId) {
+  if (qs.get("deck_preview")) {
+    url = "/api/slide-decks/preview-session/" + encodeURIComponent(qs.get("deck_preview")) + "/preview-payload";
+  } else if (playlistId) {
     const orientation = qs.get("orientation");
     const q = orientation ? "?orientation=" + encodeURIComponent(orientation) : "";
     url = "/api/playlists/" + encodeURIComponent(playlistId) + "/preview-payload" + q;

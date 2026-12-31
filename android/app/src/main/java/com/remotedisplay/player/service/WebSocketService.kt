@@ -259,6 +259,10 @@ class WebSocketService : Service() {
             }
         }.also { it.restore(config.deviceId) }
 
+        // #1305: a Hisense display has its own switch for the backlight. Asked before the schedule may need it.
+        hisense = com.remotedisplay.player.power.HisensePanel.here(applicationContext)
+        hisense?.let { p -> onPanel { com.remotedisplay.player.power.HisensePanel.noteAnswered(applicationContext, p.lit() != null) } }
+
         powerSchedule = com.remotedisplay.player.power.PowerScheduleManager(
             applicationContext,
             onApply = { off -> applyScheduledPower(off) },
@@ -1310,6 +1314,42 @@ class WebSocketService : Service() {
      * the divergence would only ever show up on hardware nobody has in front of them.
      */
     private fun blankPanel() {
+        val p = hisense ?: return lockPanel()
+        val turn = panelTurn.incrementAndGet()
+        onPanel {
+            val dark = p.set(false)
+            com.remotedisplay.player.power.HisensePanel.noteAnswered(applicationContext, dark || p.lit() != null)
+            if (dark) { com.remotedisplay.player.power.HisensePanel.noteDark(applicationContext, true); Log.i("WebSocketService", "screen_off: the display switched its panel off") }
+            else handler.post { if (turn == panelTurn.get()) lockPanel() }      // as on any other Android screen, unless it was woken meanwhile
+        }
+    }
+
+    private var hisense: com.remotedisplay.player.power.HisensePanel? = null
+    /** One at a time and in order, never on the main thread. Every off and on takes a number, so the lock a failed off falls back to cannot undo a later on. */
+    private val panelIo = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val panelTurn = java.util.concurrent.atomic.AtomicInteger()
+    private fun onPanel(job: () -> Unit) {
+        try { panelIo.execute { try { job() } catch (e: Throwable) { Log.w("WebSocketService", "display panel: ${e.message}") } } } catch (_: java.util.concurrent.RejectedExecutionException) { /* shutting down */ }
+    }
+
+    /**
+     * ⚠️ The schedule says "on" again at every reconnect. Then only a panel that WE made dark is lit, not one that somebody switched
+     * off with the remote. A person pressing Screen On always means it.
+     */
+    private fun lightHisense(asked: Boolean) {
+        val p = hisense ?: return
+        panelTurn.incrementAndGet()
+        onPanel {
+            if (!asked && !com.remotedisplay.player.power.HisensePanel.darkByUs(applicationContext)) return@onPanel
+            if (p.set(true)) { com.remotedisplay.player.power.HisensePanel.noteDark(applicationContext, false); return@onPanel }
+            if (p.lit() == false) {
+                Log.w("WebSocketService", "wake: the display kept its panel off")
+                handler.post { emitEvent("display_off", reason = "wake_failed", detail = "Asked the screen to turn on, but it stayed off") }
+            }
+        }
+    }
+
+    private fun lockPanel() {
         try { onBeforeBlank?.invoke() } catch (e: Throwable) { Log.w("WebSocketService", "before blank: ${e.message}") }
         try {
             if (!com.remotedisplay.player.admin.STPolicy(this@WebSocketService).lockNow()) {
@@ -1326,7 +1366,8 @@ class WebSocketService : Service() {
      * @param bringToFront start MainActivity when no UI is attached. Waking to a keyguard with no
      *   player behind it is half a fix, and "the screen came back blank" is still a site visit.
      */
-    private fun wakePanel(bringToFront: Boolean, payload: JSONObject? = null) {
+    private fun wakePanel(bringToFront: Boolean, payload: JSONObject? = null, asked: Boolean = false) {
+        lightHisense(asked)
         val woke = try {
             com.remotedisplay.player.system.SystemControl(applicationContext).wakeScreen()
         } catch (e: Throwable) { Log.w("WebSocketService", "wakeScreen: ${e.message}"); false }
@@ -2400,6 +2441,7 @@ class WebSocketService : Service() {
         Thread { ExitSignal.send(ctx, "clean_exit", "onDestroy") }.apply { start(); try { join(1500) } catch (e: InterruptedException) { /* proceed with teardown */ } }
         try { wifiNetworks?.stop() } catch (e: Throwable) { /* teardown is best-effort */ }
         wifiNetworks = null
+        try { panelIo.shutdown() } catch (e: Throwable) { /* teardown is best-effort */ }
         try { powerSchedule?.stop() } catch (e: Throwable) { /* teardown is best-effort */ }
         powerSchedule = null
         try { endpointPoller?.stop() } catch (e: Throwable) { /* teardown is best-effort */ }
@@ -2617,7 +2659,7 @@ class WebSocketService : Service() {
                 // from that window until it ENDS. Noted before the wake so the tick
                 // cannot race in and re-blank the panel they just asked for.
                 powerSchedule?.noteManualScreenOn()
-                wakePanel(bringToFront = true, payload = payload)
+                wakePanel(bringToFront = true, payload = payload, asked = true)
             }
             "set_debug" -> {
                 val on = payload?.optBoolean("enabled", false) ?: false

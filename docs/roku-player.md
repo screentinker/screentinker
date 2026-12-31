@@ -321,7 +321,7 @@ Debugging a device: `nc <roku-ip> 8085` is the BrightScript console (no password
 ## What a Roku cannot do (and will not pretend to)
 
 - **Start by itself** after power-on or reboot. Roku does not let an app autostart. Workarounds:
-  a ScreenTinker device on the same LAN relaunching it over ECP (`POST http://<roku>:8060/launch/<id>`,
+  `roku/tools/keep-open.py` on any always-on computer on the same LAN (see `roku/README.md`) relaunches it over ECP (`POST http://<roku>:8060/launch/<id>`,
   needs *Settings → System → Advanced → Control by mobile apps* to allow it), or the TV left on the
   channel. Roku OS 12+ also needs *Auto power saving* and *Bandwidth saver* switched off by hand.
 - **Reboot, change volume, take a screenshot, change the TV input or power.** Not available to apps.

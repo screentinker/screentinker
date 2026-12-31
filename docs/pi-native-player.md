@@ -24,6 +24,34 @@ screen (`Could not set DRM mode … Permission denied`). The native install remo
 launchers (`screentinker-kiosk.service`, and `~/.config/autostart/screentinker.desktop` when it runs
 `screentinker-kiosk.sh`); the All-in-One server unit is left alone.
 
+### Desktop mode: staying up, and one player per TV
+
+`screentinker-pi autostart` stays running and minds the player: one that dies is started again after
+3 s, with a longer wait (up to a minute) while it keeps dying. A player closed from its own menu
+(exit code 42) stays closed until the next login, and everything stops when the desktop does. The
+minder's own lines are in `player.log`. In desktop mode `screentinker-pi.service` refuses to start
+(`ExecCondition`), because it would bring up a second player with its own pairing code.
+
+One Pi can drive a TV on each output (up to 4 players), each its own screen in the dashboard:
+
+```
+sudo screentinker-pi screens add                 # the connected TV that has no player yet
+sudo screentinker-pi screens add HDMI-A-2 --main HDMI-A-1      # or say which is which
+screentinker-pi screens                          # which player is on which output
+sudo screentinker-pi screens remove 2
+```
+
+- The new TV shows a pairing code within seconds; no reboot. Coming from a version before this one,
+  log in again (or reboot) once first, so that the new `autostart` is the one running.
+- To stretch one picture over both TVs, pair both and arrange them in a [video wall](video-walls.md).
+- Screen off, on a schedule or from the dashboard, acts on the player's own output (`wlopm`, and the
+  HDMI-CEC adapter of that port). On X11, which has one switch for all, the TV shows black instead.
+- Reboot, volume, OS updates and the clock belong to the Pi, so they affect every TV on it. Both
+  players send sound to every output: mute one if both have sound.
+- Not in Lite mode, where one process owns the whole display.
+- The config is `display` (the first player's output) and `screens` in `/etc/screentinker-pi/config.json`.
+  Each further player keeps its state and log in `~/.local/state/screentinker-pi/players/<name>/`.
+
 Anything marked ❓ is a question for the device side.
 
 ## 1. Identity (`device:register`)

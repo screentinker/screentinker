@@ -133,6 +133,7 @@ const READ_POSTS = Object.freeze({
   '/api/content': Object.freeze([/^\/[^/]+\/bundle-preview\/?$/]),
   '/api/widgets': Object.freeze([/^\/(preview|preview-session|cloud-doc\/check)\/?$/]),
   '/api/playlists': Object.freeze([/^\/smart-preview\/?$/]),
+  '/api/slide-decks': Object.freeze([/^\/[^/]+\/preview-session\/?$/]),
   '/api/accessibility': Object.freeze([/^\/check\/sign\/?$/]),
 });
 

@@ -106,6 +106,13 @@
   path: /revisions/{type}/{id}/{rev}/render
   reason: 'dashboard UI helper: routes/revisions.js:102 returns a widget revision rendered as preview HTML for the
     history panel''s srcdoc frame'
+- method: POST
+  path: /slide-decks/{id}/preview-session
+  reason: 'dashboard UI helper: keeps a deck that is not saved in memory for the deck editor''s preview window (lib/slide-preview.js);
+    page-access READ_POSTS treats it as a dashboard read'
+- method: GET
+  path: /slide-decks/preview-session/{sid}/preview-payload
+  reason: 'dashboard UI helper: what the player page in that window plays (player-internal shape, not a stable contract)'
 - method: GET
   path: /slide-decks/qr-preview
   reason: 'dashboard UI helper: the deck editor''s QR preview, returns { svg } for its canvas (routes/slide-decks.js:118);
