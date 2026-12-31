@@ -556,7 +556,7 @@ Item {
                 if (message === "ST_YT ended") slot.ended()
                 else if (message.indexOf("ST_YT duration ") === 0) {
                     var d = parseFloat(message.substring(15))
-                    if (d > 0) slot.ytLength(d)
+                    if (!isNaN(d) && d !== 0) slot.ytLength(d)      // -1: a live stream
                 }
             }
             Timer { id: retry; onTriggered: web.start() }

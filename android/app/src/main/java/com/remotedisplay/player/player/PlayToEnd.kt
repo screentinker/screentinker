@@ -31,6 +31,9 @@ object PlayToEnd {
     /** An ENDED this soon after the item started is spurious (the web player's rule). */
     const val MIN_PLAY_MS = 3_000L
 
+    /** No video is this long (YouTube takes up to 12 hours): the "length" of a live stream. */
+    const val LIVE_SEC = 86_400.0
+
     /** The JavaScript bridge's name in the wrapper page. */
     const val BRIDGE = "STYoutube"
 
@@ -43,9 +46,14 @@ object PlayToEnd {
     /**
      * Once the length is known: the rest of the video plus [SLACK_MS], counted from the item's start.
      * Null when the length is unusable (0 before metadata, NaN, infinite for a live stream), so the
-     * wait from [waitMs] stands.
+     * wait from [waitMs] stands. A LIVE stream (the page reports -1, or a "length" no video has: the
+     * time since the broadcast began) never ends, so its item's duration [slotMs] is the only end it
+     * has (#828 in the web player).
      */
-    fun safetyMs(lengthSec: Double, elapsedMs: Long): Long? {
+    fun safetyMs(lengthSec: Double, elapsedMs: Long, slotMs: Long? = null): Long? {
+        if (slotMs != null && !lengthSec.isInfinite() && (lengthSec < 0.0 || lengthSec >= LIVE_SEC)) {
+            return maxOf(slotMs - maxOf(elapsedMs, 0L), 0L)
+        }
         if (lengthSec.isNaN() || lengthSec.isInfinite() || lengthSec <= 0.0) return null
         val restMs = (lengthSec * 1000.0).toLong() - maxOf(elapsedMs, 0L)
         return maxOf(restMs, 0L) + SLACK_MS
@@ -66,9 +74,10 @@ object PlayToEnd {
     fun bridgeScript(token: Long?): String {
         if (token == null) return ""
         return "<script src=\"https://www.youtube.com/iframe_api\"></script><script>" +
+            "function stLen(p){try{var v=p.getVideoData();if(v&&v.isLive)return -1;}catch(x){}return p.getDuration();}" +
             "function onYouTubeIframeAPIReady(){try{new YT.Player('st-yt',{events:{" +
-            "onReady:function(e){try{var d=e.target.getDuration();if(window.$BRIDGE)$BRIDGE.duration($token,d||0);}catch(x){}}," +
-            "onStateChange:function(e){try{if(e.data===1){var d=e.target.getDuration();if(d>0&&window.$BRIDGE)$BRIDGE.duration($token,d);}" +
+            "onReady:function(e){try{var d=stLen(e.target);if(window.$BRIDGE)$BRIDGE.duration($token,d||0);}catch(x){}}," +
+            "onStateChange:function(e){try{if(e.data===1){var d=stLen(e.target);if(d&&window.$BRIDGE)$BRIDGE.duration($token,d);}" +
             "if(e.data===0&&window.$BRIDGE)$BRIDGE.ended($token);}catch(x){}}" +
             "}});}catch(x){}}</script>"
     }

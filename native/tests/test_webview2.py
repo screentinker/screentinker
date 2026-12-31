@@ -89,6 +89,7 @@ def test_console_bridge_events():
     assert WE.console_event("ST_YT ended") == ("ended", "")
     assert WE.console_event("ST_YT duration 93.5") == ("yt_length", "93.5")
     assert WE.console_event("ST_YT duration 0") is None
+    assert WE.console_event("ST_YT duration -1") == ("yt_length", "-1.0"), "a live stream"
     assert WE.console_event("ST_YT duration x") is None
     assert WE.console_event("ST_BUNDLE_SKIP tok reason") == ("bundle_skip", "tok reason")
     assert WE.console_event("hello") is None and WE.console_event(None) is None

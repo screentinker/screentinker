@@ -42,6 +42,16 @@ class PlayToEndTest {
     }
 
     @Test
+    fun `a live stream moves on at its item's duration`() {
+        for (live in listOf(-1.0, 86_400.0, 2.5e9, 1e300)) {
+            assertEquals(12_000L, PlayToEnd.safetyMs(live, elapsedMs = 4_000L, slotMs = 16_000L))
+        }
+        assertEquals("late: at once", 0L, PlayToEnd.safetyMs(-1.0, 20_000L, 16_000L))
+        assertEquals("a 12 hour video is a video", 43_200_000L + PlayToEnd.SLACK_MS, PlayToEnd.safetyMs(43_200.0, 0L, 16_000L))
+        assertNull(PlayToEnd.safetyMs(0.0, 0L, 16_000L))
+    }
+
+    @Test
     fun `a length reported late still counts from the item's start, never below the slack`() {
         assertEquals(PlayToEnd.SLACK_MS, PlayToEnd.safetyMs(30.0, elapsedMs = 45_000L))
     }
