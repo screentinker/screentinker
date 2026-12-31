@@ -28,10 +28,16 @@ export function healthWarningText(w) {
   }
 }
 
-/** The warnings that deserve a mark (errors and warnings, not infos), or []. */
+/** Someone already dealt with it: snoozed, or covered by the organization's risk acceptance (lib/os-risk.js). */
+const settled = (w) => !!w.risk && (w.risk.state === 'snoozed' || w.risk.state === 'accepted');
+
+/**
+ * The warnings that deserve a mark (errors and warnings, not infos), or []. A snoozed or accepted one
+ * does not, until the snooze or the acceptance ends (#1375). The Health tab still lists it.
+ */
 export function markedWarnings(device) {
   return Array.isArray(device && device.health_warnings)
-    ? device.health_warnings.filter((w) => w && (w.level === 'error' || w.level === 'warn'))
+    ? device.health_warnings.filter((w) => w && (w.level === 'error' || w.level === 'warn') && !settled(w))
     : [];
 }
 

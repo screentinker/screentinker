@@ -77,7 +77,7 @@ router.get('/', (req, res) => {
   // "I can do nothing" as "pre-capability server, show everything". Resolving it here means the
   // fleet views (device cards, the wall panel list) can hide a control the panel cannot honour
   // instead of offering it and having the socket drop it.
-  res.json(devices.map(d => ({
+  const rows = devices.map(d => ({
     ...stripDeviceSecretsForList(d),
     capabilities: playerCapabilities.capabilitiesFor(d),
     // #467: which player family this is (android | web | tizen | brightsign | vega | linux | windows | roku …),
@@ -101,7 +101,10 @@ router.get('/', (req, res) => {
     waiting_for_player: require('../lib/import-adopt').isWaitingForPlayer(d),
     // QA pass 7: an offline screen that had a player, which a new player can replace from Add screen.
     replaceable_offline: require('../lib/import-adopt').isReplaceableOffline(d),
-  })));
+  }));
+  // #1375: a warning someone snoozed or accepted says so. Never fail the list over a badge.
+  try { require('../lib/os-risk').tagListRisk(db, req.workspaceId, rows); } catch { /* unmarked: the badge shows */ }
+  res.json(rows);
 });
 
 /*

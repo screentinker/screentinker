@@ -15,6 +15,7 @@ import { api } from '../api.js';
 import { t, tn } from '../i18n.js';
 import { esc } from '../utils.js';
 import { shell, guideFrame, showOnScreen } from './simple-home.js';
+import { startsTicked, wireScreenChecks } from '../components/screen-checks.js';
 import { mountFeedPicker } from '../components/news-feed-picker.js';
 
 const DWELL_SEC = 30;
@@ -66,7 +67,7 @@ export async function renderNews(container) {
       next: true, nextLabel: t('news.simple.show_btn'),
       body: devices.length ? `
         <div class="simple-checks">${devices.map((d) => `
-          <label><input type="checkbox" value="${esc(d.id)}" checked> <span>${esc(d.name)}</span>
+          <label><input type="checkbox" value="${esc(d.id)}"${startsTicked(devices)}> <span>${esc(d.name)}</span>
           <small class="simple-screen-status ${d.status === 'online' ? 'on' : 'off'}">${esc(d.status === 'online' ? t('simple.status.online') : t('simple.status.offline'))}</small></label>`).join('')}</div>
         <div class="simple-choice" role="radiogroup" aria-label="${esc(t('simple.change.how_label'))}">
           <label><input type="radio" name="newsHow" value="add" checked> <span><strong>${esc(t('simple.change.add'))}</strong><small>${esc(t('news.simple.how_add_desc'))}</small></span></label>
@@ -75,6 +76,7 @@ export async function renderNews(container) {
         <p class="simple-status" data-status role="status"></p>`
         : `<p class="simple-lead">${esc(t('news.simple.no_screens'))}</p><p class="simple-status" data-status role="status"></p>` }));
     wireBack(lookStep);
+    wireScreenChecks(container, t('news.simple.show_btn'));
     container.querySelectorAll('input[name="newsHow"]').forEach((r) => r.addEventListener('change', () => { how = r.value; }));
     container.querySelector('[data-guide-next]').addEventListener('click', () => {
       const ids = [...container.querySelectorAll('.simple-checks input:checked')].map((i) => i.value);

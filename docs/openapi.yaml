@@ -1186,7 +1186,8 @@ components:
             numbers its message needs. Codes: `os_security_updates` (count, total), `os_updates` (count),
             `old_security_patch` (patch, months), `os_upgrade_failed` (exit_code), `reboot_required`,
             `undervoltage_now`, `undervoltage_seen`, `throttled_now`, `low_disk` (free_mb), `hot`
-            (temperature_c). Empty when there is nothing to say.
+            (temperature_c). Empty when there is nothing to say. An OS
+            update finding also carries `risk` (`state`: `accepted`, `snoozed`, `overdue` or `pending`, and `until`).
           items:
             type: object
             required:
