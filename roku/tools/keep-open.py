@@ -7,11 +7,16 @@ control port (ECP, 8060), and opens ScreenTinker when the Roku is back on its ho
 
     python3 keep-open.py 192.168.1.40 192.168.1.41
 
+A Roku counts an app as not in use when nobody presses a button and no video plays, and closes it after an hour or more (#1307).
+--keep-awake presses a button the player ignores (Fwd) every 4 minutes while ScreenTinker is open, so that it stays in use:
+
+    python3 keep-open.py --keep-awake 192.168.1.40
+
 It needs nothing but Python 3.7 or later. On the Roku: Settings > System > Advanced system settings > Control by mobile apps, not
 "Disabled" or "Limited".
 
 It leaves a person alone: another app that is open stays open (--always changes that), and a TV that is switched off stays off
-(--wake). Nothing but the open/close question and the start is sent, and never to anything but the addresses given.
+(--wake). Nothing but the questions, the start and (with --keep-awake) that button is sent, and never to anything but the addresses given.
 """
 
 import argparse
@@ -57,7 +62,7 @@ class Roku:
         host, _, port = address.partition(":")
         self.host, self.name, self.opt, self.say = (host, int(port or 8060)), address, opt, say
         self.app = opt.app_id
-        self.last, self.tries = None, 0
+        self.last, self.tries, self.pressed = None, 0, None
 
     def note(self, what, text):
         """Says a thing once, not at every look."""
@@ -72,6 +77,19 @@ class Roku:
                 return i
         return next((i for i, name in have if i == "dev" and self.opt.app.lower() in name.lower()), None)
 
+    def asleep(self):
+        m = re.search(r"<power-mode>([^<]*)</power-mode>", ask(self.host, "/query/device-info"))
+        return bool(m) and m.group(1).strip().lower() in ASLEEP
+
+    def stay(self):
+        """The player is open: press the button when it is time. Never on a TV that is off, a button can switch it on."""
+        every = self.opt.keep_awake
+        if not every or (self.pressed is not None and time.monotonic() - self.pressed < every * 60):
+            return
+        if not self.asleep():
+            ask(self.host, "/keypress/Fwd", post=True)
+        self.pressed = time.monotonic()
+
     def look(self):
         """One look. Returns True when it started the app."""
         try:
@@ -84,12 +102,13 @@ class Roku:
             if now[0] == self.app:
                 self.tries = 0
                 self.note("open", "%s is open" % self.opt.app)
+                self.stay()
                 return False
+            self.pressed = None
             if now[1].lower() not in HOME and not self.opt.always:
                 self.note("other:" + now[1], "%s is open, left alone" % (now[1] or "another app"))
                 return False
-            m = re.search(r"<power-mode>([^<]*)</power-mode>", ask(self.host, "/query/device-info"))
-            if m and m.group(1).strip().lower() in ASLEEP and not self.opt.wake:
+            if not self.opt.wake and self.asleep():
                 self.note("asleep", "the TV is off, left alone")
                 return False
             # A Roku that closes it at once is not hammered: 1, 2, 4 ... at most 32 looks between tries.
@@ -115,6 +134,7 @@ def main(argv=None):
     p.add_argument("--app-id", help="its id, when the name is not found (a sideloaded app is: dev)")
     p.add_argument("--always", action="store_true", help="also when somebody has opened another app")
     p.add_argument("--wake", action="store_true", help="also when the TV is off (this can switch it on)")
+    p.add_argument("--keep-awake", action="store_const", const=4, default=0, help="while it is open, press a button the player ignores every 4 minutes, so the Roku does not count it as not in use")
     p.add_argument("--once", action="store_true", help="look once and stop")
     opt = p.parse_args(argv)
     every = max(5, opt.every)

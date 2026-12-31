@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <component name="MainScene" extends="Scene">
   <interface>
+    <!-- why Roku closed the app the last time (main.brs lastExit), told to the server once -->
+    <field id="lastExit" type="string" value="" />
     <field id="launchArgs" type="assocarray" onChange="onLaunchArgs" />
     <!-- set when the viewer leaves from a screen with nothing behind it; main.brs closes the app -->
     <field id="exitRequested" type="boolean" value="false" alwaysNotify="true" />
