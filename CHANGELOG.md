@@ -2,12 +2,6 @@
 
 ## Unreleased
 
-### Users and roles
-
-- People limited to some folders and playlists can now work where publishing needs a review: they submit their own playlists and
-  content, see what a reviewer said, and publish once approved. They also see the history of those items. They still cannot review
-  other people's work or restore an old version. (#1192)
-
 ### Security
 
 - **ws 8.23.4** (GHSA-rx28-c24h-x234, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525): without a login, someone
