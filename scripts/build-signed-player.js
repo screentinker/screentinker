@@ -37,7 +37,7 @@ function build(shell, version) {
   if (redirects !== 1) throw new Error('the page changed: the step to the legacy player');
   if (/<script[^>]+src=/i.test(html.replace(/<script type="st\/held">[\s\S]*?<\/script\b[^>]*>/gi, ''))) throw new Error('a script was left outside');
   const packed = JSON.stringify({ '/player/hls.light.min.js': rd('server/player/hls.light.min.js') }).replace(/</g, '\\u003c');
-  const head = `<script>window.__stShell=${JSON.stringify(shell)};window.__stVersion=${JSON.stringify(ver)};window.__stPacked=${packed};</script>\n<script>${safe(rd('tizen/js/trust.js'))}</script>\n<script>${safe(rd('server/player/signed.js'))}</script>\n`;
+  const head = `<script>window.__stShell=${JSON.stringify(shell)};window.__stVersion=${JSON.stringify(ver)};window.__stPacked=${packed};</script>\n<script>${safe(rd('tizen/js/trust.js'))}</script>\n<script>${safe(rd('server/player/kept.js'))}</script>\n<script>${safe(rd('server/player/signed.js'))}</script>\n`;
   return html.replace('</head>', () => head + '</head>');
 }
 module.exports = { build };

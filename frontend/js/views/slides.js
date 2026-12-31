@@ -4,6 +4,7 @@ import { esc, canWrite } from '../utils.js';
 import { isPageReadonlyNow } from '../lib/hidden-pages.js';
 import { isScopeLimitedNow } from '../lib/scope-limits.js';
 import { showToast } from '../components/toast.js';
+import { openDeckPreview } from '../components/deck-preview.js';
 import { mountResourceLibrary } from '../components/library/resource-library.js';
 import { enhanceFolderSelect } from '../components/folder-select.js';
 import { t, tn } from '../i18n.js';
@@ -1157,27 +1158,18 @@ function renderEditor(container) {
   container.querySelector('#saveBtn').addEventListener('click', () => save(container));
 
   /*
-   * Preview the deck as a screen would receive it.
-   *
-   * ⚠️ IT PREVIEWS WHAT IS PUBLISHED, NOT WHAT IS ON THIS CANVAS, and it says so rather than
-   * quietly showing something else. The player renders from the deck's PLAYLIST, and a slide
-   * reaches that playlist only when Publish writes its widget — so an unsaved or unpublished edit
-   * genuinely is not in there. A preview that silently showed stale slides would be worse than no
-   * preview: it is the button people press specifically to trust what they are about to ship.
-   *
-   * ⚠️ AND IT IS A NEW TAB, DELIBERATELY. Audio is the reason this button exists, and audio needs
-   * a real page the operator can click in — a browser refuses unmuted autoplay without a gesture,
-   * so the player offers its unmute affordance and a click there starts the sound. An iframe in
-   * this editor would inherit the same restriction with nowhere obvious to click.
+   * Preview the deck as it is on this canvas (#1344): nothing is saved, published or sent to a screen. The server builds what a
+   * screen would get from the document sent here and forgets it after a while (server/lib/slide-preview.js).
    */
-  container.querySelector('#previewBtn').addEventListener('click', async () => {
-    const d = state.deck;
-    if (!d || !d.playlist_id) {
-      showToast(t('slides.editor.preview_unpublished'), 'error');
-      return;
-    }
-    if (state.dirty && !(await confirmDialog({ message: t('slides.editor.preview_dirty_confirm') }))) return;
-    window.open(`/player?preview=1&playlist=${encodeURIComponent(d.playlist_id)}`, '_blank', 'noopener');
+  container.querySelector('#previewBtn').addEventListener('click', async (ev) => {
+    const d = state.deck, btn = ev.currentTarget;
+    if (!d) return;
+    btn.disabled = true;
+    try {
+      const shape = activeShape();
+      const p = await api.post(`/slide-decks/${d.id}/preview-session`, { doc: d.doc, aspect: shape || undefined });
+      openDeckPreview({ id: p.id, name: d.name, aspect: shape || deckAspect() });
+    } catch (e) { showToast(e.message, 'error'); } finally { btn.disabled = false; }
   });
   container.querySelector('#pubBtn').addEventListener('click', () => publish(container));
   renderApprovalBar(container.querySelector('#deckApprovalBar'), {

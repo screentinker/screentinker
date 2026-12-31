@@ -3070,6 +3070,7 @@ require('./lib/heartbeat-floor').startSweep();       // #777: evict idle heartbe
 const apkCache = require('./lib/apk-cache');
 apkCache.start();                                    // #146 Item C: resolve APK path/size/mtime once + refresh on interval (no per-request fs)
 const wgtCache = require('./lib/wgt-cache');
+const { escapeHtml } = require('./lib/widget-sanitize');
 const ipkCache = require('./lib/ipk-cache');
 wgtCache.start();                                    // Tizen SSSP URL-Launcher: resolve .wgt path/size/mtime once + refresh on interval
 ipkCache.start();                                    // LG webOS Signage: same for the .ipk
@@ -4457,7 +4458,7 @@ app.get(['/tizen', '/tizen/'], (req, res) => {
     + '.w{max-width:640px;margin:0 auto}h1{color:#34d399}code{background:#1e293b;padding:2px 8px;border-radius:4px;font-size:14px}'
     + 'ol{padding-left:20px}li{margin:8px 0}.mut{color:#94a3b8;font-size:14px}.pill{display:inline-block;background:#1e293b;border-radius:20px;padding:4px 12px;font-size:13px;color:#94a3b8}</style></head>'
     + '<body><div class="w"><h1>ScreenTinker — Samsung Signage (Tizen)</h1>'
-    + (ready ? `<p class="pill">Ready · v${wgt.version} · ${(wgt.size/1024/1024).toFixed(2)} MB</p>` : '<p class="pill">No signed .wgt hosted yet</p>')
+    + (ready ? `<p class="pill">Ready · v${escapeHtml(wgt.release || wgt.version)} · ${(wgt.size/1024/1024).toFixed(2)} MB</p>` : '<p class="pill">No signed .wgt hosted yet</p>')
     + '<p>On the Samsung signage panel, go to <b>URL Launcher / Custom App</b> and enter:</p>'
     + `<p><code>${base}/tizen</code></p>`
     + '<p>The panel installs the ScreenTinker player as a native app, then shows a 6-digit pairing code to claim in your dashboard.</p>'
