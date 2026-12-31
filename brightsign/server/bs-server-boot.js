@@ -818,6 +818,33 @@ function noteAttempt(key) {
   return next;
 }
 
+/*
+ * Restart the player, so that the boot path installs the new payload.
+ *
+ * ⚠️ stdout is NOT a way to ask for it: until 3.6.1 this only printed {type:"reboot"}, nothing on the
+ * player listens to that, and a box that stayed up never took an update (an XT245 asked daily for 17
+ * days, saw the newer payload each time, and kept running). The player's own API restarts it; the
+ * message to autorun.brs is the second way, for a firmware without that call. autorun.brs itself is
+ * not part of a payload, so the first way is the one that reaches boxes already in the field.
+ */
+function rebootPlayer() {
+  post({ type: 'reboot' });
+  let why;
+  try {
+    const System = require('@brightsign/system');
+    new System().reboot();
+    return true;
+  } catch (e) { why = e.message; }
+  try {
+    const Port = require('@brightsign/messageport');
+    new Port().PostBSMessage({ type: 'reboot' });
+    return true;
+  } catch (e) { why += '; ' + e.message; }
+  console.error('[update] this player cannot restart itself (' + String(why).split('\n')[0] +
+                ') — switch it off and on to install the update');
+  return false;
+}
+
 function checkForUpdate() {
   fetchManifest((m) => {
     // Same reasoning as the boot path: "nothing new" and "could not ask" take the same branch,
@@ -848,7 +875,7 @@ function checkForUpdate() {
     console.log('[update] payload ' + m.version + ' published, have ' + (installedVersion() || 'none') +
                 ' — rebooting to install (attempt ' + attempt.count + ')');
     post({ type: 'st-server-updating', version: m.version });
-    post({ type: 'reboot' });
+    rebootPlayer();
   });
 }
 
