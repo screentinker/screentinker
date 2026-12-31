@@ -119,6 +119,8 @@ function forwardFinder(str, re) {
 const isWs = (ch) => ch !== undefined && /\s/.test(ch);
 function skipWs(str, i) { while (i < str.length && isWs(str[i])) i++; return i; }
 
+const BARE_ATTR = { href: /\shref\s*=\s*([^\s"'=<>`]+)/i, src: /\ssrc\s*=\s*([^\s"'=<>`]+)/i };
+
 /*
  * Tags named by `names` (an alternation), each running from `<name` to its first `>`, that carry
  * `attr="value"` (or single-quoted, or without quotes). Returns [{start, end, tag, value}] in document order: the
@@ -130,7 +132,7 @@ function scanTagsWithAttr(html, names, attr) {
   // Run on one tag's text only. Linear: a value scan stops at the next quote of either kind.
   const attrRe = new RegExp(`\\b${attr}\\s*=\\s*(["'])([^"']+)\\1`, 'i');
   // Build tools that minify leave the quotes out (<link href=style.css>): valid, and it lost its styling.
-  const bareRe = new RegExp(`\\s${attr}\\s*=\\s*([^\\s"'=<>\`]+)`, 'i');
+  const bareRe = BARE_ATTR[attr];
   const found = [];
   let m;
   while ((m = open.exec(html))) {
