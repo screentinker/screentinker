@@ -1046,6 +1046,7 @@ function renderEditor(container) {
         <input id="aiPrompt" class="input" style="flex:1;min-width:220px;margin:0"
                placeholder="${esc(t('slides.ai.placeholder'))}" maxlength="500">
         <button class="btn btn-secondary btn-sm" id="aiGenBtn">${esc(t('slides.ai.generate'))}</button>
+        <button class="btn btn-secondary btn-sm" id="aiChangeBtn" type="button" title="${esc(t('slides.ai.change_title'))}">${esc(t('slides.ai.change'))}</button>
         <button class="btn btn-secondary btn-sm" id="aiBgBtn" ${mayMakePictures() ? '' : 'hidden'} title="${esc(t('slides.editor.ai_bg_title'))}">${esc(t('slides.editor.ai_bg'))}</button>
         <button class="btn btn-secondary btn-sm" id="aiLayerBtn" ${mayMakePictures() ? '' : 'hidden'}
           title="${esc(t('slides.editor.ai_layers_title'))}">${esc(t('slides.editor.ai_layers'))}</button>
@@ -1056,6 +1057,7 @@ function renderEditor(container) {
           </svg>
         </button>
         <span id="aiStatus" style="font-size:12px;color:var(--text-muted);margin-inline-start:4px"></span>
+        <button class="btn btn-secondary btn-sm" id="aiUndoBtn" type="button" hidden>${esc(t('slides.ai.change_undo'))}</button>
         <button class="btn btn-secondary btn-sm" id="aiCancelBtn" type="button" hidden>${esc(t('ai.job.cancel'))}</button>
         <span data-private-ai-badge></span>
       </div>
@@ -1260,6 +1262,11 @@ function renderEditor(container) {
     touch(container);
   });
   container.querySelector('#aiGenBtn').addEventListener('click', () => aiGenerate(container));
+  container.querySelector('#aiChangeBtn').addEventListener('click', () => aiChange(container));
+  container.querySelector('#aiUndoBtn').addEventListener('click', () => {
+    if (aiChanged && aiChanged.after === snapshot()) { aiTurns.list.pop(); undoRedo(container, false); container.querySelector('#aiStatus').textContent = ''; }
+    showAiUndo(container);
+  });
   container.querySelector('#aiBgBtn').addEventListener('click', () => aiGenerateBackground(container));
   container.querySelector('#aiLayerBtn').addEventListener('click', () => aiGenerateLayered(container));
   container.querySelector('#aiPrompt').addEventListener('keydown', (e) => {
@@ -1496,6 +1503,7 @@ function touch(container, coalesce = null) {
   state.dirty = true;
   undoHistory.record(snapshot(), { coalesce });
   paintAll(container);
+  showAiUndo(container);
 }
 
 /*
@@ -4012,7 +4020,7 @@ function endLive(out) {
  * live layer, so while either runs both are disabled (and both flags refuse a second start).
  */
 function aiButtonsBusy(container, busy) {
-  for (const id of ['#aiGenBtn', '#aiLayerBtn']) {
+  for (const id of ['#aiGenBtn', '#aiChangeBtn', '#aiLayerBtn']) {
     const b = container.querySelector(id);
     if (b) b.disabled = !!busy;
   }
@@ -4190,6 +4198,90 @@ async function aiGenerateLayered(container) {
     aiLayerBusy = false;
     aiButtonsBusy(container, false);
     btn.textContent = label;
+  }
+}
+
+/*
+ * "Make the headline bigger" (#1342): the AI changes the slide that is there. The server answers with a short list of changes
+ * (server/lib/ai-refine.js); everything it does not name stays as it is. The change is on the canvas at once, and one press
+ * takes it back. Nothing is saved until Save. Earlier requests about the same slide go along, so "a bit more" works.
+ */
+let aiChanged = null;                        // { after }: the document right after the last AI change, for its own Undo button
+let aiTurns = { key: null, list: [] };
+function showAiUndo(container) {
+  const b = container.querySelector('#aiUndoBtn');
+  if (aiChanged && (!state.deck || aiChanged.after !== snapshot())) aiChanged = null;      // edited since: the editor's own Undo is the right one now
+  if (b) b.hidden = !aiChanged;
+}
+function applyAiChanges(s, c) {
+  const els = elementsOf(s), LOOK = { size: 'size_cqw', weight: 'weight', align: 'align', color: 'color', opacity: 'opacity' };
+  const look = (e, o) => {
+    e.style = e.style || {};
+    for (const k of Object.keys(LOOK)) if (o[k] !== undefined) e.style[LOOK[k]] = o[k];
+    if (o.color && e.style.gradient) e.style.gradient.color = o.color;
+  };
+  for (const o of c.edits || []) {
+    const e = els.find((x) => x.slot === o.id);
+    if (!e) continue;                          // deleted while the AI was working
+    if (['x', 'y', 'w', 'h'].some((k) => o[k] !== undefined)) { const b = editBox(e); for (const k of ['x', 'y', 'w', 'h']) if (o[k] !== undefined) b[k] = o[k]; }
+    look(e, o);
+    if (o.text !== undefined) s.fields[e.slot] = o.text;
+  }
+  for (const id of c.remove || []) { const i = els.findIndex((x) => x.slot === id); if (i >= 0) { els.splice(i, 1); delete s.fields[id]; } }
+  for (const o of c.add || []) {
+    if (els.length >= maxElements()) break;
+    const e = newElement(o.kind);
+    for (const k of ['x', 'y', 'w', 'h']) if (o[k] !== undefined) e.box[k] = o[k];
+    look(e, o);
+    if (o.text !== undefined) s.fields[e.slot] = o.text;
+    // A new panel goes behind the words, not over them.
+    const words = o.kind === 'box' ? els.findIndex((x) => TEXT_KINDS.includes(x.kind)) : -1;
+    if (words >= 0) els.splice(words, 0, e); else els.push(e);
+  }
+  if (c.background) { s.template.background = c.background; }
+  pruneGroups(els);
+}
+async function aiChange(container) {
+  if (aiBusy || aiLayerBusy) return;
+  const promptEl = container.querySelector('#aiPrompt'), statusEl = container.querySelector('#aiStatus'), btn = container.querySelector('#aiChangeBtn');
+  const say = (msg, bad) => { statusEl.textContent = msg || ''; statusEl.style.color = bad ? '#ff6b6b' : 'var(--text-muted)'; };
+  const prompt = (promptEl.value || '').trim(), s = slide();
+  if (!prompt) { say(t('slides.ai.need_change'), true); promptEl.focus(); return; }
+  if (!s || !elementsOf(s).length) { say(t('slides.ai.nothing_to_change'), true); return; }
+  const deckId = state.deck.id, shape = activeShape(), key = `${deckId}/${s.id}`;
+  if (aiTurns.key !== key) aiTurns = { key, list: [] };
+  const els = elementsOf(s), view = {
+    template: { background: s.template.background, elements: els.map((e) => ({ slot: e.slot, kind: e.kind, box: boxOf(e), style: e.style })) },
+    fields: Object.fromEntries(els.filter((e) => TEXT_KINDS.includes(e.kind)).map((e) => [e.slot, (s.fields || {})[e.slot] || ''])),
+  };
+  aiBusy = true;
+  aiButtonsBusy(container, true);
+  say('');
+  let out = null;
+  try {
+    out = await runAiJob(container, {
+      start: () => api.aiRefineSlide({ prompt, slide: view, history: aiTurns.list, selected: selection().map((i) => els[i] && els[i].slot).filter(Boolean), ...canvasPixels() }, { async: true }),
+      cancelOnLeave: true, say, target: s,
+    });
+    if (out === null) return;
+    // The same rule as Generate: a change is for the slide and layout it was asked about, or for none.
+    if (!state.deck || state.deck.id !== deckId) return;
+    const cur = slide();
+    if (!cur || cur.id !== s.id || activeShape() !== shape) { say(t('slides.ai.moved_on'), true); return; }
+    applyAiChanges(cur, out);
+    select([], elementsOf(cur).length ? Math.min(Math.max(state.ei, 0), elementsOf(cur).length - 1) : -1);
+    touch(container);
+    aiChanged = { after: snapshot() };
+    showAiUndo(container);
+    aiTurns.list = [...aiTurns.list, { request: prompt, reply: out.reply || '' }].slice(-4);
+    if (promptEl.value.trim() === prompt) promptEl.value = '';
+    say([out.reply || t('slides.ai.changed', { n: out.count }), ...(out.notes || [])].join(' '));
+  } catch (err) {
+    say((err && err.message) || t('slides.ai.failed'), true);
+  } finally {
+    endLive(out);
+    aiBusy = false;
+    aiButtonsBusy(container, false);
   }
 }
 
