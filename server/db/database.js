@@ -6442,16 +6442,16 @@ migrationStep('#1192 scoped roles', () => {
   `);
 });
 
-migrationStep('#1192 scoped slide decks', () => {
-  // A third kind of grant. SQLite cannot change a CHECK in place, so the table is rebuilt, once.
+migrationStep('#1192 scoped slide decks and screens', () => {
+  // Two more kinds of grant. SQLite cannot change a CHECK in place, so the table is rebuilt, once.
   const made = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'member_group_scopes'").get();
-  if (!made || made.sql.includes("'slide_deck'")) return;
+  if (!made || made.sql.includes("'screen'")) return;
   db.transaction(() => {
     db.exec(`
       DROP TABLE IF EXISTS member_group_scopes_new;
       CREATE TABLE member_group_scopes_new (
         group_id TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('content_folder', 'playlist', 'slide_deck')),
+        kind TEXT NOT NULL CHECK (kind IN ('content_folder', 'playlist', 'slide_deck', 'screen')),
         resource_id TEXT NOT NULL,
         added_by TEXT,
         added_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
@@ -6465,7 +6465,7 @@ migrationStep('#1192 scoped slide decks', () => {
       CREATE INDEX IF NOT EXISTS idx_member_group_scopes_resource ON member_group_scopes(kind, resource_id);
     `);
   })();
-  console.log('[migrate] member_group_scopes: slide decks can be granted');
+  console.log('[migrate] member_group_scopes: slide decks and screens can be granted');
 });
 
 /*

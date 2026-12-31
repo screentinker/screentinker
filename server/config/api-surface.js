@@ -123,6 +123,8 @@ const JWT_ONLY_ROUTERS = [
   // LED screen settings (routes/device-led.js): brightness, wiring, power limit. Dashboard only (JWT),
   // like the Wi-Fi networks above.
   { path: '/api/device-led',  mod: './routes/device-led',   tenancy: true },
+  // #1192: the screens a limited person may pick a playlist for (routes/my-screens.js).
+  { path: '/api/my-screens',  mod: './routes/my-screens',   tenancy: true },
   { path: '/api/library-folders', mod: './routes/library-folders', tenancy: true },
   { path: '/api/provision',   mod: './routes/provisioning', tenancy: true },
   { path: '/api/teams',       mod: './routes/teams',        tenancy: true },

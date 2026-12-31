@@ -134,7 +134,7 @@ classified before the tests pass (`page-access-readonly.test.js`).
 
 Not covered yet: **plugin pages** can only be shown or hidden, not made view only (a plugin's own API
 is not gated). Some actions that start in one page are owned by the area of the API they call.
-A group can also limit its members to some content folders, playlists and slide decks of the workspace (#1192,
+A group can also limit its members to some content folders, playlists, slide decks and screens of the workspace (#1192,
 the **What they can reach** section of the group editor): see [scoped-roles.md](scoped-roles.md).
 Unlike hiding, that is a permission boundary: everything outside the scope answers 404, and every API
 but content, folders, playlists, slide decks, reviews and history answers 403 `scope_restricted`.

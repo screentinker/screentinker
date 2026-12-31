@@ -18,14 +18,17 @@ const call = async (method, url, body, token) => {
   const r = await fetch(`${srv.base}/api${url}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || srv.token}` }, body: body && JSON.stringify(body) });
   return { status: r.status, body: await r.json().catch(() => null) };
 };
-async function open(token, hash) {
+// `email`: signed in like a person, with the account the sign-in answer carries. Without it the page
+// starts knowing nothing about the account, as after a sign-in in another tab.
+async function open(token, hash, email) {
+  const user = email ? (await call('POST', '/auth/login', { email, password: PW })).body.user : null;
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
   await page.setViewport({ width: 1366, height: 900 });
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(String(e)));
   await page.goto(`${srv.base}/app#/login`, { waitUntil: 'domcontentloaded' });
-  await page.evaluate((tok) => { localStorage.setItem('token', tok); localStorage.setItem('rd_onboarded', '1'); }, token);
+  await page.evaluate((tok, u) => { localStorage.setItem('token', tok); if (u) localStorage.setItem('user', JSON.stringify(u)); localStorage.setItem('rd_onboarded', '1'); }, token, user);
   await page.goto(`${srv.base}/app#${hash}`, { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   return page;
@@ -87,4 +90,37 @@ test('an admin ticks a deck; the limited person edits and publishes that deck an
   const errorToasts = await page.evaluate(() => [...document.querySelectorAll('.toast.error, .toast-error')].map((e) => e.textContent.trim()));
   assert.deepEqual(errorToasts, []);
   assert.deepEqual(page.errors, []);
+});
+
+test('a granted screen: the small Screens page, and choosing a playlist there', { skip: SKIP, timeout: 120000 }, async () => {
+  const pl = (await call('POST', '/playlists', { name: 'Lobby loop' })).body;
+  const secret = (await call('POST', '/playlists', { name: 'Secret loop' })).body;
+  const screen = await srv.webPlayerDisplay('Lobby TV');
+  await srv.webPlayerDisplay('Secret TV');
+  assert.equal((await call('POST', `/playlists/${secret.id}/assign`, { device_id: screen.id })).status, 200);
+  const g = await call('PUT', `/member-groups/${group}`, { scope: { mode: 'limited', content_folders: [], playlists: [pl.id], slide_decks: [mine.id], screens: [screen.id] } });
+  assert.equal(g.status, 200, JSON.stringify(g.body));
+
+  const page = await open(ed.token, '/');
+  assert.ok(await waitFor(() => page.evaluate(() => !!document.querySelector('[data-my-screen]')), 20000), 'the page');
+  const text = await page.evaluate(() => document.querySelector('#myScreens').innerText);
+  assert.match(text, /Lobby TV/);
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /Secret/, 'no other screen or playlist is named');
+  assert.equal(await shown(page, '[data-view="dashboard"]'), 1, 'Screens is in the menu');
+  if (process.env.ST_SHOTS) await page.screenshot({ path: process.env.ST_SHOTS + '/my-screens.png' });
+  await page.select('[data-my-screen]', pl.id);
+  assert.ok(await waitFor(() => page.evaluate(() => !!document.querySelector('.lib-confirm-text')), 5000), 'asks first');
+  await page.evaluate(() => [...document.querySelector('.lib-confirm-text').closest('.modal-overlay, [role=dialog], dialog, .modal').querySelectorAll('button')].filter((b) => /btn-primary|btn-danger/.test(b.className)).pop().click());
+  assert.ok(await waitFor(async () => (await call('GET', `/devices/${screen.id}`)).body.playlist_id === pl.id, 10000), 'the screen has it');
+  assert.ok(await waitFor(() => page.evaluate((id) => { const s = document.querySelector('[data-my-screen]'); return !!s && !s.disabled && s.value === id; }, pl.id), 10000), 'and the page says so');
+  assert.deepEqual(page.errors, []);
+
+  // The Simple view: a tile that opens the same page, and no list from the screens API.
+  await call('PUT', '/auth/me', { ui_mode: 'simple' }, ed.token);
+  const simple = await open(ed.token, '/', 'deck-editor@test.local');
+  assert.ok(await waitFor(() => simple.evaluate(() => !!document.querySelector('.simple-task[href="#/screens"]')), 20000), 'the tile');
+  if (process.env.ST_SHOTS) await simple.screenshot({ path: process.env.ST_SHOTS + '/my-screens-simple.png' });
+  await simple.evaluate(() => document.querySelector('.simple-task[href="#/screens"]').click());
+  assert.ok(await waitFor(() => simple.evaluate(() => !!document.querySelector('[data-my-screen]')), 20000), 'opens it');
+  assert.deepEqual(simple.errors, []);
 });
