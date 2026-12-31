@@ -79,13 +79,15 @@ before(async () => {
   const O = 'org-ai-layout';
   db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,role,name) VALUES (?,?,'x','user','ed')").run('u-lay-ed', 'ed@layout.local');
   db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,role,name) VALUES (?,?,'x','user','ad')").run('u-lay-ad', 'ad@layout.local');
+  db.prepare("INSERT OR IGNORE INTO users (id,email,password_hash,role,name) VALUES (?,?,'x','user','vi')").run('u-lay-vi', 'vi@layout.local');
   db.prepare('INSERT OR IGNORE INTO organizations (id,name,owner_user_id) VALUES (?,?,?)').run(O, 'Org', 'u-lay-ad');
   db.prepare('INSERT OR IGNORE INTO workspaces (id,organization_id,name) VALUES (?,?,?)').run(WS, O, 'Main');
   db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) VALUES (?,?,'workspace_editor')").run(WS, 'u-lay-ed');
   db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) VALUES (?,?,'workspace_admin')").run(WS, 'u-lay-ad');
+  db.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id,user_id,role) VALUES (?,?,'workspace_viewer')").run(WS, 'u-lay-vi');
   db.prepare('INSERT OR REPLACE INTO ai_settings (workspace_id, base_url, api_key_enc, model) VALUES (?,?,?,?)').run(WS, BASE, encrypt(KEY), 'stub-chat-1');
   const tok = (id) => generateToken(db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(id), WS);
-  tokens = { editor: tok('u-lay-ed'), admin: tok('u-lay-ad') };
+  tokens = { editor: tok('u-lay-ed'), admin: tok('u-lay-ad'), viewer: tok('u-lay-vi') };
   const app = express();
   app.use(express.json());
   app.use('/api/ai', requireAuth, resolveTenancy, require('../routes/ai'));
@@ -543,4 +545,33 @@ test('generate-design: leaving during the image phase aborts the image calls in 
   const images = stub.calls.filter((c) => c.kind === 'image');
   assert.equal(images.length, 1);
   assert.equal(stub.cutOff, 1, 'the background image call was cut off upstream');
+});
+
+/* ------------------------------------------------------------------ changing a slide that is there (#1342) */
+
+const REFINE = { prompt: 'make the headline bigger', width: 1792, height: 1008, slide: { template: { background: '#102030', elements: [{ slot: 'title', kind: 'head', box: { x: 10, y: 10, w: 80 }, style: { size_cqw: 6, color: '#FFFFFF' } }] }, fields: { title: 'Høstsalg' } } };
+
+test('refine: one call, the slide goes along, and only the changes come back', async () => {
+  stub.answer = () => 'Sure! ```json\n{"edits":[{"id":"title","size":8}],"reply":"Made the headline bigger."}\n```';
+  const r = await call('POST', '/api/ai/refine-slide', 'editor', { ...REFINE, history: [{ request: 'white text', reply: 'done' }], selected: ['title'] });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(r.json, { edits: [{ id: 'title', size: 8 }], remove: [], add: [], reply: 'Made the headline bigger.', notes: [], count: 1 });
+  assert.equal(stub.calls.length, 1);
+  const [sys, user] = stub.calls[0].body.messages.map((m) => m.content);
+  assert.match(sys, /1792x1008/); assert.match(user, /Høstsalg/); assert.match(user, /white text/); assert.match(user, /Request: make the headline bigger$/);
+});
+
+test('refine: a viewer may not, and nothing is sent for an empty request or an empty slide', async () => {
+  assert.equal((await call('POST', '/api/ai/refine-slide', 'viewer', REFINE)).status, 403);
+  assert.equal((await call('POST', '/api/ai/refine-slide', 'editor', { ...REFINE, prompt: '  ' })).status, 400);
+  for (const slide of [undefined, null, 'x', {}, { template: { elements: [] } }]) assert.equal((await call('POST', '/api/ai/refine-slide', 'editor', { ...REFINE, slide })).status, 400);
+  assert.equal(stub.calls.length, 0);
+});
+
+test('refine: junk, no change and a failing endpoint are errors with a reason, never a changed slide', async () => {
+  for (const a of ['I cannot do that', '{"edits":[]}', '{"edits":[{"id":"other","size":3}]}', { status: 500 }]) {
+    stub.answer = () => a;
+    const r = await call('POST', '/api/ai/refine-slide', 'editor', REFINE);
+    assert.ok(r.status >= 400 && r.status !== 502, String(r.status)); assert.ok(r.json.error); assert.equal(r.json.edits, undefined);
+  }
 });

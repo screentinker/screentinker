@@ -129,7 +129,7 @@ On the panel, under **URL Launcher / Custom App**, enter: `https://<your-instanc
 
 To host on a **CDN/bucket** instead (not the ST server), `./build-wgt.sh` also drops a static
 `sssp_config.xml` next to the `.wgt`; upload both to one folder and point the panel at that folder.
-Env `TIZEN_WGT_VER` overrides the reported version; the default is the app version.
+Env `TIZEN_WGT_VER` overrides the reported version; the default is the version inside the served `.wgt`.
 
 > **Signing (the one real prerequisite):** the URL-Launcher / `sssp_config.xml` path **always**
 > requires a **Samsung Partner distributor certificate** — a public/self-signed build fails here
