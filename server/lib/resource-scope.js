@@ -17,7 +17,7 @@
  *     never in a scope; platform template content (workspace_id NULL) stays readable as before.
  *   - A grant whose folder or playlist is in another workspace grants nothing.
  *   - Every API router a scoped person can reach is listed in ROUTERS below. Only the 'aware' ones
- *     (content, folders, playlists) let them in, and those filter every row; every other tenant router
+ *     (content, folders, playlists, and the reviews and version history of those) let them in, and those filter every row; every other tenant router
  *     answers 403 scope_restricted, reads included, because their reads name playlists and content.
  *     server.js mounts scopeGate on every router; test/scoped-roles-classification.test.js holds
  *     that every mounted /api router is classified.
@@ -37,7 +37,7 @@ const SCOPE_MODES = Object.freeze(['all', 'limited']);
 const GRANT_KINDS = Object.freeze({ content_folders: 'content_folder', playlists: 'playlist' });
 const MAX_GRANTS = 500;
 // The dashboard pages a scoped person can still open (everything else is hidden for them in /me).
-const SCOPE_PAGES = Object.freeze(['content', 'playlists']);
+const SCOPE_PAGES = Object.freeze(['content', 'playlists', 'reviews']);
 
 const REFUSED = 'This is outside the folders and playlists you can reach.';
 function refusedBody() { return { error: REFUSED, code: 'scope_restricted' }; }
@@ -48,12 +48,6 @@ function smartPlaylistBody() {
   return {
     error: 'A smart playlist a workspace admin set up, outside the folders and playlists you can reach, would pick this up or drop it. Ask a workspace admin to make this change.',
     code: 'scope_smart_playlist',
-  };
-}
-function reviewUnavailableBody() {
-  return {
-    error: 'This workspace requires review before publishing, and reviews are not available to people limited to some folders and playlists yet. Ask a workspace admin to publish it.',
-    code: 'scope_review_unavailable',
   };
 }
 
@@ -83,8 +77,8 @@ const ROUTERS = Object.freeze({
   '/api/slide-decks': { mode: 'refused', why: 'slide decks publish to playlists and use content' },
   '/api/fonts': { mode: 'refused', why: 'workspace fonts belong to Slides' },
   '/api/transitions/custom': { mode: 'refused', why: 'workspace transitions belong to Widgets' },
-  '/api/approvals': { mode: 'refused', why: 'reviews are phase 2: the queue names every item under review' },
-  '/api/revisions': { mode: 'refused', why: 'version history is phase 2: it reads and restores any item by id' },
+  '/api/approvals': { mode: 'aware', why: 'reviews of content and playlists in the scope: submit, follow, withdraw, publish when approved (routes/approvals.js loadSubmission)' },
+  '/api/revisions': { mode: 'aware', why: 'version history of content and playlists in the scope; restoring is refused (routes/revisions.js loadResource)' },
   '/api/activity': { mode: 'refused', why: 'the activity log names items of the whole workspace' },
   '/api/kiosk': { mode: 'refused', why: 'kiosk pages create and reference playlists' },
   '/api/pip': { mode: 'refused', why: 'picture in picture on screens' },
@@ -485,6 +479,46 @@ function folderAllowed(db, req, row) {
 }
 
 /*
+ * Reviews and version history (routes/approvals.js, routes/revisions.js) name an item by type and id.
+ * Only content and playlists are scoped kinds; a widget, layout or deck is outside every scope.
+ */
+function reviewItemAllowed(db, req, workspaceId, type, id) {
+  const scope = scopeFor(db, req, workspaceId);
+  if (!scope) return true;
+  if (type === 'playlist') return scope.playlists.has(String(id));
+  if (type !== 'content') return false;
+  const row = db.prepare('SELECT workspace_id, folder_id FROM content WHERE id = ?').get(String(id));
+  return !!row && row.workspace_id === workspaceId && contentInScope(scope, row);
+}
+
+/** The same as a condition on `submissions s`. Requests from outside (request_id) are not a scoped kind. */
+function submissionSql(scope) {
+  if (!scope) return { sql: '', params: [] };
+  return {
+    sql: ` AND s.request_id IS NULL AND ((s.resource_type = 'playlist' AND s.resource_id IN (SELECT value FROM json_each(?)))
+      OR (s.resource_type = 'content' AND s.resource_id IN (SELECT id FROM content WHERE workspace_id = ? AND folder_id IN (SELECT value FROM json_each(?)))))`,
+    params: [JSON.stringify([...scope.playlists]), scope.workspaceId, JSON.stringify([...scope.folders])],
+  };
+}
+
+/*
+ * Would putting this item's draft live, or throwing it away, change what an ungranted smart playlist
+ * picks? A person's own edits were judged when they made them, but the draft may be someone else's
+ * (an admin's restore), and the rules may have changed since.
+ */
+function draftChangesUngranted(db, req, contentId, { discard = false } = {}) {
+  const row = db.prepare('SELECT * FROM content WHERE id = ?').get(String(contentId));
+  const scope = row && row.workspace_id ? scopeFor(db, req, row.workspace_id) : null;
+  if (!scope || !row.draft_json) return false;
+  let draft = null;
+  try { draft = JSON.parse(row.draft_json); } catch (_) { return true; }
+  if (!draft || typeof draft !== 'object') return true;
+  const live = { ...row, draft_json: null };
+  const drafted = { ...live, ...draft };
+  return require('./smart-playlist').ungrantedContentChange(db, scope, [discard ? { row: drafted, live } : { row: live, live: drafted }]);
+}
+
+/*
  * SQL to AND onto a list query: '' when not scoped. Bound through json_each, so the number of grants
  * never reaches SQLite's variable limit. `alias` is a fixed table alias from the calling route.
  */
@@ -608,10 +642,10 @@ function pagesHiddenByScope(corePageIds) { return corePageIds.filter((p) => !SCO
 
 module.exports = {
   SCOPE_MODES, GRANT_KINDS, MAX_GRANTS, SCOPE_PAGES, ROUTERS, APP_ROUTES, AWARE, REFUSED,
-  refusedBody, folderRequiredBody, reviewUnavailableBody, smartPlaylistBody,
+  refusedBody, folderRequiredBody, smartPlaylistBody,
   scopeForUser, scopeForUserId, scopeFor, isScoped, scopedAnywhere, scopedWorkspaceIds, membershipChanged, scopesChangedIn, contentUsedOutside, hasLimitedGroups, CONTENT_REFERENCES,
   contentInScope, folderInScope, playlistInScope, contentAllowed, playlistAllowed, folderAllowed,
-  contentSql, playlistSql, folderSql,
+  contentSql, playlistSql, folderSql, reviewItemAllowed, submissionSql, draftChangesUngranted,
   classify, scopeGate, blockedOutsideAware,
   cleanScope, setScope, groupScopeView, describeScope, pagesHiddenByScope,
 };

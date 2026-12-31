@@ -73,8 +73,8 @@ test('every config/api-surface.js router is classified, with a reason, and nothi
     else assert.ok(c.mode === 'aware' || c.mode === 'refused', `${p}: a tenant router is aware or refused, not ${c.mode}`);
   }
   for (const p of Object.keys(rscope.ROUTERS)) assert.ok(mounted.has(p), `${p} is classified but not mounted`);
-  // Phase 1: exactly these are aware. Making another one aware needs its handlers in SCOPE_HANDLERS.
-  assert.deepEqual([...rscope.AWARE].sort(), ['/api/content', '/api/folders', '/api/playlists']);
+  // Exactly these are aware. Making another one aware needs its handlers in SCOPE_HANDLERS.
+  assert.deepEqual([...rscope.AWARE].sort(), ['/api/approvals', '/api/content', '/api/folders', '/api/playlists', '/api/revisions']);
 });
 
 test('server.js mounts the scope gate on every tenant and agency router, and plugins get it too', () => {
@@ -147,6 +147,8 @@ const WRITE = { why: 'by id: checkContentWrite answers out of scope like an unkn
 const SESSION = { why: 'an upload session of the active workspace (no content row yet); finalize checks the folder', uses: /uploadSession\.get\(req\.params\.id, req\.workspaceId\)/ };
 const PL_READ = { why: 'by id: requirePlaylistRead (loadPlaylistAccess: out of scope = 404)', uses: /requirePlaylistRead/ };
 const PL_WRITE = { why: 'by id: requirePlaylistWrite (out of scope = 404; scopedBodyRefusal on the body)', uses: /requirePlaylistWrite/ };
+const SUBMISSION = { why: 'by id: loadSubmission answers out of scope like an unknown id', uses: /loadSubmission\(req, res\)/ };
+const RESOURCE = { why: 'by type and id: loadResource answers out of scope like an unknown id', uses: /loadResource\(req, res\)/ };
 const SCOPE_HANDLERS = Object.freeze({
   'routes/content.js': {
     'GET /': { why: 'list and search: contentSql', uses: /rscope\.contentSql\(/ },
@@ -199,7 +201,7 @@ const SCOPE_HANDLERS = Object.freeze({
     'GET /:id/layout-zone-map': PL_READ,
     'GET /:id/preview-payload': PL_READ,
     'PUT /:id': PL_WRITE,
-    'POST /:id/publish': { why: 'by id; refused where review is required (phase 2)', uses: /requirePlaylistWrite[\s\S]*req\.playlistScope && require\('\.\.\/lib\/release-policy'\)\.approvalRequired/ },
+    'POST /:id/publish': PL_WRITE,
     'POST /:id/discard': PL_WRITE,
     'DELETE /:id': { why: 'refused: a granted playlist is the admin\'s anchor', uses: /requirePlaylistWrite[\s\S]*if \(req\.playlistScope\) return res\.status\(403\)/ },
     'GET /:id/items': PL_READ,
@@ -214,10 +216,32 @@ const SCOPE_HANDLERS = Object.freeze({
     'POST /:id/items/reorder': PL_WRITE,
     'POST /:id/assign': { why: 'refused: screens are not scoped yet', uses: /requirePlaylistAssign[\s\S]*if \(req\.playlistScope\) return res\.status\(403\)/ },
   },
+  'routes/approvals.js': {
+    'GET /settings': { why: 'no members or reviewers; counts over the scope', uses: /reviewers: \[\], eligible: \[\], pending_submissions: approvals\.queue\(db, req\.workspaceId, \{ scope \}\)/ },
+    'PUT /settings': { why: 'workspace admins only, and an admin is never scoped', uses: /requireWorkspaceAdmin/ },
+    'GET /queue': { why: 'the list over the scope', uses: /scope: rscope\.scopeFor\(db, req, req\.workspaceId\)/ },
+    'GET /mine': { why: 'their own, over the scope they have now', uses: /scope: rscope\.scopeFor\(db, req, req\.workspaceId\)/ },
+    'POST /submit': { why: 'the item by type and id', uses: /rscope\.reviewItemAllowed\(db, req, req\.workspaceId, type, id\)/ },
+    'GET /:id': { why: 'loadSubmission, and no pool names', uses: /loadSubmission\(req, res\)[\s\S]*rscope\.isScoped\(db, req, s\.workspace_id\) \? null : poolSummary/ },
+    'POST /:id/withdraw': SUBMISSION,
+    'POST /:id/approve': SUBMISSION,
+    'POST /:id/request-changes': SUBMISSION,
+    'POST /:id/publish': { why: 'loadSubmission, and the smart playlists outside the scope', uses: /loadSubmission\(req, res\)[\s\S]*draftChangesUngranted/ },
+  },
+  'routes/revisions.js': {
+    'GET /:type/:id': RESOURCE,
+    'GET /:type/:id/:rev': RESOURCE,
+    'GET /:type/:id/:rev/diff': RESOURCE,
+    'GET /:type/:id/:rev/file': RESOURCE,
+    'GET /:type/:id/:rev/render': RESOURCE,
+    'POST /:type/:id/:rev/restore': { why: 'refused: an old version can hold what is outside the scope', uses: /rscope\.isScoped\(db, req, req\.workspaceId\)\) return res\.status\(403\)/ },
+    'POST /:type/:id/publish-draft': { why: 'loadResource, and the smart playlists outside the scope', uses: /loadResource\(req, res\)[\s\S]*draftChangesUngranted/ },
+    'POST /:type/:id/discard-draft': { why: 'loadResource, and the smart playlists outside the scope', uses: /loadResource\(req, res\)[\s\S]*draftChangesUngranted/ },
+  },
 });
 
 test('every handler of a scope-aware router is classified, and uses its check', () => {
-  const fileOf = { '/api/content': 'routes/content.js', '/api/folders': 'routes/folders.js', '/api/playlists': 'routes/playlists.js' };
+  const fileOf = { '/api/content': 'routes/content.js', '/api/folders': 'routes/folders.js', '/api/playlists': 'routes/playlists.js', '/api/approvals': 'routes/approvals.js', '/api/revisions': 'routes/revisions.js' };
   assert.deepEqual(Object.keys(fileOf).sort(), [...rscope.AWARE].sort());
   for (const rel of Object.values(fileOf)) {
     const table = SCOPE_HANDLERS[rel];
@@ -241,6 +265,8 @@ test('every handler of a scope-aware router is classified, and uses its check', 
   const load = pl.slice(pl.indexOf('function loadPlaylistAccess('), pl.indexOf('\n}\n', pl.indexOf('function loadPlaylistAccess(')));
   assert.match(load, /rscope\.scopeFor\(db, req, playlist\.workspace_id\)/);
   assert.match(load, /scopedBodyRefusal\(scope, req\.body\)/);
+  assert.match(src('routes/approvals.js'), /function loadSubmission[\s\S]*?s\.request_id \|\| !rscope\.reviewItemAllowed\(db, req, s\.workspace_id[\s\S]*?\|\| outside\)/);
+  assert.match(src('routes/revisions.js'), /function loadResource[\s\S]*?!rscope\.reviewItemAllowed\(db, req, req\.workspaceId, type, id\)/);
   const folders = src('routes/folders.js');
   assert.match(folders, /function accessibleFolder[\s\S]*?rscope\.scopeFor\(db, req, row\.workspace_id\)[\s\S]*?scope\.folders\.has\(row\.id\)/);
 });

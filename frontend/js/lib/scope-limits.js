@@ -6,7 +6,8 @@
  * do not meet a refusal for a button they were shown. Read from /me, never from errors.
  *
  * What a limited person can do: content in their folders (upload, remote URL, YouTube, live stream,
- * hold, edit, delete), and the items of their playlists (add content, reorder, edit, publish). What
+ * hold, edit, delete), the items of their playlists (add content, reorder, edit, publish), and the
+ * reviews and history of both. What
  * they cannot: create or delete playlists, change a playlist's layout, smart rules, lock or screens,
  * add widgets, slides, kiosk pages, nested playlists, layout items or slots, and every other area
  * (screens, schedules, slides, widgets, requests, imports from other systems, cameras, Canva, stock,
@@ -37,10 +38,10 @@ export const SCOPE_REFUSED_IDS = Object.freeze([
   'editRulesBtn',           // smart playlist: edit rules
   'addSlotBtn',             // corporate: add slot
 ]);
-// Controls with no id, by attribute: the History button of components/approval-actions.js (the
-// revisions router is refused to a limited person, so it only ever opened a refusal).
+// Controls with no id: Restore in the history window (components/history-modal.js). They read the
+// history of their own items, but an old version can hold things outside their scope.
 export const SCOPE_REFUSED_SELECTORS = Object.freeze([
-  '[data-history]',
+  '.history-row [data-restore]',
 ]);
 export const SCOPE_CLASS = 'st-scope-limited';
 export function scopeStylesheet() {

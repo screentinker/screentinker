@@ -37,8 +37,8 @@ function eligibleMembers(db, workspaceId) {
 }
 
 function reviewers(db, workspaceId) {
-  // #1192: a person limited to some folders and playlists here does not review (reviews are phase 2
-  // of scoped roles), so they are not an eligible reviewer while the limit lasts.
+  // #1192: a person limited to some folders and playlists here submits work but does not review it (a
+  // review can cover items they cannot open), so they are not an eligible reviewer while the limit lasts.
   const rscope = require('./resource-scope');
   const elig = new Map(eligibleMembers(db, workspaceId).filter((u) => !rscope.scopeForUserId(db, u.id, workspaceId)).map((u) => [u.id, u]));
   return db.prepare(`SELECT r.user_id, r.added_by, r.created_at, u.email, u.name FROM workspace_reviewers r LEFT JOIN users u ON u.id = r.user_id
@@ -326,7 +326,7 @@ function resourceName(db, type, id) {
 const QUEUE_COLS = 'id, workspace_id, resource_type, resource_id, revision_id, state_hash, note, submitted_by, submitted_at, '
   + 'status, reviewer_id, decided_at, comment, published_at, published_by, version, updated_at, request_id';
 
-function queue(db, workspaceId, { status = 'open', userId = null } = {}) {
+function queue(db, workspaceId, { status = 'open', userId = null, scope = null } = {}) {
   // Positional parameters, built alongside the clauses: node:sqlite refuses a named parameter the
   // statement does not mention, and better-sqlite3 silently allows it, so the fallback driver in
   // CI was the only place this query broke.
@@ -334,17 +334,20 @@ function queue(db, workspaceId, { status = 'open', userId = null } = {}) {
   if (status === 'open') clauses.push("s.status IN ('submitted','changes_requested','approved')");
   else if (status !== 'all') { clauses.push('s.status = ?'); params.push(status); }
   if (userId) { clauses.push('s.submitted_by = ?'); params.push(userId); }
+  // #1192: a person limited to some folders and playlists sees the reviews of those, before the LIMIT.
+  const scoped = require('./resource-scope').submissionSql(scope);
+  params.push(...scoped.params);
   // `s` is the submissions row WITHOUT deps: deps can hold an "On this day" playlist's whole reviewed
   // pool (one id per library photo, lib/release-policy.js depsOf), and the list never shows it.
   const rows = db.prepare(`SELECT s.*, su.email AS submitter_email, su.name AS submitter_name, ru.email AS reviewer_email, ru.name AS reviewer_name, r.rev_no, ${REQUEST_COLS}
                              FROM (SELECT ${QUEUE_COLS} FROM submissions) s LEFT JOIN users su ON su.id = s.submitted_by LEFT JOIN users ru ON ru.id = s.reviewer_id
                              LEFT JOIN revisions r ON r.id = s.revision_id LEFT JOIN content_requests cr ON cr.id = s.request_id
-                            WHERE ${clauses.join(' AND ')}
+                            WHERE ${clauses.join(' AND ')}${scoped.sql}
                             ORDER BY s.submitted_at DESC LIMIT 200`).all(...params);
   return rows.map((s) => {
     const devices = affectedDevices(db, s.resource_type, s.resource_id);
     const lastPub = revisions.lastPublished(db, s.resource_type, s.resource_id);
-    return { ...s, deps: undefined, resource_name: resourceName(db, s.resource_type, s.resource_id), affected_devices: devices.length, affected_device_ids: devices.slice(0, 50), live_revision_id: lastPub ? lastPub.id : null };
+    return { ...s, deps: undefined, resource_name: resourceName(db, s.resource_type, s.resource_id), affected_devices: devices.length, affected_device_ids: scope ? [] : devices.slice(0, 50), live_revision_id: lastPub ? lastPub.id : null };
   });
 }
 

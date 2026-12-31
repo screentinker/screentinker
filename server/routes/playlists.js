@@ -2196,11 +2196,6 @@ router.put('/:id', requirePlaylistWrite, (req, res) => {
 
 // Publish playlist — snapshot current items and push to devices
 router.post('/:id/publish', requirePlaylistWrite, (req, res) => {
-  // #1192: reviews are not available to scoped people yet (phase 2), so where publishing needs one
-  // they are told so instead of being sent to a review they cannot open.
-  if (req.playlistScope && require('../lib/release-policy').approvalRequired(db, req.playlist.workspace_id)) {
-    return res.status(403).json(rscope.reviewUnavailableBody());
-  }
   // ⚠️ Refuse a nested reference that expands to nothing — a documented black screen on
   // BrightSign XD and Samsung Tizen. Named so the operator knows which playlist to fill.
   const empty = emptyChildRefusal(req.params.id);

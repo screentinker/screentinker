@@ -14,6 +14,8 @@ const approvals = require('../lib/approvals');
 const revisions = require('../lib/revisions');
 const releases = require('../lib/releases');
 const { ReleaseError } = require('../lib/release-policy');
+// #1192: a person limited to some folders and playlists reaches the reviews of those only.
+const rscope = require('../lib/resource-scope');
 
 function fail(res, e) {
   // A head office refusal (the guard, or the backstop's RAISE) keeps its code and corporate block.
@@ -32,6 +34,12 @@ function actor(req) { return releases.actorOf(req); }
 router.get('/settings', requireWorkspaceRead, (req, res) => {
   const s = approvals.settings(db, req.workspaceId);
   if (!s) return res.status(404).json({ error: 'Workspace not found' });
+  // #1192: the member list is closed to a limited person, so neither list here, and the count is of
+  // what they can open.
+  const scope = rscope.scopeFor(db, req, req.workspaceId);
+  if (scope) {
+    return res.json({ ...s, reviewers: [], eligible: [], pending_submissions: approvals.queue(db, req.workspaceId, { scope }).length, is_reviewer: false, can_admin: false });
+  }
   // Reviewers' emails are visible to members (they need to know who reviews); nothing else leaves.
   res.json({ ...s, is_reviewer: approvals.isReviewer(db, req.workspaceId, req.user.id), can_admin: canAdmin(req) });
 });
@@ -53,11 +61,11 @@ router.put('/settings', requireWorkspaceAdmin, (req, res) => {
 
 router.get('/queue', requireWorkspaceRead, (req, res) => {
   const status = ['open', 'all', 'submitted', 'changes_requested', 'approved', 'published', 'withdrawn', 'superseded', 'cancelled'].includes(req.query.status) ? req.query.status : 'open';
-  res.json(approvals.queue(db, req.workspaceId, { status }));
+  res.json(approvals.queue(db, req.workspaceId, { status, scope: rscope.scopeFor(db, req, req.workspaceId) }));
 });
 
 router.get('/mine', requireWorkspaceRead, (req, res) => {
-  res.json(approvals.queue(db, req.workspaceId, { status: req.query.status === 'all' ? 'all' : 'open', userId: req.user.id }));
+  res.json(approvals.queue(db, req.workspaceId, { status: req.query.status === 'all' ? 'all' : 'open', userId: req.user.id, scope: rscope.scopeFor(db, req, req.workspaceId) }));
 });
 
 // ─── submissions ─────────────────────────────────────────────────────────────────────────────
@@ -65,6 +73,7 @@ router.get('/mine', requireWorkspaceRead, (req, res) => {
 router.post('/submit', requireWorkspaceWrite, (req, res) => {
   const { resource_type: type, resource_id: id, note } = req.body || {};
   if (!revisions.RESOURCE_TYPES.includes(type) || !id) return res.status(400).json({ error: 'resource_type and resource_id are required' });
+  if (!rscope.reviewItemAllowed(db, req, req.workspaceId, type, id)) return res.status(404).json({ error: 'Not found' });
   // A playlist whose nested playlist would play nothing could never be released (lib/releases.js):
   // say so now, rather than after a reviewer's approval that the child's own release would stale.
   if (type === 'playlist') {
@@ -81,7 +90,8 @@ router.post('/submit', requireWorkspaceWrite, (req, res) => {
 
 function loadSubmission(req, res) {
   const s = approvals.getSubmission(db, req.params.id);
-  if (!s || s.workspace_id !== req.workspaceId) { res.status(404).json({ error: 'Submission not found' }); return null; }
+  const outside = s && rscope.isScoped(db, req, s.workspace_id) && (s.request_id || !rscope.reviewItemAllowed(db, req, s.workspace_id, s.resource_type, s.resource_id));
+  if (!s || s.workspace_id !== req.workspaceId || outside) { res.status(404).json({ error: 'Submission not found' }); return null; }
   return s;
 }
 
@@ -168,7 +178,8 @@ router.get('/:id', requireWorkspaceRead, (req, res) => {
     live_state: live ? revisions.redactState(live) : null,
     diff_from_live: state ? revisions.diffFromLive(s.resource_type, live, state) : null,
     names: namesFor(req.workspaceId, [state, live]),
-    pool: poolSummary(req, s),
+    // The pool names items of the whole library (#1192).
+    pool: rscope.isScoped(db, req, s.workspace_id) ? null : poolSummary(req, s),
     authors: [...approvals.authorsOf(db, s)],
     is_reviewer: approvals.isReviewer(db, req.workspaceId, req.user.id),
     ...publishRight(req, s),
@@ -272,6 +283,7 @@ router.post('/:id/publish', requireWorkspaceWrite, async (req, res) => {
   const s = loadSubmission(req, res);
   if (!s) return;
   if (s.status !== 'approved') return res.status(409).json({ error: `This submission is ${s.status.replace('_', ' ')}; only an approved submission can be published`, code: 'not_approved' });
+  if (s.resource_type === 'content' && rscope.draftChangesUngranted(db, req, s.resource_id)) return res.status(403).json(rscope.smartPlaylistBody());
   const r = requestOf(s);
   if (r) {
     try {

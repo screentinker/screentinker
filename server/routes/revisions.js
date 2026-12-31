@@ -17,6 +17,8 @@ const revisions = require('../lib/revisions');
 const releases = require('../lib/releases');
 const policy = require('../lib/release-policy');
 const { audit } = require('../lib/audit');
+// #1192: a person limited to some folders and playlists reaches the history of those only.
+const rscope = require('../lib/resource-scope');
 
 const TYPES = revisions.RESOURCE_TYPES;
 
@@ -24,7 +26,7 @@ function loadResource(req, res) {
   const { type, id } = req.params;
   if (!TYPES.includes(type)) { res.status(400).json({ error: 'Unknown resource type' }); return null; }
   const row = db.prepare(`SELECT * FROM ${revisions.TABLE[type]} WHERE id = ?`).get(id);
-  if (!row || (row.workspace_id || null) !== req.workspaceId) { res.status(404).json({ error: 'Not found' }); return null; }
+  if (!row || (row.workspace_id || null) !== req.workspaceId || !rscope.reviewItemAllowed(db, req, req.workspaceId, type, id)) { res.status(404).json({ error: 'Not found' }); return null; }
   return row;
 }
 
@@ -132,6 +134,8 @@ function sendCorporate(res, e, req) {
 
 router.post('/:type/:id/:rev/restore', requireWorkspaceWrite, async (req, res) => {
   if (!loadResource(req, res)) return;
+  // #1192: an old version can hold items, a layout or rules outside the scope, so a limited person does not restore.
+  if (rscope.isScoped(db, req, req.workspaceId)) return res.status(403).json(rscope.refusedBody());
   // #714: restoring an admin-only playlist's revision rewrites its contents.
   if (req.params.type === 'playlist' && require('./playlists').adminLockRefused(req, res, req.params.id)) return;
   let materialized = null;
@@ -167,6 +171,7 @@ router.post('/:type/:id/:rev/restore', requireWorkspaceWrite, async (req, res) =
 router.post('/:type/:id/publish-draft', requireWorkspaceWrite, (req, res) => {
   if (!loadResource(req, res)) return;
   if (!['widget', 'layout', 'content'].includes(req.params.type)) return res.status(400).json({ error: 'Playlists and decks publish through their own publish action' });
+  if (req.params.type === 'content' && rscope.draftChangesUngranted(db, req, req.params.id)) return res.status(403).json(rscope.smartPlaylistBody());
   try {
     const out = releases.releaseDraft(db, req.params.type, req.params.id, req, { actor: releases.actorOf(req) });
     res.json({ released: true, mode: out.gate.mode });
@@ -181,6 +186,7 @@ router.post('/:type/:id/publish-draft', requireWorkspaceWrite, (req, res) => {
 
 router.post('/:type/:id/discard-draft', requireWorkspaceWrite, (req, res) => {
   if (!loadResource(req, res)) return;
+  if (req.params.type === 'content' && rscope.draftChangesUngranted(db, req, req.params.id, { discard: true })) return res.status(403).json(rscope.smartPlaylistBody());
   try {
     releases.discardDraft(db, req.params.type, req.params.id, req);
     revisions.recordCurrent(db, req.params.type, req.params.id, { actor: releases.actorOf(req), summary: 'Draft discarded' });

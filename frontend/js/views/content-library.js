@@ -903,7 +903,7 @@ function itemMenu(c, anchor, { fromInspector = false } = {}) {
     w ? { label: t('library.menu.move'), onSelect: () => moveDialog([c]) } : null,
     // #1192: Canva and version history are areas a person limited to some folders is refused.
     link && w && !isScopeLimitedNow() ? { label: t('canva.sync_now'), hint: link.last_error ? t('canva.sync_problem') : '', onSelect: () => canvaSync(c) } : null,
-    isScopeLimitedNow() ? null : { label: t('history.button'), onSelect: () => openHistoryModal('content', c.id, { name: c.filename, onChanged: () => scheduleReload() }) },
+    { label: t('history.button'), onSelect: () => openHistoryModal('content', c.id, { name: c.filename, onChanged: () => scheduleReload() }) },
     w ? { label: t('library.menu.delete'), danger: true, separatorBefore: true, onSelect: () => deleteDialog([c]) } : null,
   ].filter(Boolean);
 }

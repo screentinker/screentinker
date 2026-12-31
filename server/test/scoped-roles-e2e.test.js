@@ -186,12 +186,12 @@ test('the group API stores the scope, names it, and says who it does not limit',
   assert.ok(logged.some((l) => /Info desk: limited to folders Lobby; playlists Lobby loop/.test(l.details)), JSON.stringify(logged));
 });
 
-test('/me carries the scope and hides every page but Content and Playlists', async () => {
+test('/me carries the scope and hides every page but Content, Playlists and Reviews', async () => {
   const me = await api('GET', '/api/auth/me', undefined, U.editor.jwt, A());
   assert.equal(me.status, 200);
   assert.deepEqual(me.body.scope.content_folders.map((f) => f.id), [F.lobby]);
   assert.deepEqual(me.body.scope.playlists.map((p) => p.id), [P.lobby]);
-  assert.ok(me.body.hidden_pages.includes('dashboard') && me.body.hidden_pages.includes('reviews'));
+  assert.ok(me.body.hidden_pages.includes('dashboard') && !me.body.hidden_pages.includes('reviews'));
   assert.ok(!me.body.hidden_pages.includes('content') && !me.body.hidden_pages.includes('playlists'));
   const free = await api('GET', '/api/auth/me', undefined, U.free.jwt, A());
   assert.equal(free.body.scope, null);
@@ -396,17 +396,111 @@ test('playlists: only the granted one, and its writes cannot reach outside the s
   assert.equal((await api('PUT', `/api/playlists/${P.lobby}`, { name: 'v' }, U.viewer.jwt, A())).status, 403);
 });
 
-test('in a workspace that requires review a scoped editor is told publishing is not available yet', async () => {
+test('reviews: a scoped editor submits, follows, withdraws and publishes their own items, and sees no others', async () => {
   db.prepare('UPDATE workspaces SET require_approval = 1 WHERE id = ?').run(A());
+  db.prepare('INSERT OR IGNORE INTO workspace_reviewers (workspace_id, user_id, added_by, created_at) VALUES (?, ?, ?, 1)').run(A(), U.owner.id, U.owner.id);
+  const as = (who) => (method, url, body) => api(method, url, body, U[who].jwt, A());
+  const ed = as('editor'), owner = as('owner'), free = as('free');
   try {
-    const r = await api('POST', `/api/playlists/${P.lobby}/publish`, undefined, U.editor.jwt, A());
-    assert.equal(r.status, 403);
-    assert.equal(r.body.code, 'scope_review_unavailable');
-    const sub = await api('POST', '/api/approvals/submit', { resource_type: 'playlist', resource_id: P.lobby }, U.editor.jwt, A());
-    assert.equal(sub.status, 403);
-    assert.equal(sub.body.code, 'scope_restricted');
+    // Somebody else's submission, on an item outside the scope.
+    const other = await free('POST', '/api/approvals/submit', { resource_type: 'playlist', resource_id: P.cafe });
+    assert.equal(other.status, 201, JSON.stringify(other.body));
+
+    assert.equal((await ed('POST', `/api/playlists/${P.lobby}/publish`)).body.code, 'approval_required');
+    const sub = await ed('POST', '/api/approvals/submit', { resource_type: 'playlist', resource_id: P.lobby, note: 'ready' });
+    assert.equal(sub.status, 201, JSON.stringify(sub.body));
+    for (const [type, id] of [['playlist', P.cafe], ['content', C.cafe], ['content', C.root], ['widget', 'x'], ['slide_deck', 'x']]) {
+      const r = await ed('POST', '/api/approvals/submit', { resource_type: type, resource_id: id });
+      assert.equal(r.status, 404, `${type} ${JSON.stringify(r.body)}`);
+    }
+
+    for (const url of ['/api/approvals/queue', '/api/approvals/queue?status=all', '/api/approvals/mine?status=all']) {
+      const q = await ed('GET', url);
+      assert.deepEqual(q.body.map((x) => x.id), [sub.body.id], url);
+      assert.deepEqual(q.body[0].affected_device_ids, []);
+    }
+    assert.ok((await owner('GET', '/api/approvals/queue')).body.length >= 2, 'the reviewer still sees everything');
+    const set = (await ed('GET', '/api/approvals/settings')).body;
+    assert.deepEqual([set.require_approval, set.reviewers, set.eligible, set.pending_submissions, set.is_reviewer, set.can_admin], [true, [], [], 1, false, false]);
+
+    const one = await ed('GET', `/api/approvals/${sub.body.id}`);
+    assert.equal(one.status, 200);
+    assert.equal(one.body.names.content[C.lobby], 'shared lobby.png');
+    for (const [m, tail] of [['GET', ''], ['POST', '/withdraw'], ['POST', '/approve'], ['POST', '/request-changes'], ['POST', '/publish']]) {
+      const hidden = await ed(m, `/api/approvals/${other.body.id}${tail}`, m === 'POST' ? { comment: 'x' } : undefined);
+      const unknown = await ed(m, `/api/approvals/${crypto.randomUUID()}${tail}`, m === 'POST' ? { comment: 'x' } : undefined);
+      assert.deepEqual([hidden.status, hidden.body], [404, unknown.body], tail);
+    }
+
+    // Never a reviewer, even when ticked as one.
+    db.prepare('INSERT OR IGNORE INTO workspace_reviewers (workspace_id, user_id, added_by, created_at) VALUES (?, ?, ?, 1)').run(A(), U.editor.id, U.owner.id);
+    const mine = await owner('POST', '/api/approvals/submit', { resource_type: 'playlist', resource_id: P.lobby });
+    assert.equal((await ed('POST', `/api/approvals/${mine.body.id}/approve`, {})).body.code, 'not_reviewer');
+
+    const again = await ed('POST', '/api/approvals/submit', { resource_type: 'playlist', resource_id: P.lobby });
+    assert.equal((await ed('POST', `/api/approvals/${again.body.id}/withdraw`)).body.status, 'withdrawn');
+    const last = await ed('POST', '/api/approvals/submit', { resource_type: 'playlist', resource_id: P.lobby });
+    assert.equal((await ed('POST', `/api/approvals/${last.body.id}/publish`)).body.code, 'not_approved');
+    // The owner made this playlist, so somebody who did not has to approve it.
+    db.prepare('INSERT OR IGNORE INTO workspace_reviewers (workspace_id, user_id, added_by, created_at) VALUES (?, ?, ?, 1)').run(A(), U.admin.id, U.owner.id);
+    const ap = await as('admin')('POST', `/api/approvals/${last.body.id}/approve`, {});
+    assert.equal(ap.status, 200, JSON.stringify(ap.body));
+    const out = await ed('POST', `/api/approvals/${last.body.id}/publish`);
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    assert.equal(out.body.submission.status, 'published');
+
+    // A viewer in the group reads the same reviews and changes nothing.
+    assert.deepEqual((await as('viewer')('GET', '/api/approvals/queue?status=published')).body.map((x) => x.id), [last.body.id]);
+    assert.equal((await as('viewer')('POST', '/api/approvals/submit', { resource_type: 'playlist', resource_id: P.lobby })).status, 403);
+    // A request from outside is not theirs to see, even about their playlist.
+    db.pragma('foreign_keys = OFF');
+    db.prepare("UPDATE submissions SET request_id = 'req-1' WHERE id = ?").run(last.body.id);
+    assert.equal((await ed('GET', `/api/approvals/${last.body.id}`)).status, 404);
+    assert.deepEqual((await ed('GET', '/api/approvals/queue?status=published')).body, []);
+    db.prepare('UPDATE submissions SET request_id = NULL WHERE id = ?').run(last.body.id);
   } finally {
+    db.pragma('foreign_keys = ON');
     db.prepare('UPDATE workspaces SET require_approval = 0 WHERE id = ?').run(A());
+    db.prepare('DELETE FROM workspace_reviewers WHERE workspace_id = ?').run(A());
+  }
+});
+
+test('version history: their own items only, and no restoring', async () => {
+  const ed = (method, url, body) => api(method, url, body, U.editor.jwt, A());
+  const h = await ed('GET', `/api/revisions/playlist/${P.lobby}`);
+  assert.equal(h.status, 200);
+  assert.ok(h.body.revisions.length);
+  const rev = h.body.revisions[0].id;
+  assert.equal((await ed('GET', `/api/revisions/playlist/${P.lobby}/${rev}`)).status, 200);
+  assert.equal((await ed('GET', `/api/revisions/playlist/${P.lobby}/${rev}/diff`)).status, 200);
+  const r = await ed('POST', `/api/revisions/playlist/${P.lobby}/${rev}/restore`);
+  assert.deepEqual([r.status, r.body.code], [403, 'scope_restricted']);
+  assert.equal((await ed('GET', `/api/revisions/content/${C.lobby}`)).status, 200);
+  for (const u of [`playlist/${P.cafe}`, `content/${C.cafe}`, `content/${C.root}`, `content/${C.cafe}/x`, `content/${C.cafe}/x/file`, 'widget/x', 'widget/x/y/render']) {
+    assert.deepEqual([u, (await ed('GET', `/api/revisions/${u}`)).status], [u, 404]);
+  }
+  for (const a of ['publish-draft', 'discard-draft']) assert.equal((await ed('POST', `/api/revisions/content/${C.cafe}/${a}`)).status, 404);
+  // Their own workspace is not limited, but the row's workspace counts.
+  assert.equal((await api('GET', `/api/revisions/playlist/${P.lobby}`, undefined, U.editor.jwt, U.editor.ws)).status, 404);
+});
+
+test('an admin\'s draft that would change a smart playlist outside the scope is not theirs to publish or discard', async () => {
+  const ed = (url) => api('POST', url, undefined, U.editor.jwt, A());
+  const id = addContent('drafted.png', F.lobby, { tags: ['plain'] });
+  const smart = await api('POST', '/api/playlists', { name: 'All cafe tags' }, U.owner.jwt, A());
+  const set = await api('PUT', `/api/playlists/${smart.body.id}`, { smart_rules: { match: 'all', rules: [{ field: 'type', op: 'is', value: 'video' }] } }, U.owner.jwt, A());
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  const draft = (d) => db.prepare('UPDATE content SET draft_json = ? WHERE id = ?').run(JSON.stringify(d), id);
+  try {
+    draft({ mime_type: 'video/mp4' });
+    for (const a of ['publish-draft', 'discard-draft']) assert.equal((await ed(`/api/revisions/content/${id}/${a}`)).body.code, 'scope_smart_playlist', a);
+    draft({ captions_enabled: 1 });
+    assert.equal((await ed(`/api/revisions/content/${id}/publish-draft`)).status, 200);
+    draft({ captions_enabled: 0 });
+    assert.equal((await ed(`/api/revisions/content/${id}/discard-draft`)).status, 200);
+  } finally {
+    await api('DELETE', `/api/playlists/${smart.body.id}`, undefined, U.owner.jwt, A());
+    db.prepare('DELETE FROM content WHERE id = ?').run(id);
   }
 });
 
@@ -414,7 +508,7 @@ test('in a workspace that requires review a scoped editor is told publishing is 
 
 test('every other router answers 403 scope_restricted, reads included', async () => {
   const urls = ['/api/devices', '/api/schedules', '/api/reports/plays', '/api/activity', '/api/slide-decks', '/api/widgets',
-    '/api/approvals/queue', '/api/revisions/playlist/' + P.lobby, '/api/library-folders/playlist', '/api/tokens', '/api/groups',
+    '/api/library-folders/playlist', '/api/tokens', '/api/groups',
     '/api/layouts', '/api/content-requests/forms', '/api/plugin-pages', `/api/devices/${U.device}/screenshot`];
   for (const url of urls) {
     const r = await api('GET', url, undefined, U.editor.jwt, A());
