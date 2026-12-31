@@ -58,6 +58,12 @@ Roku does not let an app keep itself running. For a signage screen:
 - **Settings → System → Advanced system settings → Control by mobile apps:** *Enabled*, if a device on
   the network should relaunch the player after a power cut.
 
+Even with all of that, Roku returns to its home screen "on a regular basis" when an app shows no video and nobody presses a button
+([answer on Roku's developer forum](https://forum.developer.roku.com/t/exit-idle-auto-exit-after-exactly-two-hours-on-roku-os-16-0-continuous-operation-of-public-safety-utility-app/12029)).
+One or two hours have been seen on Roku OS 16. An app may not prevent it. `tools/keep-open.py --keep-awake` (below) is meant to, from outside; it has not been
+tried on a real Roku for hours yet.
+After it was closed, the player tells the server what Roku noted: the screen's page shows it under *Recent incidents*.
+
 ### Opening it again by itself
 
 `tools/keep-open.py` does that from any computer on the same network that is always on (a Raspberry Pi, a NAS, a PC). It needs
@@ -66,6 +72,10 @@ Python 3 and nothing else:
 ```
 python3 keep-open.py 192.168.1.40 192.168.1.41
 ```
+
+For a playlist without video, add `--keep-awake`: it presses a button the player ignores every 4 minutes while ScreenTinker is open,
+so the Roku should count it as in use and not start its screensaver either. Without it the Roku may close the app every hour or two,
+and it is opened again within half a minute.
 
 Every 30 seconds it asks each Roku which app is open, and opens ScreenTinker when the Roku is back on its home screen. Another app
 that somebody opened stays open (`--always` changes that) and a TV that is off stays off (`--wake`). A sideloaded player:

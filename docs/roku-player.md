@@ -320,6 +320,9 @@ Debugging a device: `nc <roku-ip> 8085` is the BrightScript console (no password
 
 ## What a Roku cannot do (and will not pretend to)
 
+- **Stay open for good without video.** Roku closes an app that plays no video and gets no button presses (seen after one to two
+  hours, exit code `EXIT_IDLE_AUTO_EXIT`), and an app may not prevent it. `roku/tools/keep-open.py --keep-awake` is meant to, from
+  another computer (`roku/README.md`; not tried on a real Roku for hours yet). After a close the player reports what Roku noted (`device:event` `app_error` / `app_closed`), #1307.
 - **Start by itself** after power-on or reboot. Roku does not let an app autostart. Workarounds:
   `roku/tools/keep-open.py` on any always-on computer on the same LAN (see `roku/README.md`) relaunches it over ECP (`POST http://<roku>:8060/launch/<id>`,
   needs *Settings → System → Advanced → Control by mobile apps* to allow it), or the TV left on the

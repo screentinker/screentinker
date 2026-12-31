@@ -549,6 +549,11 @@ end sub
 sub onRegistered(data as object)
     if not ST_IsAA(data) then return
     m.registered = true
+    if m.top.lastExit <> "" then
+        ' Kept with the screen's other events. Nobody has the page open when it happens at night.
+        if Instr(1, m.top.lastExit, "EXIT_UNKNOWN") = 0 then emit("device:event", { type: "app_error", reason: "app_closed", detail: "The last time the app was closed, Roku noted: " + m.top.lastExit })
+        m.top.lastExit = ""
+    end if
     id = ST_Str(data, "device_id")
     if id <> "" then
         m.cfg.deviceId = id

@@ -23,6 +23,7 @@ sub Main(args as dynamic)
         if ST_IsString(args.debug) then launch.debug = args.debug
         logDeepLink(args)
     end if
+    scene.lastExit = lastExit()
     scene.launchArgs = launch
     scene.observeField("exitRequested", port)
 
@@ -65,6 +66,27 @@ sub Main(args as dynamic)
         end if
     end while
 end sub
+
+' Why Roku closed this app the last time, in Roku's own words ("exit_code=EXIT_IDLE_AUTO_EXIT ..."), or "" (#1307).
+' The names of the fields are not taken for granted: every short one is passed on. The console text is left out.
+function lastExit() as string
+    am = CreateObject("roAppManager")
+    if am = invalid then return ""
+    if FindMemberFunction(am, "GetLastExitInfo") = invalid then return ""        ' before Roku OS 13
+    info = am.GetLastExitInfo()
+    if not ST_IsAA(info) then return ""
+    line = ""
+    for each k in info
+        v = info[k]
+        t = type(v)
+        if LCase(k) <> "console_log" and (ST_IsString(v) or t = "Integer" or t = "roInt" or t = "roInteger" or t = "LongInteger" or t = "roLongInteger") then
+            if line <> "" then line = line + " "
+            line = line + k + "=" + Left(memValue(v), 80)
+        end if
+    end for
+    if line <> "" then ST_Log("launch", "last exit: " + line)
+    return Left(line, 400)
+end function
 
 sub logDeepLink(a as object)
     if ST_IsString(a.contentId) or ST_IsString(a.mediaType) then

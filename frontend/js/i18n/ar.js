@@ -2681,6 +2681,7 @@ export default {
   'device.event.reboot': 'أُعيد تشغيل الجهاز',
   'device.event.crash': 'تعطّل التطبيق',
   'device.event.app_error': 'خطأ في التطبيق',
+  'device.event.app_closed': 'أُغلق التطبيق',
   'device.event.display_off': 'إطفاء الشاشة / السكون',
   'device.event.unstable': 'اتصال غير مستقر',
   'device.incidents.quiet_summary': 'آخر 24 س، ولا تُحسب ضمن الحوادث: {brief} من الانقطاعات القصيرة (أقل من دقيقة)، و{maint} بسبب صيانة خادم ScreenTinker.',

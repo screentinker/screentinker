@@ -50,6 +50,20 @@ test('keep-open', { skip: !havePython && 'no python3' }, async (t) => {
     const r = await run(await roku(no), '127.0.0.1:1', await roku(yes), '--once');
     assert.match(r.out, /Control by mobile apps/); assert.match(r.out, /cannot be reached/); assert.equal(launches(yes).length, 1);
   });
+  await t.test('--keep-awake: one press of a button the player ignores, only while it is open and the TV is on', async () => {
+    const open = { app: ['839201', 'ScreenTinker'], asked: [] }; await run('--once', '--keep-awake', await roku(open));
+    assert.deepEqual(launches(open), ['POST /keypress/Fwd']);
+    const off = { app: ['839201', 'ScreenTinker'], power: 'DisplayOff', asked: [] }; await run('--once', '--keep-awake', await roku(off)); assert.deepEqual(launches(off), []);
+    const other = { app: ['12', 'Netflix'], asked: [] }; await run('--once', '--keep-awake', await roku(other)); assert.deepEqual(launches(other), []);
+    const closed = { app: ['', 'Roku'], asked: [] }; await run('--once', '--keep-awake', await roku(closed)); assert.deepEqual(launches(closed), ['POST /launch/839201']);
+    // The player does nothing on that button.
+    const keys = require('node:fs').readFileSync(path.join(__dirname, '..', '..', 'roku', 'components', 'MainScene.brs'), 'utf8').split('function onKeyEvent')[1].split('end function')[0];
+    assert.doesNotMatch(keys, /fastforward|"fwd"/i); assert.match(keys, /end if\s+return false\s*$/);
+  });
+  await t.test('--keep-awake: pressed again only after the minutes given', () => {
+    const code = `import importlib.util,argparse\ns=importlib.util.spec_from_file_location("k",${JSON.stringify(TOOL)});k=importlib.util.module_from_spec(s);s.loader.exec_module(k)\nn=[]\nnow=[0]\nk.time.monotonic=lambda:now[0]\nk.ask=lambda h,p,post=False,timeout=8:(n.append(now[0]) if post else None) or ('<app id="1">ScreenTinker</app>' if 'active' in p else '<power-mode>PowerOn</power-mode>')\nr=k.Roku("x",argparse.Namespace(app="ScreenTinker",app_id="1",always=False,wake=False,keep_awake=4),lambda t:None)\nfor i in range(0,1000,30):\n now[0]=i\n r.look()\nprint(n)`;
+    assert.deepEqual(JSON.parse(spawnSync('python3', ['-c', code], { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } }).stdout), [0, 240, 480, 720, 960]);
+  });
   await t.test('not installed is said; a sideloaded one is found', async () => {
     const s = { app: ['', 'Roku'], apps: '<apps><app id="12">Netflix</app></apps>', asked: [] };
     assert.match((await run(await roku(s), '--once')).out, /not installed/); assert.deepEqual(launches(s), []);
