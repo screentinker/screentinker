@@ -134,6 +134,7 @@ import { showToast } from './components/toast.js';
 import { api, meshCapability, setErrorTranslator } from './api.js';
 import { esc } from './utils.js';
 import { closeTransientOverlays } from './components/transient-overlay.js';
+import { holdForUnsaved } from './components/unsaved.js';
 import { emailChangeToast } from './components/email-change.js';
 
 // Head office (corporate) refusals arrive with a code; show them in the viewer's language.
@@ -259,6 +260,8 @@ async function consumeAcceptInvite(inviteId) {
     showToast(mapAcceptError(err), 'error');
     clearPendingInvite();
     _acceptInFlight = false;
+    // Nothing was drawn for the invite address: go to the first page, or it stays blank.
+    if (window.location.hash.startsWith('#/accept-invite')) window.location.hash = '#/';
   }
 }
 
@@ -545,6 +548,7 @@ function enableHelpTips() {
 }
 
 function route() {
+  if (holdForUnsaved()) return;   // an editor with unsaved changes asks first
   // Cleanup previous view
   if (currentView && currentView.cleanup) currentView.cleanup();
   // A dialog left open by the previous page (Back, a hash link) must not cover the next one.

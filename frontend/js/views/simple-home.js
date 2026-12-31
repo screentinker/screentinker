@@ -27,6 +27,7 @@ import { t, tn, getLanguage } from '../i18n.js';
 import { openLanguageDialog, languageButtonHtml, languageButtonEl } from '../components/language-menu.js';
 import { esc, screenshotUrl, hydrateAuthImages } from '../utils.js';
 import { showToast } from '../components/toast.js';
+import { isScopeLimitedNow } from '../lib/scope-limits.js';
 import { setUiMode } from '../components/ui-mode.js';
 import { plansVisible } from '../components/plan-nudges.js';
 import { isPlatformAdmin, inManagerApp, openOutsideApp, isTouchFirst } from '../utils.js';
@@ -741,6 +742,9 @@ async function renderTeam(container) {
  *      that went "same as" and back reuses its list;
  *   3. only when neither exists is a list created, once per screen.
  * A shared or hand-made list is never edited by Replace: another screen or a schedule may use it.
+ *
+ * While a SCHEDULE plays on the screen, both change the screen's own list (`own`), never the schedule's,
+ * and the answer says `scheduled`: the change shows when the schedule ends.
  */
 export async function showOnScreen(device, contentIds, how, ctx = {}) {
   /*
@@ -773,7 +777,7 @@ export async function showOnScreen(device, contentIds, how, ctx = {}) {
       }
     }
     if (device.playlist_id) {
-      const existing = await api.getAssignments(device.id).catch(() => []);
+      const existing = await api.getAssignments(device.id, { own: true }).catch(() => []);
       for (const item of existing || []) await api.deleteAssignment(item.id, device.id);
     }
   }
@@ -783,7 +787,7 @@ export async function showOnScreen(device, contentIds, how, ctx = {}) {
   let redirected = false;
   // An entry is a content id, or an item body as is ({ widget_id, duration_sec } for a sign).
   for (const id of contentIds) {
-    const r = await api.addAssignment(device.id, typeof id === 'object' ? id : { content_id: id });
+    const r = await api.addAssignment(device.id, { ...(typeof id === 'object' ? id : { content_id: id }), own: true });
     if (r && r.playlist_id) playlistId = r.playlist_id;
     if (r && r.id != null) added.add(String(r.id));
     if (r && r.redirected_to) redirected = true;
@@ -796,14 +800,21 @@ export async function showOnScreen(device, contentIds, how, ctx = {}) {
    * office's playlist plays here: those adds went into shared slot content, not this screen's list.
    */
   if (how === 'replace' && !redirected && added.size) {
-    const now = await api.getAssignments(device.id);
+    const now = await api.getAssignments(device.id, { own: true });
     for (const item of now || []) if (!added.has(String(item.id))) await api.deleteAssignment(item.id, device.id);
   }
   if (!playlistId) return { ok: true };
   device.playlist_id = playlistId;
   const holdBack = await askAboutWaiting(playlistId, added, ctx);
   const state = await publishOrSubmit(playlistId, { note: ctx.note || `From the Simple view: ${device.name}`, holdBack });
-  return { ok: true, review: state === 'review' };
+  return { ok: true, review: state === 'review', scheduled: ctx.quiet ? !!device.scheduled_playlist_id : tellScheduled(device) };
+}
+
+/** Says that a schedule decides what the screen shows now. True when one does. */
+function tellScheduled(device) {
+  if (!device.scheduled_playlist_id) return false;
+  showToast(t('simple.done.scheduled', { name: device.name }), 'info');
+  return true;
 }
 
 /*
@@ -887,6 +898,7 @@ async function askAboutWaiting(playlistId, added, ctx = {}) {
  */
 async function showInMainZone(device, contentIds, how, mz, ctx = {}) {
   let pid = mz.override && mz.override.own ? mz.override.playlist_id : null;
+  const fresh = !pid;
   if (!pid) {
     const pl = await api.createPlaylist(mz.own_name, t('simple.zone.playlist_desc', { screen: device.name || '', zone: mz.zone.name || '' }));
     pid = pl.id;
@@ -901,7 +913,9 @@ async function showInMainZone(device, contentIds, how, mz, ctx = {}) {
     if (r && r.id != null) added.add(String(r.id));
   }
   // fresh9-2: the zone's own list may hold rows another editor left unpublished.
-  const holdBack = how === 'add' ? await askAboutWaiting(pid, added, ctx) : [];
+  // In a list made just now nothing can be waiting: its rows are what the zone plays, copied above. Asking
+  // about those, and holding them back, took everything but the new photo off the screen.
+  const holdBack = how === 'add' && !fresh ? await askAboutWaiting(pid, added, ctx) : [];
   const state = await publishOrSubmit(pid, { note: ctx.note || `From the Simple view: ${device.name} (${mz.zone.name || 'main zone'})`, holdBack });
   if (!(mz.override && mz.override.playlist_id === pid)) await api.setDeviceZoneOverride(device.id, mz.zone.id, pid);
   return { ok: true, review: state === 'review', zone: mz.zone.name || null };
@@ -911,6 +925,13 @@ async function useSameAs(device, playlist) {
   await api.assignPlaylistToDevice(playlist.id, device.id);
   if (!playlist.published_snapshot) return (await publishOrSubmit(playlist.id)) === 'review';
   return false;
+}
+
+/** #1192: a person limited to some folders cannot add outside them; their first one is used, as Content does. */
+async function uploadFolder() {
+  if (!isScopeLimitedNow()) return undefined;
+  const folders = await api.getFolders().catch(() => []);
+  return (folders.find((f) => f.scope_root) || folders[0] || {}).id;
 }
 
 function wireDrop(area, input, onFiles) {
@@ -1059,18 +1080,18 @@ async function renderChange(container, presetId) {
     const go = async (files) => {
       busy(tn('simple.uploading', files.length));
       try {
-        const up = await api.uploadContent(files, (pct) => { status.textContent = `${tn('simple.uploading', files.length)} ${pct}%`; });
+        const up = await api.uploadContent(files, (pct) => { status.textContent = `${tn('simple.uploading', files.length)} ${pct}%`; }, await uploadFolder());
         const items = (Array.isArray(up) ? up : [up]).filter((c) => c && c.id);
-        const r = await showOnScreen(device, items.map((c) => c.id), how, { devices, playlists });
-        doneStep(r.review ? t('simple.done.review', { name: device.name }) : tn('simple.done.shown', items.length, { name: device.name }), r.review);
+        const r = await showOnScreen(device, items.map((c) => c.id), how, { devices, playlists, quiet: true });
+        doneStep(r.review ? t('simple.done.review', { name: device.name }) : tn('simple.done.shown', items.length, { name: device.name }), r.review, r.scheduled);
       } catch (err) { fail(err); }
     };
     wireDrop(container.querySelector('[data-drop]'), container.querySelector('[data-file]'), go);
     loadLibrary(container, async (ids) => {
       busy(t('simple.working'));
       try {
-        const r = await showOnScreen(device, ids, how, { devices, playlists });
-        doneStep(r.review ? t('simple.done.review', { name: device.name }) : tn('simple.done.shown', ids.length, { name: device.name }), r.review);
+        const r = await showOnScreen(device, ids, how, { devices, playlists, quiet: true });
+        doneStep(r.review ? t('simple.done.review', { name: device.name }) : tn('simple.done.shown', ids.length, { name: device.name }), r.review, r.scheduled);
       } catch (err) { fail(err); }
     });
     container.querySelector('[data-sample]').addEventListener('click', async () => {
@@ -1083,8 +1104,8 @@ async function renderChange(container, presetId) {
         busy(t('simple.working'));
         try {
           const ids = rows.map((c) => c.id);
-          const r = await showOnScreen(device, ids, how, { devices, playlists });
-          doneStep(r.review ? t('simple.done.review', { name: device.name }) : tn('simple.done.shown', ids.length, { name: device.name }), r.review);
+          const r = await showOnScreen(device, ids, how, { devices, playlists, quiet: true });
+          doneStep(r.review ? t('simple.done.review', { name: device.name }) : tn('simple.done.shown', ids.length, { name: device.name }), r.review, r.scheduled);
         } catch (err) { fail(err); }
       },
     });
@@ -1094,16 +1115,18 @@ async function renderChange(container, presetId) {
       busy(t('simple.working'));
       try {
         const review = await useSameAs(device, p);
-        doneStep(review ? t('simple.done.review', { name: device.name }) : t('simple.done.same_as', { name: device.name, playlist: p.name }), review);
+        doneStep(review ? t('simple.done.review', { name: device.name }) : t('simple.done.same_as', { name: device.name, playlist: p.name }), review, !!device.scheduled_playlist_id);
       } catch (err) { fail(err); }
     });
   }
 
   // Live: "It's live!". In review: "Sent for review" — nothing claims to be showing until approved.
-  function doneStep(line, review = false) {
-    shell(container, guideFrame({ step: total - 1, total, icon: review ? '&#9203;' : '&#127881;',
-      title: t(review ? 'simple.done.review_title' : 'onboarding.step.done.title'), back: false,
-      body: doneBody([line, t(review ? 'simple.done.review_hint' : 'simple.done.seconds')]) }));
+  // Saved, while a schedule plays something else there: that, and not "live" either.
+  function doneStep(line, review = false, scheduled = false) {
+    const waits = scheduled && !review;
+    shell(container, guideFrame({ step: total - 1, total, icon: review || waits ? '&#9203;' : '&#127881;',
+      title: t(review ? 'simple.done.review_title' : waits ? 'simple.upload.saved_title' : 'onboarding.step.done.title'), back: false,
+      body: doneBody(waits ? [t('simple.done.scheduled', { name: device.name })] : [line, t(review ? 'simple.done.review_hint' : 'simple.done.seconds')]) }));
     if (!review) api.trackEvent('first_publish', { from: 'simple_change' });
   }
 
@@ -1145,7 +1168,7 @@ async function renderUpload(container, presetIds = []) {
     wireDrop(container.querySelector('[data-drop]'), container.querySelector('[data-file]'), async (files) => {
       status.textContent = tn('simple.uploading', files.length);
       try {
-        const up = await api.uploadContent(files, (pct) => { status.textContent = `${tn('simple.uploading', files.length)} ${pct}%`; });
+        const up = await api.uploadContent(files, (pct) => { status.textContent = `${tn('simple.uploading', files.length)} ${pct}%`; }, await uploadFolder());
         uploaded = (Array.isArray(up) ? up : [up]).filter((c) => c && c.id);
         if (devices.length) screensStep();
         else doneOnly(tn('simple.upload.saved', uploaded.length));

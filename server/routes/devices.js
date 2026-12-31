@@ -621,10 +621,16 @@ router.get('/:id', (req, res) => {
       WHERE pi.playlist_id = ?
       ORDER BY pi.sort_order ASC
     `).all(device.playlist_id);
-    const pl = db.prepare('SELECT status, published_snapshot FROM playlists WHERE id = ?').get(device.playlist_id);
+    const pl = db.prepare('SELECT name, status, published_snapshot, smart_rules FROM playlists WHERE id = ?').get(device.playlist_id);
     if (pl) {
       playlist_status = pl.status;
       playlist_has_published = pl.published_snapshot !== null;
+      // A smart playlist has no item rows: the page said "No content assigned" on a screen that was playing it.
+      if (pl.smart_rules) {
+        let items = 0;
+        try { items = (JSON.parse(pl.published_snapshot) || []).length; } catch (_) { /* never published */ }
+        device.smart_playlist = { name: pl.name, items };
+      }
     }
   }
 

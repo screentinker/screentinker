@@ -1,3 +1,4 @@
+import { guardUnsaved } from '../components/unsaved.js';
 import { api, assertLocalCallAllowed } from '../api.js';
 import { on, off, requestScreenshot } from '../socket.js';
 import { showToast } from '../components/toast.js';
@@ -1180,7 +1181,7 @@ async function renderWallEditor(container, wallId) {
       }));
       // Through api.js, not the local API() helper: that one never rejects, so a refusal (head office
       // drives this wall, or store triggers it would hide) used to be reported as "Layout saved".
-      await cui.withImpactAck((o) => api.setWallDevices(wallId, payload, o));
+      const saved = await cui.withImpactAck((o) => api.setWallDevices(wallId, payload, o));
       // Re-fetch master device list so wall_id changes propagate to the sidebar
       devices = await api.getDevices();
       try { wall.devices = (await API(`/walls/${wallId}`)).devices || wall.devices; mountLive(); } catch (e) { /* live view keeps the old geometry */ }
@@ -1189,6 +1190,7 @@ async function renderWallEditor(container, wallId) {
       btn.disabled = true;
       btn.classList.remove('btn-primary');
       showToast(t('wall.toast.layout_saved'), 'success');
+      if (saved?.left_groups?.length) showToast(t('wall.toast.left_groups', { groups: saved.left_groups.join(', ') }), 'info');
     } catch (err) { showToast(err.message, err.cancelled ? 'info' : 'error'); }
   });
 
@@ -1232,15 +1234,14 @@ async function renderWallEditor(container, wallId) {
     if (!(await confirmDialog({ message: t('wall.delete_confirm', { name: wall.name }), danger: true }))) return;
     try {
       await API(`/walls/${wallId}`, { method: 'DELETE' });
+      dirty = false;
       showToast(t('wall.toast.deleted'), 'success');
       window.location.hash = '#/walls';
     } catch (err) { showToast(err.message, 'error'); }
   });
 
   // Warn before navigating away with unsaved layout changes
-  function beforeUnloadWarn(e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } }
-  window.addEventListener('beforeunload', beforeUnloadWarn);
-  cleanupHooks.push(() => window.removeEventListener('beforeunload', beforeUnloadWarn));
+  guardUnsaved(() => dirty);
 
   renderAll();
   renderZoneWarn();

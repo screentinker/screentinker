@@ -211,6 +211,20 @@ const API = (url, opts = {}) => {
   });
 };
 
+// The same time at both ends is a whole day, as the calendar draws it. Stamped on one date it was a window
+// of no length, which never runs: the end belongs to the next day.
+const endDateFor = (date, start, end) => {
+  if (start !== end) return date;
+  const d = new Date(`${date}T12:00:00`);
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// A playlist that was never published has nothing to send: a screen that was playing goes to "waiting for
+// content" when the schedule starts. Asked first. True to go on.
+const okToScheduleUnpublished = async (playlist) => !playlist || playlist.status !== 'draft' || !!playlist.published_snapshot
+  || confirmDialog({ message: t('schedule.confirm_never_published', { name: playlist.name }) });
+
 // Teardown registered during render. Declared here so it exists before any render pushes to it.
 const cleanupFns = [];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -389,7 +403,7 @@ export async function render(container) {
           <div class="form-group"><label>${t('schedule.title_label')}</label><input type="text" id="schedTitle" class="input" placeholder="${t('schedule.title_placeholder')}"></div>
           <!-- QA pass 3 (journey-f7): the day it runs (or starts repeating) was the day selected in the
                calendar behind the dialog, which the dialog never showed. -->
-          <div class="form-group"><label for="schedDate" id="schedDateLabel">${t('schedule.date_on')}</label><input type="date" id="schedDate" class="input"></div>
+          <div class="form-group"><label for="schedDate" id="schedDateFieldLabel">${t('schedule.date_on')}</label><input type="date" id="schedDate" class="input"></div>
           <div style="display:flex;gap:12px">
             <div class="form-group" style="flex:1"><label>${t('schedule.start_time')}</label><input type="time" id="schedStart" class="input" value="09:00"></div>
             <div class="form-group" style="flex:1"><label>${t('schedule.end_time')}</label><input type="time" id="schedEnd" class="input" value="17:00"></div>
@@ -1138,7 +1152,7 @@ export async function render(container) {
         <div><label>${t('schedule.end_time')}</label><input type="time" class="input" id="cmpEnd" value="${hhmm(endMin)}"></div>
       </div>
       <div class="row"><div><label>${t('schedule.compose_target')}</label><select class="input" id="cmpTarget">${opts}</select></div></div>
-      <div class="row"><div><label>${t('schedule.compose_playlist')}</label><select class="input" id="cmpPlaylist"><option value="">${t('schedule.no_playlist_override')}</option>${playlists.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div></div>
+      <div class="row"><div><label>${t('schedule.compose_playlist')}</label><select class="input" id="cmpPlaylist"><option value="">${t('schedule.no_playlist_override')}</option>${playlists.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.status === 'draft' ? ' ' + t('schedule.draft_suffix') : ''}</option>`).join('')}</select></div></div>
       <div class="sched-pop-actions">
         <button type="button" class="btn btn-secondary btn-sm left" data-act="more">${t('schedule.compose_more')}</button>
         <button type="button" class="btn btn-secondary btn-sm" data-act="close">${t('common.cancel')}</button>
@@ -1157,10 +1171,11 @@ export async function render(container) {
       if (!f.playlistId) { showToast(t('schedule.toast.nothing_to_show'), 'error'); return; }
       const data = {
         title: f.title, playlist_id: f.playlistId || null,
-        start_time: toLocalStamp(dayDate, f.startMin), end_time: toLocalStamp(dayDate, f.endMin),
+        start_time: toLocalStamp(dayDate, f.startMin), end_time: toLocalStamp(f.endMin === f.startMin ? addDays(dayDate, 1) : dayDate, f.endMin),
         recurrence: null, recurrence_end: null, priority: 0, color: DEFAULT_SCHEDULE_COLOR,
       };
       if (f.isWall) data.wall_id = f.targetId; else if (f.isGroup) data.group_id = f.targetId; else data.device_id = f.targetId;
+      if (!(await okToScheduleUnpublished(playlists.find((p) => p.id === f.playlistId)))) return;
       try {
         await API('/schedules', { method: 'POST', body: JSON.stringify(data) });
         closePopovers();
@@ -1607,13 +1622,14 @@ export async function render(container) {
     const data = {
       content_id: contentId || null, playlist_id: playlistId || null, layout_id: layoutId || null,
       title: document.getElementById('schedTitle').value,
-      start_time: `${today}T${startTime}:00`, end_time: `${today}T${endTime}:00`,
+      start_time: `${today}T${startTime}:00`, end_time: `${endDateFor(today, startTime, endTime)}T${endTime}:00`,
       recurrence: readRecurrence(),
       recurrence_end: (document.getElementById('schedRepeatEnd')?.value || null),
       priority: parseInt(document.getElementById('schedPriority').value) || 0,
       color: scheduleColorToSave(),
     };
     if (isWall) data.wall_id = targetId; else if (isGroup) data.group_id = targetId; else data.device_id = targetId;
+    if (!(await okToScheduleUnpublished(playlists.find((p) => p.id === playlistId)))) return;
     try {
       if (editingId) await API(`/schedules/${editingId}`, { method: 'PUT', body: JSON.stringify(data) });
       else {

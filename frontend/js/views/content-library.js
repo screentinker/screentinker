@@ -1599,7 +1599,7 @@ function showEditModal(contentItem, onSave, { focus = null } = {}) {
       // Update metadata
       const folderId = overlay.querySelector('#editFolderId')?.value || '';
       const updateData = {};
-      if (filename !== contentItem.filename) updateData.filename = filename;
+      if (filename && filename !== contentItem.filename) updateData.filename = filename;   // emptied: it keeps its name
       const tagsRaw = overlay.querySelector('#editTags')?.value || '';
       const newTags = tagsRaw.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
       const curTags = Array.isArray(contentItem.tags) ? contentItem.tags : [];

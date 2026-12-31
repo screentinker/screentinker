@@ -194,3 +194,12 @@ test('qa-content-7: deleting content lists each affected screen once', async () 
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(r.body.affectedDevices, ['d-qa']);
 });
+
+test('a YouTube link that is no text is a 400, not a server error', async () => {
+  for (const url of [{}, ['x'], 5, true]) {
+    const r = await fetch(BASE + '/api/content/youtube', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner.token}` }, body: JSON.stringify({ url }),
+    });
+    assert.equal(r.status, 400, JSON.stringify(url)); assert.equal((await r.json()).error, 'Invalid YouTube URL');
+  }
+});

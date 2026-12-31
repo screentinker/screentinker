@@ -579,6 +579,18 @@ function scheduleShape(s) {
   const days = Array.isArray(s.days) ? s.days : String(s.active_days ?? '').split(',').filter((x) => x !== '').map(Number);
   return { days, start: s.start ?? s.start_time ?? null, end: s.end ?? s.end_time ?? null, start_date: s.start_date || null, end_date: s.end_date || null };
 }
+/** id -> name for what a playlist's states name (items and zones), in its own workspace only. For the version history. */
+function namesIn(db, workspaceId, ...states) {
+  const names = {};
+  const get = { content_id: 'SELECT filename AS n FROM content WHERE id = ? AND workspace_id IS ?', widget_id: 'SELECT name AS n FROM widgets WHERE id = ? AND workspace_id IS ?', child_playlist_id: 'SELECT name AS n FROM playlists WHERE id = ? AND workspace_id IS ?', zone_id: 'SELECT z.name AS n FROM layout_zones z JOIN layouts l ON l.id = z.layout_id WHERE z.id = ? AND (l.workspace_id IS ? OR l.workspace_id IS NULL)' };
+  for (const st of states) for (const it of (st && Array.isArray(st.items) ? st.items : [])) for (const k of Object.keys(get)) {
+    const id = it && it[k];
+    if (!id || names[id] !== undefined) continue;
+    const row = db.prepare(get[k]).get(id, workspaceId);
+    names[id] = row ? row.n : null;
+  }
+  return names;
+}
 function diffFromLive(type, live, state) {
   if (type !== 'playlist' || !live || !state) return diffStates(type, live, state);
   const pick = (o, keys) => { const out = {}; for (const k of keys) if (k in o) out[k] = o[k]; return out; };
@@ -750,7 +762,8 @@ function lastPublished(db, type, id) {
   return db.prepare('SELECT * FROM revisions WHERE resource_type = ? AND resource_id = ? AND published_at IS NOT NULL ORDER BY published_at DESC, rev_no DESC LIMIT 1').get(type, id) || null;
 }
 
-module.exports = { CONTENT_DRAFT_FIELDS, CONTENT_PLAYBACK_FIELDS, disposeDraftFiles,
+module.exports = {
+  namesIn, CONTENT_DRAFT_FIELDS, CONTENT_PLAYBACK_FIELDS, disposeDraftFiles,
   RESOURCE_TYPES, TABLE, HISTORY_DIR,
   captureState, captureLiveState, hashState, stable, record, recordCurrent, recordMissingIn, markPublished, baselineAll,
   retainContentFile, resolveFileRef, refExists, materializeRefs, historyDir, deleteHistoryRows, removeRetainedFiles, redactState, diffStates, diffFromLive, restoreToDraft, hasDraft, list, get, latest, lastPublished, parseJson,

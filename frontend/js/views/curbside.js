@@ -315,7 +315,8 @@ function card(app, loc0) {
     return ok;
   }
   el.update = update;
-  el.append(
+  // append() writes a null as the word: a person who can only look saw "nullnullnull".
+  el.append(...[
     h('div', { className: 'cs-row', style: 'justify-content:space-between' },
       h('div', {}, h('h3', { style: 'margin:0 0 4px', text: loc0.name }), sub),
       h('div', { className: 'cs-row' },
@@ -329,7 +330,7 @@ function card(app, loc0) {
       staffHolder) : null,
     w ? settingsBox(loc0, run, app) : null,
     w ? textsBox(loc0, run) : null,
-    err);
+    err].filter(Boolean));
   update(loc0);
   return el;
 }

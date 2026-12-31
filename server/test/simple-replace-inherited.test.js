@@ -44,7 +44,7 @@ async function request(p, opts = {}) {
   return body;
 }
 const api = {
-  getAssignments: (deviceId) => request(`/assignments/device/${deviceId}`),
+  getAssignments: (deviceId, { own = false } = {}) => request(`/assignments/device/${deviceId}${own ? '?own=1' : ''}`),
   addAssignment: (deviceId, data) => request(`/assignments/device/${deviceId}`, { method: 'POST', body: JSON.stringify(data) }),
   deleteAssignment: (id, deviceId) => request(`/assignments/${id}${deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : ''}`, { method: 'DELETE' }),
   assignPlaylistToDevice: (playlistId, device_id) => request(`/playlists/${playlistId}/assign`, { method: 'POST', body: JSON.stringify({ device_id }) }),
@@ -52,21 +52,22 @@ const api = {
 };
 const publishOrSubmit = async (id) => { await request(`/playlists/${id}/publish`, { method: 'POST' }); return 'live'; };
 
+const told = [];
 function loadShowOnScreen() {
   const src = SRC
     .replace(/^import [\s\S]*?from '[^']+';\n/gm, '')
     .replace(/^export (const|function|async function|let) /gm, '$1 ')
     .replace(/^export \{[^}]*\};?$/gm, '');
-  const box = { module: {}, URL, console, api, publishOrSubmit, window: {}, document: {} };
+  const box = { module: {}, URL, console, api, publishOrSubmit, window: {}, document: {}, showToast: (m) => told.push(m), t: (k) => k };
   vm.runInNewContext(`${src}\nmodule.exports = { showOnScreen };`, box);
   return box.module.exports.showOnScreen;
 }
 
 // What the Simple view does: fetch devices + playlists, then showOnScreen on the chosen screen.
-async function simpleReplace(deviceId, ids) {
+async function simpleReplace(deviceId, ids, how = 'replace') {
   const [devices, playlists] = await Promise.all([request('/devices'), request('/playlists')]);
   const device = devices.find((d) => d.id === deviceId);
-  return loadShowOnScreen()(device, ids, 'replace', { devices, playlists });
+  return loadShowOnScreen()(device, ids, how, { devices, playlists });
 }
 
 const resolved = (id) => q('SELECT playlist_id, source FROM device_resolved_playlist WHERE device_id = ?', id)[0];
@@ -178,3 +179,29 @@ test('source: the clean-up is Replace-only and skipped when head office\'s playl
   assert.ok(cleanup < fn.indexOf('publishOrSubmit'), 'and before publishing, or the group\'s items go live on this screen');
   assert.match(fn, /r\.redirected_to\) redirected = true/);
 });
+
+/*
+ * QA 3.6.1: while a schedule ran, "the screen's playlist" was the SCHEDULE's. Replace deleted every item
+ * of it, put the new photo in and published, for every screen and every day that schedule covers.
+ */
+for (const how of ['replace', 'add']) {
+  test(`${how} while a schedule runs changes the screen's own list, never the schedule's`, async () => {
+    const { shared, mine, other } = await groupWithTwoScreens(`sched-${how}`);
+    const lunch = (await raw('/api/playlists', J(jwt, { name: `Lunch ${how}` }))).body;
+    for (const id of [contentA, contentC]) await raw(`/api/playlists/${lunch.id}/items`, J(jwt, { content_id: id, duration_sec: 10 }));
+    await raw(`/api/playlists/${lunch.id}/publish`, J(jwt, {}));
+    const run = (v) => { const d = dbh(); d.prepare('UPDATE devices SET scheduled_playlist_id = ? WHERE id = ?').run(v, mine); d.close(); };
+    run(lunch.id); told.length = 0;
+    assert.equal(resolved(mine).source, 'schedule', 'precondition');
+    for (let i = 0; i < 2; i++) {
+      const r = await simpleReplace(mine, [contentB], how === 'add' && i ? 'replace' : how);
+      assert.equal(r.scheduled, true);
+      assert.deepEqual(draftOf(lunch.id), [contentA, contentC]); assert.deepEqual(playedBy(lunch.id), [contentA, contentC]);
+      assert.equal(resolved(mine).playlist_id, lunch.id, 'the schedule still plays');
+      if (how === 'add' && !i) { run(null); assert.deepEqual(playedBy(resolved(mine).playlist_id), [contentA, contentB]); run(lunch.id); }
+    }
+    assert.deepEqual(told, ['simple.done.scheduled', 'simple.done.scheduled'], 'and the page says that the schedule decides');
+    run(null);
+    assertOnlyNew(mine, shared, other, [contentB]);
+  });
+}

@@ -68,7 +68,8 @@ function brandEsc(s) {
 function applyLoginBrandingDoc(b) {
   const root = document.documentElement;
   applyAccent(root, b.primary_color);
-  if (b.bg_color) root.style.setProperty('--bg-primary', b.bg_color);
+  // The default colour is no choice (branding.js skips it too): the theme's own background stays.
+  if (b.bg_color && String(b.bg_color).trim().toLowerCase() !== '#111827') root.style.setProperty('--bg-primary', b.bg_color);
   if (b.brand_name) document.title = b.brand_name;
   if (b.favicon_url) {
     document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(l => l.setAttribute('href', b.favicon_url));

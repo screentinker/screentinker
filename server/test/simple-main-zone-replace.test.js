@@ -51,6 +51,7 @@ const api = {
   getDeviceMainZone: (deviceId) => request(`/devices/${encodeURIComponent(deviceId)}/main-zone`),
   createPlaylist: (name, description) => request('/playlists', { method: 'POST', body: JSON.stringify({ name, description }) }),
   getPlaylistItems: (id) => request(`/playlists/${id}/items`),
+  getPlaylist: (id) => request(`/playlists/${id}`),   // without it the "what is waiting" question was never reached here
   addPlaylistItem: (id, data) => request(`/playlists/${id}/items`, { method: 'POST', body: JSON.stringify(data) }),
   deletePlaylistItem: (id, itemId) => request(`/playlists/${id}/items/${itemId}`, { method: 'DELETE' }),
   setDeviceZoneOverride: (deviceId, zoneId, playlist_id) => request(`/devices/${encodeURIComponent(deviceId)}/zone-overrides/${encodeURIComponent(zoneId)}`, { method: 'PUT', body: JSON.stringify({ playlist_id }) }),

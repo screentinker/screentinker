@@ -102,8 +102,8 @@
 /* contain, not cover: a portrait poster or a wide banner shows its whole layout */
 .lib-card-open img, .lib-row-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .lib-thumb-icon { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-secondary); }
-.lib-badge { position: absolute; inset-inline-start: 8px; bottom: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(15, 23, 42, .85); color: var(--text-primary); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; pointer-events: none; }
-.lib-duration { position: absolute; inset-inline-end: 8px; bottom: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(15, 23, 42, .85); color: var(--text-primary); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.lib-badge { position: absolute; inset-inline-start: 8px; bottom: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(15, 23, 42, .85); color: #f8fafc; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; pointer-events: none; }
+.lib-duration { position: absolute; inset-inline-end: 8px; bottom: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(15, 23, 42, .85); color: #f8fafc; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .lib-card-check { position: absolute; top: 6px; inset-inline-start: 6px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: rgba(15, 23, 42, .7); cursor: pointer; }
 .lib-check { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .lib-card-body { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 8px; min-width: 0; }

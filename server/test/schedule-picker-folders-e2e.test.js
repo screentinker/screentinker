@@ -137,6 +137,9 @@ test('schedule dialog: browse screens by group, playlists and content by folder,
     await page.$eval('#schedTitle', (el) => { el.value = 'Folder picker'; });
     const post = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/schedules$/.test(r.url()), { timeout: 30000 });
     await page.evaluate(() => document.getElementById('saveScheduleBtn').click());
+    // "Morning loop" was never published, so nothing would play: the dialog asks before it saves.
+    assert.ok(await waitFor(() => page.$$eval('[data-yes]', (b) => b.length === 1).catch(() => false), 10000), 'asked about the unpublished playlist');
+    await page.evaluate(() => document.querySelector('[data-yes]').click());
     const res = await post;
     assert.ok(res.status() < 300, await res.text());
     const saved = await waitFor(async () => {

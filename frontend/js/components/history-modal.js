@@ -19,6 +19,9 @@ function actorLabel(r) {
   return kindKey ? t(kindKey) : t('history.actor_unknown');
 }
 
+// What an item is called; one that was deleted since keeps a short id.
+const itemName = (it, names = {}) => { const id = it.content_id || it.widget_id || it.child_playlist_id; return id ? (names || {})[id] || id.slice(0, 8) : '?'; };
+
 export async function openHistoryModal(type, id, { name = '', onChanged } = {}) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
@@ -91,7 +94,7 @@ export async function openHistoryModal(type, id, { name = '', onChanged } = {}) 
         }
         if (st.remote_url) body += `<div style="margin-top:8px">${esc(t('history.remote_url_note'))}<br><code>${esc(st.remote_url)}</code></div>`;
       } else if (type === 'playlist') {
-        body = `<div><strong>${esc(st.name || '')}</strong></div><ol style="margin:8px 0 0 18px;padding:0">${(st.items || []).map((it) => `<li>${esc(it.content_id ? 'content ' + it.content_id.slice(0, 8) : it.widget_id ? 'widget ' + it.widget_id.slice(0, 8) : it.child_playlist_id ? 'playlist ' + it.child_playlist_id.slice(0, 8) : '?')} · ${esc(String(it.duration_sec ?? ''))}s${it.zone_id ? ' · zone ' + esc(it.zone_id.slice(0, 8)) : ''}${(it.schedules || []).length ? ' · ' + esc(t('history.has_schedule')) : ''}</li>`).join('')}</ol>`;
+        body = `<div><strong>${esc(st.name || '')}</strong></div><ol style="margin:8px 0 0 18px;padding:0">${(st.items || []).map((it) => `<li>${esc(itemName(it, rev.names))} · ${esc(String(it.duration_sec ?? ''))}s${it.zone_id ? ' · ' + esc((rev.names || {})[it.zone_id] || it.zone_id.slice(0, 8)) : ''}${(it.schedules || []).length ? ' · ' + esc(t('history.has_schedule')) : ''}</li>`).join('')}</ol>`;
       } else if (type === 'layout') {
         const zones = st.zones || [];
         body = `<div><strong>${esc(st.name || '')}</strong> ${st.width}×${st.height}</div>
@@ -106,14 +109,18 @@ export async function openHistoryModal(type, id, { name = '', onChanged } = {}) 
     load();
   }
 
-  function renderDiff(d, label) {
+  function renderDiff(d, label, names) {
+    const line = (o) => (o && (o.name || itemName(o, names))) + (o && o.zone_id ? ` · ${(names || {})[o.zone_id] || o.zone_id.slice(0, 8)}` : '') + (o && o.duration_sec ? ` · ${o.duration_sec}s` : '');
+    // A field is shown by its name with spaces, a value without JSON quotes; long ones are cut.
+    const field = (f) => String(f).replace(/^config\./, '').replace(/_/g, ' ');
+    const val = (v) => { if (v == null || v === '') return '–'; const s = typeof v === 'object' ? JSON.stringify(v) : String((names || {})[v] || v); return s.length > 160 ? s.slice(0, 160) + '…' : s; };
     const lines = [];
-    for (const f of d.fields || []) lines.push(`<li><b>${esc(f.field)}</b>: ${esc(JSON.stringify(f.from))} → ${esc(JSON.stringify(f.to))}</li>`);
+    for (const f of d.fields || []) lines.push(`<li><b>${esc(field(f.field))}</b>: ${esc(val(f.from))} → ${esc(val(f.to))}</li>`);
     const listy = d.items || d.zones || d.slides;
     if (listy) {
-      for (const a of listy.added) lines.push(`<li style="color:#34d399">+ ${esc(JSON.stringify(a))}</li>`);
-      for (const r of listy.removed) lines.push(`<li style="color:#f87171">− ${esc(JSON.stringify(r))}</li>`);
-      for (const c of listy.changed) lines.push(`<li>~ ${esc(JSON.stringify(c.item))}: ${c.changes.map((x) => esc(x.field) + ' ' + esc(JSON.stringify(x.from)) + '→' + esc(JSON.stringify(x.to))).join(', ')}</li>`);
+      for (const a of listy.added) lines.push(`<li style="color:#34d399">+ ${esc(line(a))}</li>`);
+      for (const r of listy.removed) lines.push(`<li style="color:#f87171">− ${esc(line(r))}</li>`);
+      for (const c of listy.changed) lines.push(`<li>~ ${esc(line(c.item))}: ${c.changes.map((x) => `${esc(field(x.field))} ${esc(val(x.from))} → ${esc(val(x.to))}`).join(', ')}</li>`);
       if (listy.reordered) lines.push(`<li>${esc(t('history.reordered'))}</li>`);
     }
     detail.innerHTML = `<div><strong>${esc(t('history.changes_vs', { label }))}</strong></div><ul style="margin:8px 0 0 16px;padding:0;font-size:12px">${lines.join('') || `<li>${esc(t('history.no_changes'))}</li>`}</ul>`;
@@ -124,7 +131,7 @@ export async function openHistoryModal(type, id, { name = '', onChanged } = {}) 
     const c = e.target.closest('[data-compare]');
     if (c) {
       if (!compareWith) { compareWith = c.dataset.compare; note.textContent = t('history.compare_pick_second'); load(); return; }
-      try { const d = await api.diffRevision(type, id, c.dataset.compare, compareWith); renderDiff(d.diff, d.against); } catch (err) { showToast(err.message, 'error'); }
+      try { const d = await api.diffRevision(type, id, c.dataset.compare, compareWith); renderDiff(d.diff, d.against, d.names); } catch (err) { showToast(err.message, 'error'); }
       compareWith = null; load(); return;
     }
     const r = e.target.closest('[data-restore]');

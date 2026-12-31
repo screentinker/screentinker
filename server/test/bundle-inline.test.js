@@ -151,3 +151,16 @@ test('a missing entry point is an error, not an empty page', async () => {
   const p = write({ 'index.html': '<!doctype html>hi' });
   await assert.rejects(() => inlineBundle(p, 'nope.html'), /entry point is missing/);
 });
+
+test('addresses without quotes, as minified pages have them, are inlined too', async () => {
+  const p = write({
+    'index.html': '<!doctype html><link rel=stylesheet href=css/a.css><img alt=i src=i.png><script src=app.js></script><a href="x" title="src=app.js">t</a>',
+    'css/a.css': 'body{color:red}', 'app.js': 'window.ok=1', 'i.png': 'PNG',
+  });
+  const { html, inlined } = await inlineBundle(p, 'index.html');
+  assert.equal(inlined, 3);
+  assert.match(html, /<style>\s*body\{color:red\}\s*<\/style>/);
+  assert.match(html, /<img alt=i src="data:image\/png;base64,UE5H">/, 'the address is replaced, not the first "i" of the tag');
+  assert.match(html, /<script src="data:[^"]+"><\/script>/);
+  assert.match(html, /title="src=app\.js"/);
+});

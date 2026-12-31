@@ -119,9 +119,11 @@ function forwardFinder(str, re) {
 const isWs = (ch) => ch !== undefined && /\s/.test(ch);
 function skipWs(str, i) { while (i < str.length && isWs(str[i])) i++; return i; }
 
+const BARE_ATTR = { href: /\shref\s*=\s*([^\s"'=<>`]+)/i, src: /\ssrc\s*=\s*([^\s"'=<>`]+)/i };
+
 /*
  * Tags named by `names` (an alternation), each running from `<name` to its first `>`, that carry
- * `attr="value"` (or single-quoted). Returns [{start, end, tag, value}] in document order: the
+ * `attr="value"` (or single-quoted, or without quotes). Returns [{start, end, tag, value}] in document order: the
  * tags the old `<(names)\b[^>]*?\battr\s*=\s*(["'])([^"']+)\2[^>]*>` regex found.
  */
 function scanTagsWithAttr(html, names, attr) {
@@ -129,6 +131,8 @@ function scanTagsWithAttr(html, names, attr) {
   const nextGt = forwardFinder(html, />/g);
   // Run on one tag's text only. Linear: a value scan stops at the next quote of either kind.
   const attrRe = new RegExp(`\\b${attr}\\s*=\\s*(["'])([^"']+)\\1`, 'i');
+  // Build tools that minify leave the quotes out (<link href=style.css>): valid, and it lost its styling.
+  const bareRe = BARE_ATTR[attr];
   const found = [];
   let m;
   while ((m = open.exec(html))) {
@@ -136,7 +140,14 @@ function scanTagsWithAttr(html, names, attr) {
     if (gt === -1) break;               // no `>` anywhere after: no later tag can close either
     const tag = html.slice(m.index, gt + 1);
     const a = attrRe.exec(tag);
-    if (a) found.push({ start: m.index, end: gt + 1, tag, value: a[2] });
+    const b = a ? null : bareRe.exec(tag);
+    // `with` puts the new value where this one stood: its text can also occur earlier in the tag.
+    const value = a ? a[2] : b && b[1];
+    if (value) {
+      const at = a ? a.index + a[0].length - 1 - value.length : b.index + b[0].length - value.length;
+      const put = (v) => tag.slice(0, at) + (a ? v : `"${v}"`) + tag.slice(at + value.length);
+      found.push({ start: m.index, end: gt + 1, tag, value, with: put });
+    }
     // Either way continue past this tag: a later `<name` inside it ends at the same `>`, and its
     // text is a suffix of this one, so it cannot match where this one did not.
     open.lastIndex = gt + 1;
@@ -356,7 +367,7 @@ async function inlineBundle(archivePath, entryPoint, opts = {}) {
       m.replacement = `<style>\n${css}\n</style>`;
     } else {
       const uri = await dataUri(target);
-      if (uri) m.replacement = m.tag.replace(m.value, () => uri);
+      if (uri) m.replacement = m.with(uri);
     }
   }
   html = splice(html, links);
@@ -366,7 +377,7 @@ async function inlineBundle(archivePath, entryPoint, opts = {}) {
     const target = resolveRef(entryPoint, m.value);
     if (!target) continue;
     const uri = await dataUri(target);
-    if (uri) m.replacement = m.tag.replace(m.value, () => uri);
+    if (uri) m.replacement = m.with(uri);
   }
   html = splice(html, srcs);
 

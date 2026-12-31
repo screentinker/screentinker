@@ -113,7 +113,7 @@ function renderQueueWidget({ widgetId = null, origin = '', config = {}, initial 
     -webkit-box-orient:vertical;-webkit-flex-direction:column;flex-direction:column;
     -webkit-box-align:center;-webkit-align-items:center;align-items:center;
     -webkit-box-pack:center;-webkit-justify-content:center;justify-content:center;text-align:center}
-  #label{font-size:11vmin;font-weight:600;letter-spacing:.02em;opacity:.9;padding:0 4vmin;line-height:1.1;
+  #label{font-size:11vmin;font-weight:600;letter-spacing:.02em;opacity:.9;padding:0 4vmin;line-height:1.3;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:96%}
   #num{font-size:52vmin;font-weight:800;line-height:1;color:${c.accent};font-variant-numeric:tabular-nums;margin-top:1vmin}
   #num.flash{-webkit-animation:pop .9s ease-out 1;animation:pop .9s ease-out 1}

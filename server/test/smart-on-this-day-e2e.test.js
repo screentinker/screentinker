@@ -102,6 +102,12 @@ test('a date rule publishes this day\'s memories from earlier years, and never a
   const snap = JSON.parse(one('SELECT published_snapshot FROM playlists WHERE id = ?', pl.id).published_snapshot);
   assert.deepEqual(snap.map((i) => i.filename).sort(), ['a-taken-2018.jpg', 'a-uploaded-2020.png']);
 
+  // The page of a screen that plays it: there are no item rows, and it said "No content assigned".
+  const raw = dbHandle(); const dev = crypto.randomUUID();
+  raw.prepare("INSERT INTO devices (id, name, workspace_id, user_id, playlist_id, status) VALUES (?, 'Lobby', ?, ?, ?, 'offline')").run(dev, A.workspaceId, A.userId, pl.id); raw.close();
+  const page = await api(`/api/devices/${dev}`, J(A.jwt, undefined, 'GET'));
+  assert.deepEqual(page.body.smart_playlist, { name: 'Memories', items: 2 }, JSON.stringify(page.body).slice(0, 300));
+
   const got = (await api(`/api/playlists/${pl.id}`, J(A.jwt, undefined, 'GET'))).body;
   assert.equal(got.smart.on_this_day.zone, 'UTC');
   assert.equal(got.smart.on_this_day.zone_source, 'rule');

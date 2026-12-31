@@ -152,6 +152,16 @@ function toNumber(v, decimalComma) {
   return Number.isFinite(n) ? n : null;
 }
 
+/*
+ * Whether a column is written with decimal commas, for data that does not say so (only a semicolon file
+ * does). "3,50" is no thousands separator, so one such cell settles it; "1,234" could be either and is
+ * read as before. A cell with a decimal point ("1,234.50", "3.50") keeps the column as it was.
+ */
+function usesDecimalComma(vals) {
+  const cells = vals.map((v) => String(v).replace(/[\s$€£¥₹%]/g, ''));
+  return cells.some((s) => /^-?(?:\d+|\d{1,3}(?:\.\d{3})+),(?:\d{1,2}|\d{4,})$/.test(s)) && !cells.some((s) => /,\d*\.|^-?\d*\.(?:\d{1,2}|\d{4,})$/.test(s));
+}
+
 function round(n) { return Math.round(n * 100) / 100; }
 
 /** The column a key_column setting names (its key or, case ignored, its header), or undefined. */
@@ -203,7 +213,8 @@ function flattenTable(table, opts = {}) {
   for (const col of columns) {
     const vals = records.map((r) => r[col.key]).filter((v) => v !== '');
     if (!vals.length) continue;
-    const nums = vals.map((v) => toNumber(v, opts.decimalComma)).filter((n) => n !== null);
+    const comma = opts.decimalComma || usesDecimalComma(vals);
+    const nums = vals.map((v) => toNumber(v, comma)).filter((n) => n !== null);
     if (nums.length / vals.length < 0.8) continue;
     const sum = nums.reduce((a, b) => a + b, 0);
     put(`sum_${col.key}`, round(sum));
