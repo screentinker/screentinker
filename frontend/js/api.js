@@ -1221,6 +1221,8 @@ export const api = {
    * Shaped differently from generate-design because a slide keeps layout and words apart. */
   // dims: the deck's shape ({ width, height }), so the planned layout is built for that canvas.
   aiGenerateSlide: (prompt, dims, opts) => request('/ai/generate-slide', { method: 'POST', body: JSON.stringify({ prompt, ...(dims || {}), ...(opts && opts.async ? { async: true } : {}) }) }),
+  // Changes the slide on the canvas (#1342): answers with a list of changes, which the editor applies.
+  aiRefineSlide: (body, opts) => request('/ai/refine-slide', { method: 'POST', body: JSON.stringify({ ...body, ...(opts && opts.async ? { async: true } : {}) }) }),
   // Generates a picture AND ingests it into the content library, returning a real content_id — a
   // slide references its background by id because the file has to reach a screen and be playable
   // with the WAN down, which an inline data: URL never could.
