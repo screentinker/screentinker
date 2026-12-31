@@ -392,7 +392,7 @@ class ZoneRunner:
         elapsed = time.monotonic() * 1000 - self.started_ms
         if event == "yt_length":
             if self.to_end:
-                ms = PL.play_to_end_safety_ms(detail, elapsed)
+                ms = PL.play_to_end_safety_ms(detail, elapsed, slot_ms(self.items[self.index]))
                 if ms is not None:
                     self.timer.start(int(ms))
             return

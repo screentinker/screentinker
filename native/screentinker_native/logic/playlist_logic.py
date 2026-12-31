@@ -171,6 +171,7 @@ YOUTUBE_MIME = "video/youtube"
 PLAY_TO_END_LENGTH_WAIT_MS = 30_000
 PLAY_TO_END_SLACK_MS = 3_000
 PLAY_TO_END_MIN_PLAY_MS = 3_000
+PLAY_TO_END_LIVE_SEC = 86_400             # YouTube takes videos of up to 12 hours
 
 
 def play_to_end_applies(mime_type, flag, synced, playable_count):
@@ -182,13 +183,17 @@ def play_to_end_wait_ms(slot_ms_value):
     return max(int(slot_ms_value), PLAY_TO_END_LENGTH_WAIT_MS)
 
 
-def play_to_end_safety_ms(length_sec, elapsed_ms):
+def play_to_end_safety_ms(length_sec, elapsed_ms, slot_ms_value=None):
     """Once the length is known: the rest of the video + slack, from the item's start. None when the
-    length is unusable (0 before metadata, NaN, infinite), so the wait stands."""
+    length is unusable (0 before metadata, NaN, infinite), so the wait stands.
+    A LIVE stream (the page reports -1, or a "length" no video has: the time since the broadcast began)
+    never ends, so its item's duration `slot_ms_value` is the only end it has (#828 in the web player)."""
     try:
         n = float(length_sec)
     except (TypeError, ValueError):
         return None
+    if slot_ms_value is not None and (n < 0 or PLAY_TO_END_LIVE_SEC <= n < float("inf")):
+        return max(int(slot_ms_value) - max(int(elapsed_ms), 0), 0)
     if n != n or n in (float("inf"), float("-inf")) or n <= 0:
         return None
     rest = int(n * 1000) - max(int(elapsed_ms), 0)
@@ -210,9 +215,10 @@ def youtube_bridge_script(token):
     if token is None:
         return ""
     return ("<script src=\"https://www.youtube.com/iframe_api\"></script><script>"
+            "function stLen(p){try{var v=p.getVideoData();if(v&&v.isLive)return -1;}catch(x){}return p.getDuration();}"
             "function onYouTubeIframeAPIReady(){try{new YT.Player('st-yt',{events:{"
-            "onReady:function(e){try{var d=e.target.getDuration();if(window.STYoutube)STYoutube.duration(%(t)s,d||0);}catch(x){}},"
-            "onStateChange:function(e){try{if(e.data===1){var d=e.target.getDuration();if(d>0&&window.STYoutube)STYoutube.duration(%(t)s,d);}"
+            "onReady:function(e){try{var d=stLen(e.target);if(window.STYoutube)STYoutube.duration(%(t)s,d||0);}catch(x){}},"
+            "onStateChange:function(e){try{if(e.data===1){var d=stLen(e.target);if(d&&window.STYoutube)STYoutube.duration(%(t)s,d);}"
             "if(e.data===0&&window.STYoutube)STYoutube.ended(%(t)s);}catch(x){}}"
             "}});}catch(x){}}</script>") % {"t": token}
 
