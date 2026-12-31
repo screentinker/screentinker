@@ -136,6 +136,7 @@
   "POST /api/news-feeds/preview",
   "POST /api/playlists/smart-preview",
   "POST /api/signs/preview",
+  "POST /api/slide-decks/:id/preview-session",
   "POST /api/stream-out/recordings/:name/link",
   "POST /api/templates/installed/:catalog/:id/preview",
   "POST /api/widgets/cloud-doc/check",

@@ -1102,7 +1102,8 @@ router.get('/:id/render', (req, res) => {
    */
   const pausedCard = require('../lib/paused-card');
   const paused = pausedCard.isPausedCardId(req.params.id);
-  const widget = paused ? null : db.prepare('SELECT * FROM widgets WHERE id = ?').get(req.params.id);
+  const widget = paused ? null : (db.prepare('SELECT * FROM widgets WHERE id = ?').get(req.params.id)
+    || require('../lib/slide-preview').widget(req.params.id));   // a slide of a deck previewed from the editor (#1344)
   if (!widget && !paused) return res.status(404).send('Widget not found');
   // Signing (lib/content-signing.js): a screen that checks signatures asks for the page with its proof. Everybody else is
   // answered as always. First in line, so what is signed is the finished page.
