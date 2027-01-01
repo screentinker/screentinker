@@ -8755,7 +8755,7 @@ export default {
   'ai_guide.privacy.anthropic': 'Anthropic\'s cloud. API content is not used for training by default.',
   'ai_guide.privacy.ollama': 'On your own hardware. Nothing leaves your network.',
   'ai_guide.privacy.lmstudio': 'On your own computer. Nothing leaves your network.',
-  'ai_guide.privacy.atlascloud': 'Atlas Cloud\'s cloud, a gateway to models from several makers. See Atlas Cloud\'s data policy.',
+  'ai_guide.privacy.atlascloud': 'Atlas Cloud\'s cloud, a gateway to models from several makers. Atlas Cloud may keep request content for up to 7 days to run the service and does not use it to train its own models without written permission; the maker of the model you pick has its own terms. See Atlas Cloud\'s data retention policy.',
   'ai_guide.privacy.other': 'Depends on the service or server.',
   'ai_guide.privacy.hosted': 'Image prompts go to this server\'s image provider.',
   'ai_guide.note.openai': 'The simplest choice. Captions use whisper-1, which OpenAI retires on 26 February 2027; its named replacement, gpt-transcribe, is not yet confirmed to produce captions here, so Speaches is the safe fallback. Image models may need your OpenAI organization verified first.',
