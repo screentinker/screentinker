@@ -101,7 +101,6 @@ function askOnce(now as boolean, timeoutMs as integer) as object
     x.SetMessagePort(m.port)
     if Left(LCase(url), 5) = "https" then
         x.SetCertificatesFile("common:/certs/ca-bundle.crt")
-        x.InitClientCertificates()
     end if
     if not x.AsyncGetToString() then return r
     key = askKey()

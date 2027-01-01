@@ -137,7 +137,6 @@ function download(url as string, path as string) as string
     x.SetMessagePort(m.port)
     if Left(LCase(url), 5) = "https" then
         x.SetCertificatesFile("common:/certs/ca-bundle.crt")
-        x.InitClientCertificates()
     end if
     x.RetainBodyOnError(false)
     if not x.AsyncGetToFile(path) then return "there was no room for its file"

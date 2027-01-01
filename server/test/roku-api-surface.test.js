@@ -63,6 +63,18 @@ test('the app does not send ECP to the device it runs on (port 8060)', () => {
   for (const f of FILES) assert.ok(!/:8060\b/.test(code(f)), `${path.relative(ROOT, f)} talks to ECP on :8060`);
 });
 
+test('no InitClientCertificates (Roku removes it in a future OS; our servers never ask for a client certificate)', () => {
+  for (const f of FILES) assert.ok(!/InitClientCertificates/i.test(code(f)), `${path.relative(ROOT, f)} calls InitClientCertificates`);
+});
+test('every https transfer names the CA bundle, so the server is still verified', () => {
+  for (const f of FILES.filter((x) => x.endsWith('.brs'))) {
+    const s = code(f);
+    const made = (s.match(/CreateObject\("roUrlTransfer"\)/g) || []).length;
+    const certs = (s.match(/SetCertificatesFile\("common:\/certs\/ca-bundle\.crt"\)/g) || []).length;
+    if (/SetUrl\(/.test(s)) assert.equal(certs, made, `${path.relative(ROOT, f)}: ${made} transfers, ${certs} with a CA bundle`);
+  }
+});
+
 // Every component file names a script that exists; a missing uri is a blank screen with no error.
 test('every <script uri> in a component exists', () => {
   for (const f of FILES.filter((x) => x.endsWith('.xml'))) {
@@ -88,4 +100,17 @@ test('epoch milliseconds are never multiplied into an Integer', () => {
     const bad = code(f).split('\n').find((l) => /AsSeconds\(\)\s*\*\s*1000(?!&)/.test(l));
     assert.ok(!bad, `${path.relative(ROOT, f)}: "${bad && bad.trim()}" — write 1000& so the product is a LongInteger`);
   }
+});
+
+// The Roku store, the Roku itself and the dashboard all show the manifest's version.
+test('the manifest carries this release, and bump-version.sh stamps and stages it', () => {
+  const repo = path.join(ROOT, '..');
+  const version = fs.readFileSync(path.join(repo, 'VERSION'), 'utf8').trim().split('-')[0];
+  const mf = fs.readFileSync(path.join(ROOT, 'manifest'), 'utf8');
+  const part = (k) => { const m = mf.match(new RegExp(`^${k}_version=(\\d+)$`, 'm')); assert.ok(m, `manifest has no ${k}_version`); return Number(m[1]); };
+  assert.equal([part('major'), part('minor'), part('build')].join('.'), version);
+
+  const bump = fs.readFileSync(path.join(repo, 'scripts/bump-version.sh'), 'utf8');
+  for (const k of ['major', 'minor', 'build']) assert.ok(bump.includes(`s/^${k}_version=`), `bump-version.sh must stamp ${k}_version`);
+  assert.match(bump.slice(bump.indexOf('git add ')), /roku\/manifest/, 'bump-version.sh must stage roku/manifest');
 });

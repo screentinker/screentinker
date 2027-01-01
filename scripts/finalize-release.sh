@@ -196,8 +196,8 @@ echo "==> Vega package OK: $(du -h "$VPKG" | cut -f1), declares $VPKG_VERSION"
 # The Roku sideload zip. Roku installs from the Roku Channel Store, but until the store build is
 # published (and for anyone testing a newer one) the app is sideloaded in developer mode, and that
 # takes this zip. It is built here from the tagged tree, like the APK, so it always matches the tag.
-# The Roku app keeps its OWN version (roku/manifest major/minor/build), which is what the store and
-# the dashboard see; it does not follow VERSION.
+# Its version (roku/manifest major/minor/build) is what the store and the dashboard see;
+# bump-version.sh stamps it from VERSION.
 echo "==> Building the Roku sideload zip"
 ROKU_ZIP=screentinker-roku.zip
 ( cd roku && npm ci --no-audit --no-fund >/dev/null && node tests/check-threads.js \
