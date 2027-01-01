@@ -131,6 +131,15 @@ for _shell in webos tizen; do
   sed -i -E "s/(var APP_VERSION_FALLBACK = ')[0-9][^']*/\\1${NUMERIC}/" "$_shell/js/app.js"
 done
 
+# 4c-ter) Roku app version: three keys in roku/manifest, so the store, the Roku and the dashboard show
+#     the ScreenTinker release. Numeric only, like Tizen. build_version keeps the five digits it always
+#     had; the Roku store shows 3.6.1 as 3.6.00001.
+#     ⚠️ The Roku store takes only a higher version than the last one sent. A second upload for the SAME
+#     release needs a higher build_version by hand, which then runs ahead of the release.
+sed -i -E -e "s/^major_version=.*/major_version=$(echo "$NUMERIC" | cut -d. -f1)/" \
+          -e "s/^minor_version=.*/minor_version=$(echo "$NUMERIC" | cut -d. -f2)/" \
+          -e "s/^build_version=.*/build_version=$(printf '%05d' "$((10#$(echo "$NUMERIC" | cut -d. -f3)))")/" roku/manifest
+
 # 4d) Vega BUILD NUMBER, stamped into the build scripts themselves.
 #
 # ⚠️ THE APPSTORE REFUSES build_number 0. The valid range is 1..2^63-1, and `react-native
@@ -246,7 +255,7 @@ fi
 #    The two js/app.js fallbacks are stamped at 4c-bis. They used to be left to build-ipk.sh /
 #    build-wgt.sh, which run during the test suite - so the tagged commit carried a stale literal
 #    and a test run dirtied the tree. v2.2.0 was tagged that way once before this was fixed.
-git add VERSION server/package.json server/package-lock.json android/app/build.gradle.kts tizen/config.xml tizen/js/app.js docs/openapi.yaml webos/appinfo.json webos/js/app.js vega/package.json vega/manifest.toml vega/src/deviceInfo.ts
+git add VERSION server/package.json server/package-lock.json android/app/build.gradle.kts tizen/config.xml tizen/js/app.js docs/openapi.yaml webos/appinfo.json webos/js/app.js vega/package.json vega/manifest.toml vega/src/deviceInfo.ts roku/manifest
 git commit -q -m "chore(release): v$NEW"
 git tag -a "v$NEW" -m "ScreenTinker v$NEW"
 

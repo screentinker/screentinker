@@ -35,7 +35,6 @@ function fetchFrame(req as object, port as object) as object
     x.SetMessagePort(port)
     if Left(LCase(url), 5) = "https" then
         x.SetCertificatesFile("common:/certs/ca-bundle.crt")
-        x.InitClientCertificates()
     end if
     x.RetainBodyOnError(false)
     token = ST_Str(req, "token")

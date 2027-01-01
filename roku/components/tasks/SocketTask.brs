@@ -96,7 +96,6 @@ function newTransfer(url as string) as object
     x.SetMessagePort(m.port)
     if Left(LCase(url), 5) = "https" then
         x.SetCertificatesFile("common:/certs/ca-bundle.crt")
-        x.InitClientCertificates()
     end if
     x.EnableEncodings(true)
     x.RetainBodyOnError(true)
