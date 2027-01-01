@@ -42,6 +42,7 @@ export function detectProvider(baseUrl) {
   if (h === 'generativelanguage.googleapis.com') return 'gemini';
   if (h === 'openrouter.ai') return 'openrouter';
   if (h === 'api.x.ai') return 'xai';
+  if (h === 'api.atlascloud.ai') return 'atlascloud';
   if (h === 'api.anthropic.com') return 'anthropic';
   if (u.port === '11434') return 'ollama';
   if (u.port === '1234') return 'lmstudio';

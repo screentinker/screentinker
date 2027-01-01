@@ -61,6 +61,12 @@ export const PROVIDERS = [
     models: { chat: 'claude-sonnet-5-5', image: '', speech: '' },
   },
   {
+    id: 'atlascloud', base: 'https://api.atlascloud.ai/v1', images: false, keyUrl: 'https://console.atlascloud.ai/api-keys',
+    caps: { text: 'yes', images: 'no', speech: 'no' }, setup: 'easy', where: 'cloud', free: false,
+    pricingUrl: 'https://www.atlascloud.ai/pricing',
+    models: { chat: '', image: '', speech: '' },
+  },
+  {
     id: 'ollama', base: 'http://localhost:11434/v1', images: false, local: true, keyUrl: '',
     caps: { text: 'yes', images: 'no', speech: 'no' }, setup: 'medium', where: 'onprem', free: true,
     pricingUrl: '', docsUrl: 'https://ollama.com/download',

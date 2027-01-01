@@ -27,6 +27,7 @@ The endpoint URL is the API's **base**: the part before `/chat/completions`, `/m
 | OpenRouter | `https://openrouter.ai/api/v1` | the maker's name first, e.g. `openai/<model>`, `anthropic/<model>` (text only) |
 | xAI | `https://api.x.ai/v1` | `grok-4.7`; images `grok-imagine-image-2.0` |
 | Anthropic | `https://api.anthropic.com/v1` | `claude-sonnet-5-5` (text only) |
+| Atlas Cloud | `https://api.atlascloud.ai/v1` | the maker's name first, e.g. `deepseek-ai/<model>` (text only) |
 | Ollama | `http://<host>:11434/v1` | `llama3.1:8b` |
 | LM Studio | `http://<host>:1234/v1` | as shown in LM Studio |
 | Other OpenAI-compatible proxy | the proxy's base, usually ending `/v1` | as the proxy names them, e.g. `openai/<model>` |
