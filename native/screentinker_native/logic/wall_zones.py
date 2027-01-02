@@ -52,7 +52,22 @@ def slot_ms(it):
 def active(wall_config, zones):
     """Wall-zone mode: a wall whose payload carries a layout with two or more zones on its canvas."""
     return bool(isinstance(wall_config, dict) and wall_config.get("canvas_layout")
-                and isinstance(zones, list) and len(zones) > 1)
+                and isinstance(zones, list) and len(zones) > (0 if one_canvas(wall_config) else 1))
+
+
+def one_canvas(wall_config):
+    """A wall played as one TV (server/lib/slide-wall.js): a slide runs across the screens on the wall's clock."""
+    return bool(isinstance(wall_config, dict) and wall_config.get("slide_sync") and wall_config.get("canvas_layout"))
+
+
+def zone_slice(zone, wall_config):
+    """The part of the zone this screen shows, as fractions of the zone: (x, y, w, h), or None."""
+    x, y, w, h = zone_rect(zone, wall_config.get("player_rect"))
+    sx, sy, sw, sh = _rect(wall_config.get("screen_rect"))
+    x1, y1, x2, y2 = max(x, sx), max(y, sy), min(x + w, sx + sw), min(y + h, sy + sh)
+    if x2 <= x1 or y2 <= y1 or w <= 0 or h <= 0:
+        return None
+    return ((x1 - x) / w, (y1 - y) / h, (x2 - x1) / w, (y2 - y1) / h)
 
 
 def _area(z):
@@ -120,7 +135,8 @@ def target(items, now_ms, allows):
     s = slots[k]
     prev = slots[(k - 1) % len(slots)]
     return {"index": s[0], "pos_sec": (phase - s[1]) / 1000.0, "slot_sec": s[2] / 1000.0,
-            "prev_index": prev[0], "cycle": int(now_ms // acc)}
+            "prev_index": prev[0], "cycle": int(now_ms // acc),
+            "start_at": now_ms - phase + s[1], "end_at": now_ms - phase + s[1] + s[2]}
 
 
 def _rect(r):
@@ -197,7 +213,7 @@ def config_key(wall_config, zones):
     wc = wall_config if isinstance(wall_config, dict) else {}
     return repr((wc.get("wall_id"), bool(wc.get("is_leader")), wc.get("rotation") or 0,
                  _rect(wc.get("screen_rect")), _rect(wc.get("player_rect")),
-                 bool(wc.get("canvas_layout")), tuple(str(z) for z in (wc.get("audio_zones") or [])),
+                 bool(wc.get("canvas_layout")), one_canvas(wc), wc.get("sync_trim_ms") or 0, tuple(str(z) for z in (wc.get("audio_zones") or [])),
                  tuple((str(z.get("id")), z.get("x_percent"), z.get("y_percent"), z.get("width_percent"),
                         z.get("height_percent"), z.get("z_index"), z.get("fit_mode"),
                         z.get("background_color")) for z in (zones or []))))

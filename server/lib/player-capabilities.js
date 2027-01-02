@@ -110,6 +110,10 @@ const CAPABILITIES = [
    * by the shared clock (lib/wall-layout.js). A wall member without it still plays the wall's
    * playlist across the whole wall, so the dashboard names the panels that lack it. In NO baseline. */
   'playback.wall_zones',
+  /* A video wall played as one TV (lib/slide-wall.js): every item on the shared clock even without
+   * a layout, and a slide drawn across the screens with its motion on that clock. Used only when EVERY
+   * member declares it; otherwise the whole wall plays as it did before. In NO baseline. */
+  'playback.wall_slides',
   /* A webpage widget with `interactive: true` played as a walk-up kiosk page (#473): touch reaches
    * the site, the playlist holds while a visitor uses it, and an idle reset wipes the session.
    * FULL support: the site loads TOP-LEVEL in a browser the player controls, so the navigation

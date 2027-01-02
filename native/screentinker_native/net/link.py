@@ -31,6 +31,7 @@ import aiohttp
 import socketio
 
 from ..logic import pair_link
+from ..logic.wall_clock import WallClock, ask_every_s
 from .safe_http import no_downgrade
 from ..platform import deviceinfo, ops
 from ..version import VERSION
@@ -89,6 +90,11 @@ class DeviceLink:
         self._pending_report = None
         self._first_connect = True
         self._hb_task = None
+        # A wall played as one TV: its own finer clock.
+        self._wc_task = None
+        self.wall_clock = WallClock()
+        self.wall_clock_on = False
+        self._wall_clock_sent = 0
         # #1194 zero-touch enrollment
         self._enroll_retry_pending = False
         self._enroll_backoff = 0.0
@@ -112,6 +118,31 @@ class DeviceLink:
 
     def synced_now_ms(self):
         return int(time.time() * 1000) + self._clock_offset
+
+    # ---- a wall played as one TV (logic/wall_clock.py): asked for only while this screen is on one
+    def set_wall_clock(self, on):
+        on = bool(on)
+        if on != self.wall_clock_on:
+            self.wall_clock.reset()
+            self._wall_clock_sent = 0
+            self.wall_clock_on = on
+
+    def wall_now_ms(self):
+        """An old server never answers; the heartbeat's clock then stands in."""
+        t = self.wall_clock.at(time.monotonic() * 1000.0)
+        return float(self.synced_now_ms()) if t is None else t
+
+    async def _wall_clock_loop(self):
+        while self.connected:
+            if self.wall_clock_on:
+                await self.aemit("device:clock", {"t": time.monotonic() * 1000.0})
+                self._wall_clock_sent += 1
+            await asyncio.sleep(ask_every_s(self._wall_clock_sent))
+
+    def _on_clock_ack(self, d):
+        now = time.monotonic() * 1000.0
+        if self.wall_clock_on and isinstance(d, dict):
+            self.wall_clock.ingest(d.get("t"), now, d.get("server_ms"))
 
     def reconnect_soon(self):
         """set_server_url / refresh: tear down and reopen against config.server_url."""
@@ -235,6 +266,7 @@ class DeviceLink:
         sio.on("disconnect", self._on_disconnect, namespace=NS)
         on("device:registered", self._on_registered)
         on("device:heartbeat-ack", self._on_ack)
+        on("device:clock-ack", self._on_clock_ack)
         on("device:unpaired", self._on_unpaired)
         on("device:auth-error", self._on_auth_error)
         on("device:throttled", self._on_throttled)
@@ -555,6 +587,9 @@ class DeviceLink:
     def _start_heartbeat(self):
         self._stop_heartbeat()
         self._hb_task = asyncio.ensure_future(self._heartbeat_loop())
+        if self._wc_task:
+            self._wc_task.cancel()
+        self._wc_task = asyncio.ensure_future(self._wall_clock_loop())
 
     def _stop_heartbeat(self):
         if self._hb_task:

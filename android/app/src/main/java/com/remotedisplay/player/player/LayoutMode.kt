@@ -21,7 +21,8 @@ fun layoutModeOf(data: JSONObject): LayoutMode {
     val zones = layout?.optJSONArray("zones")
     if (!data.isNull("wall_config")) {
         val wc = data.optJSONObject("wall_config")
-        return if (WallZones.active(true, wc?.optBoolean("canvas_layout", false) == true, zones?.length() ?: 0))
+        return if (WallZones.active(true, wc?.optBoolean("canvas_layout", false) == true, zones?.length() ?: 0,
+                oneCanvas = wc?.optInt("slide_sync", 0) == 1))
             LayoutMode.WALL_ZONES else LayoutMode.WALL
     }
     if (zones != null && zones.length() > 1) return LayoutMode.MULTI_ZONE

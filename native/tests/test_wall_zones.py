@@ -131,7 +131,8 @@ def test_buckets_largest_tie_goes_to_the_first():
 def test_target_lays_slots_on_the_clock():
     its = items({"duration_sec": 30}, {"mime_type": wz.HOLD_MIME, "remote_url": "hold://freeze", "duration_sec": 60})
     t = wz.target(its, 0, ALLOW_ALL)
-    assert t == {"index": 0, "pos_sec": 0.0, "slot_sec": 30.0, "prev_index": 1, "cycle": 0}
+    assert t == {"index": 0, "pos_sec": 0.0, "slot_sec": 30.0, "prev_index": 1, "cycle": 0,
+                 "start_at": 0.0, "end_at": 30000.0}
     t = wz.target(its, 45_000, ALLOW_ALL)
     assert t["index"] == 1 and t["pos_sec"] == 15.0 and t["slot_sec"] == 60.0 and t["prev_index"] == 0
     t = wz.target(its, 90_000 * 3 + 29_500, ALLOW_ALL)

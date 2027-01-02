@@ -542,7 +542,10 @@ function applyCapabilities(deviceId, data, socket) {
     return;
   }
 
+  const before = capsLib.supports(db.prepare('SELECT capabilities, platform FROM devices WHERE id = ?').get(deviceId), 'playback.wall_slides');
   db.prepare('UPDATE devices SET capabilities = ? WHERE id = ?').run(JSON.stringify(declared), deviceId);
+  // A wall is one TV only while every member can do it: when this screen gains or loses that, the others change with it.
+  if (before !== declared.includes('playback.wall_slides')) setImmediate(() => refreshSyncedWall(deviceId));
 }
 
 function generateDeviceToken() {
@@ -982,7 +985,8 @@ const { triggersForDevice, projectTrigger } = require('../lib/device-triggers');
  * schedules, power schedule, background, orientation, overrides, everything about CONTENT is the
  * original's, resolved at payload time like a group member inherits its group's. What stays the
  * mirror's own is what belongs to a physical screen in one place:
- *   - wall_config: the mirror is not a tile of the original's wall and never gets its wall:sync;
+ *   - wall_config: the mirror is not a tile of the original's wall and never gets its wall:sync
+ *     (a wall played as one TV is shown whole, see below);
  *   - trigger_config / local_api: LAN listener secrets for the original's network, not this one;
  *   - site_cache: a token minted for the original's LAN box;
  *   - audience: counted per screen.
@@ -991,7 +995,21 @@ const { triggersForDevice, projectTrigger } = require('../lib/device-triggers');
  */
 function asMirrorPayload(p, mirrorId, sourceId) {
   if (!p || typeof p !== 'object' || p.suspended) return p;
+  const wc = p.wall_config;
   p.wall_config = null;
+  /*
+   * The one exception: a wall played as one TV (lib/slide-wall.js) is one picture, so its mirror shows
+   * the whole of it, on the wall's clock. `mirror` tells the player to fit the canvas to its window.
+   * A mirror whose player cannot do that gets the plain list, as from any other wall.
+   */
+  if (wc && wc.slide_sync) {
+    let can = false;
+    try { can = capsLib.supports(db.prepare('SELECT * FROM devices WHERE id = ?').get(mirrorId), 'playback.wall_slides'); } catch (_) { /* then it cannot */ }
+    if (can) {
+      p.wall_config = { wall_id: wc.wall_id, slide_sync: 1, mirror: 1, canvas_layout: true, screen_rect: wc.player_rect, player_rect: wc.player_rect,
+        is_leader: false, leader_device_id: wc.leader_device_id, rotation: 0, audio_zones: ((p.layout && p.layout.zones) || []).map((z) => z.id) };
+    } else if (p.layout && p.layout.id === 'wall-canvas') p.layout = null;
+  }
   p.trigger_config = null;
   p.local_api = null;
   delete p.site_cache;
@@ -1416,6 +1434,13 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
       const scheduledWallLayout = opts.resolved
         ? (opts.resolved.scheduled_layout_id || null)
         : (db.prepare('SELECT scheduled_layout_id FROM devices WHERE id = ?').get(deviceId)?.scheduled_layout_id || null);
+      // One TV (lib/slide-wall.js): every member can do it, so the wall runs on the shared clock with or without zones.
+      const slideWall = require('../lib/slide-wall');
+      const oneCanvas = !overrideNow && !hookNow && !corporateSource && slideWall.isSynced(db, wall);
+      if (oneCanvas) {
+        wall_config.slide_sync = 1;
+        if (pos.sync_trim_ms) wall_config.sync_trim_ms = pos.sync_trim_ms;
+      }
       const wallLayoutId = scheduledWallLayout || wall.layout_id;
       if (wallLayoutId && !overrideNow && !hookNow && !corporateSource) {
         // A wall's own geometry: never an orientation version (the wall is the canvas, not a panel).
@@ -1440,6 +1465,12 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
               .map((z) => z.id);
           }
         }
+      }
+      if (oneCanvas && !wall_config.canvas_layout) {
+        layout = { id: 'wall-canvas', name: 'Wall', zones: [{ ...slideWall.CANVAS_ZONE }] };
+        wall_config.canvas_layout = true;
+        // The leader is the screen that has always been heard on a wall without zones.
+        wall_config.audio_zones = wall_config.is_leader ? [slideWall.CANVAS_ZONE.id] : [];
       }
     }
   }
@@ -2247,6 +2278,18 @@ function persistIdentity(deviceId, data) {
  */
 let _dashboardNsRef = null;
 let _deviceNsRef = null;   // same idea, for the offline applier's wall re-push
+
+/* A member of a wall played as one TV gained or lost the support for it: every other member changes with it. */
+function refreshSyncedWall(deviceId) {
+  try {
+    if (!_deviceNsRef) return;
+    const wall = db.prepare(`SELECT w.id FROM video_walls w JOIN video_wall_devices v ON v.wall_id = w.id WHERE v.device_id = ? AND w.slide_sync = 1`).get(deviceId);
+    if (!wall) return;
+    for (const m of db.prepare('SELECT device_id FROM video_wall_devices WHERE wall_id = ?').all(wall.id)) {
+      if (m.device_id !== deviceId) commandQueue.queueOrEmitPlaylistUpdate(_deviceNsRef, m.device_id, buildPlaylistPayload);
+    }
+  } catch (e) { console.error('Synced wall refresh failed:', e.message); }
+}
 
 // The one row per screen in `screenshots`, and its file. Never throws.
 const SCREENSHOT_PERSIST_MS = 5 * 60 * 1000;
@@ -4475,6 +4518,20 @@ module.exports = function setupDeviceSocket(io) {
         socket.emit('device:heartbeat-ack', { server_ms: Date.now(), client_ms: data?.client_ms ?? null });
       }
       dispatch('heartbeat', data);
+    });
+
+    /*
+     * A quick clock check for the screens of a wall played as one TV: the heartbeat's comes every 15 s, too
+     * seldom to hold several screens within a few milliseconds. Answers only a paired socket, and no
+     * more than 20 a second from one. Players send it only while on such a wall.
+     */
+    let clockWindow = 0, clockCount = 0;
+    socket.on('device:clock', (data) => {
+      const now = Date.now();
+      if (!currentDeviceId || !data || !Number.isFinite(data.t)) return;
+      if (now - clockWindow > 1000) { clockWindow = now; clockCount = 0; }
+      if (++clockCount > 20) return;
+      socket.emit('device:clock-ack', { t: data.t, server_ms: now });
     });
 
     socket.on('device:screenshot', (data) => dispatch('screenshot', data));

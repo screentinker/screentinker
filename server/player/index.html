@@ -3159,6 +3159,53 @@
     const clockSamples = [];
     try { const c = localStorage.getItem('st_clock_offset'); if (c != null && isFinite(Number(c))) clockOffsetMs = Number(c); } catch (e) {}
     function syncedNow() { return Date.now() + clockOffsetMs; }
+    /*
+     * The finer clock of a wall played as one TV (wall_config.slide_sync, server/lib/slide-wall.js). The
+     * heartbeat's sample comes every 15 s and holds screens tens of ms apart, which shows as soon as
+     * something crosses from one to the next. Here the server is asked about once a second and
+     * the offset is the middle of the quickest answers of the last half minute: a quick answer had no
+     * time to be delayed on one leg only. Kept against performance.now(), so a step of this box's own
+     * clock changes nothing. ⚠️ var: read from socket handlers and ticks that may run during boot.
+     */
+    var wallClock = { samples: [], off: null, timer: null, sent: 0 };
+    function wallClockOffset(samples) {
+      if (!samples.length) return null;
+      const best = samples.slice().sort((a, b) => a.rtt - b.rtt).slice(0, Math.max(1, Math.min(7, Math.ceil(samples.length / 3))));
+      const offs = best.map((x) => x.off).sort((a, b) => a - b), m = offs.length >> 1;
+      return offs.length % 2 ? offs[m] : (offs[m - 1] + offs[m]) / 2;
+    }
+    function ingestWallClock(data) {
+      const now = performance.now(), sent = Number(data && data.t), server = Number(data && data.server_ms);
+      if (!(server > 0) || !isFinite(sent) || now - sent > 2000 || now < sent) return;
+      wallClock.samples.push({ at: now, rtt: now - sent, off: server - (sent + now) / 2 });
+      wallClock.samples = wallClock.samples.filter((x) => now - x.at < 30000);
+      const want = wallClockOffset(wallClock.samples);
+      // Jump when far off (first answers, or the server's clock was set); otherwise ease, so nothing on screen hops.
+      const d = want - wallClock.off;
+      wallClock.off = wallClock.off === null || Math.abs(d) > 40 ? want : wallClock.off + Math.max(-1, Math.min(1, d));
+      if (typeof postWallClock === 'function') postWallClock();
+    }
+    /* Date.now() to a fraction of a millisecond: read at the moment it turns over. */
+    function fineDate() {
+      const a = Date.now();
+      let b = a, p = performance.now();
+      const stop = p + 3;
+      while (b === a && p < stop) { b = Date.now(); p = performance.now(); }
+      return b;
+    }
+    function wallTrim() { return Number(wallConfig && wallConfig.sync_trim_ms) || 0; }
+    function oneCanvasWall() { return !!(wallConfig && wallConfig.slide_sync && wallConfig.canvas_layout); }
+    /* The clock every zone of a wall is laid on. A wall that is not one canvas keeps syncedNow as it was. */
+    function wallNow() {
+      if (!oneCanvasWall()) return syncedNow();
+      return (wallClock.off === null ? syncedNow() : performance.now() + wallClock.off) + wallTrim();
+    }
+    function runWallClock() {
+      clearTimeout(wallClock.timer); wallClock.timer = null;
+      if (!oneCanvasWall()) { wallClock.samples = []; wallClock.off = null; wallClock.sent = 0; return; }
+      try { if (socket && socket.connected) { socket.emit('device:clock', { t: performance.now() }); wallClock.sent++; } } catch (e) {}
+      wallClock.timer = setTimeout(runWallClock, wallClock.sent < 12 ? 150 : 1000);
+    }
     function ingestClockSample(serverMs, clientMs) {
       if (!serverMs || !clientMs) return;
       const t4 = Date.now();
@@ -5161,6 +5208,7 @@
         }, waitMs);
       });
       // v4 degrade-safe ARM: the watchdog arms ONLY after the first app-level device:heartbeat-ack.
+      socket.on('device:clock-ack', ingestWallClock);
       socket.on('device:heartbeat-ack', (data) => { livenessConfirmed = true; if (data) ingestClockSample(data.server_ms, data.client_ms); });
 
       socket.on('connect', () => {
@@ -6972,6 +7020,8 @@
         'playback.zones', 'playback.pip',
         // Hold items (blank / freeze for their duration) and a wall's own layout (see Wall zones).
         'playback.hold', 'playback.wall_zones',
+        // A wall played as one TV needs animations that can be put on a clock (Chrome 84).
+        ...(typeof document.getAnimations === 'function' && window.performance ? ['playback.wall_slides'] : []),
         // IPTV: this player plays a live HLS stream — natively on Safari/BrightSign/webOS/Tizen,
         // and via the lazily-loaded vendored hls.js on Chrome. See renderLiveStream.
         'playback.hls',
@@ -11962,7 +12012,7 @@
     }
 
     function wallZonesActive() {
-      return !!(wallConfig && wallConfig.canvas_layout && layout && Array.isArray(layout.zones) && layout.zones.length > 1);
+      return !!(wallConfig && wallConfig.canvas_layout && layout && Array.isArray(layout.zones) && layout.zones.length > (wallConfig.slide_sync ? 0 : 1));
     }
 
     function isHoldItem(it) { return !!(it && it.mime_type === HOLD_MIME); }
@@ -11973,12 +12023,13 @@
         try { destroyHls(v); v.onended = null; v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
       });
       zs.div.innerHTML = '';
-      zs.video = null; zs.index = -1; zs.key = null;
+      zs.video = null; zs.index = -1; zs.key = null; zs.next = null;
     }
 
     function stopWallZones() {
       if (!wallZoneState) return;
-      clearInterval(wallZoneState.timer);
+      clearInterval(wallZoneState.timer); clearTimeout(wallZoneState.cut);
+      if (wallZoneState.sound) { stopSlideVo(); stopSlideBed(); }
       for (const zs of wallZoneState.zones) releaseWallZoneMedia(zs);
       wallZoneState = null;
     }
@@ -12008,7 +12059,8 @@
 
     // The zone's place on the shared clock. The SAME slot rule as groupScheduleSlots (and Android's
     // and Tizen's), so a mixed wall agrees on where every zone is.
-    function wallZoneTarget(items) {
+    function wallZoneTarget(items, at) {
+      const now = at === undefined ? wallNow() : at;
       const slots = []; let acc = 0;
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
@@ -12018,7 +12070,7 @@
         slots.push({ index: i, start: acc, dur }); acc += dur;
       }
       if (!slots.length) return null;
-      const phase = ((syncedNow() % acc) + acc) % acc;
+      const phase = ((now % acc) + acc) % acc;
       let ci = slots.findIndex((x) => phase >= x.start && phase < x.start + x.dur);
       if (ci < 0) ci = slots.length - 1;
       const s = slots[ci];
@@ -12026,7 +12078,7 @@
       // cycle: which pass of the loop this is. A zone with ONE slot never changes index, so without it a
       // clip that ends (not looped — see mountWallZoneItem) would sit on its last frame forever.
       return { index: s.index, posSec: (phase - s.start) / 1000, slotSec: s.dur / 1000, prevIndex: prev.index,
-               cycle: Math.floor(syncedNow() / acc) };
+               cycle: Math.floor(now / acc), startAt: Math.round(now - phase + s.start), endAt: Math.round(now - phase + s.start + s.dur) };
     }
 
     function wallZoneRect(zone) {
@@ -12037,8 +12089,21 @@
       };
     }
 
+    /* A mirror of a wall played as one TV: the whole canvas, as large as the window takes, bars where the shapes differ. */
+    function fitWallMirror() {
+      if (!wallConfig || !wallConfig.mirror) return;
+      const p = wallConfig.player_rect, vw = window.innerWidth || 1, vh = window.innerHeight || 1;
+      const k = Math.max(p.w / vw, p.h / vh), w = vw * k, h = vh * k;
+      wallConfig.screen_rect = { x: p.x + (p.w - w) / 2, y: p.y + (p.h - h) / 2, w, h };
+    }
+    window.addEventListener('resize', () => {
+      if (!wallConfig || !wallConfig.mirror || !wallZoneState) return;
+      fitWallMirror();
+      styleWallStage(wallZoneState.stage);
+    });
     function renderWallZones(container) {
       stopWallZones();
+      fitWallMirror();
       const stage = document.createElement('div');
       stage.className = 'wall-stage';
       styleWallStage(stage);
@@ -12054,13 +12119,68 @@
         div.className = 'zone';
         div.style.cssText = `left:${zone.x_percent}%;top:${zone.y_percent}%;width:${zone.width_percent}%;height:${zone.height_percent}%;z-index:${zone.z_index || 0};background:${zone.background_color || 'transparent'}`;
         stage.appendChild(div);
-        zones.push({ zone, div, audio: audio.has(zone.id), index: -1, key: null, video: null, alignPending: true, lastSeekAt: 0 });
+        zones.push({ zone, div, rect: r, audio: audio.has(zone.id), index: -1, key: null, video: null, alignPending: true, lastSeekAt: 0 });
       }
       wallZoneState = { stage, zones, timer: null };
       isPlaying = true;
       zoneReport('info', 'wall zones: ' + zones.length + '/' + layout.zones.length + ' visible on this panel, audio for ' + audio.size);
+      runWallClock();
       wallZoneTick();
       wallZoneState.timer = setInterval(wallZoneTick, 250);
+    }
+
+    /* One canvas: where this screen's window sits in a zone, as fractions of the zone (sliceOf in server/lib/slide-wall.js). */
+    function wallSlice(z) {
+      const s = wallConfig.screen_rect;
+      const x1 = Math.max(z.x, s.x), y1 = Math.max(z.y, s.y), x2 = Math.min(z.x + z.w, s.x + s.w), y2 = Math.min(z.y + z.h, s.y + s.h);
+      if (!(x2 > x1) || !(y2 > y1)) return null;
+      return { x: (x1 - z.x) / z.w, y: (y1 - z.y) / z.h, w: (x2 - x1) / z.w, h: (y2 - y1) / z.h };
+    }
+    function wallSlideItem(a) { return !!(a && a.widget_id && a.widget_type === 'slide' && oneCanvasWall()); }
+    function wallZoneKey(t, item) {
+      const clip = item && typeof item.mime_type === 'string' && item.mime_type.startsWith('video/') && item.mime_type !== LIVE_MIME;
+      return t.index + '|' + itemIdentity(item) + (clip || wallSlideItem(item) ? '|' + t.cycle : '');
+    }
+    function postWallClock() {
+      if (!wallZoneState || !oneCanvasWall()) return;
+      const offset = -(fineDate() - wallNow());
+      wallZoneState.stage.querySelectorAll('iframe.wall-slide').forEach((f) => { try { f.contentWindow.postMessage({ type: 'st-wall-clock', offset }, '*'); } catch (e) {} });
+    }
+    /* One canvas: the next slide or picture is built under the current one, its clock already set to the moment
+       it begins, and a timer set for that moment makes the cut. */
+    function prepareWallZone(zs, items, t) {
+      const left = t.endAt - wallNow();
+      if (left > 4000 || zs.next) return;
+      const n = wallZoneTarget(items, t.endAt + 1), item = n && items[n.index];
+      if (!item || isHoldItem(item) || !(wallSlideItem(item) || (typeof item.mime_type === 'string' && item.mime_type.startsWith('image/') && !item.widget_id))) return;
+      const key = wallZoneKey(n, item);
+      if (key === zs.key) return;
+      const built = wallZoneElement(zs, item, { t: n });
+      if (!built) return;
+      placeWallElement(zs, built.el, item);
+      built.el.style.opacity = '0.001';   // drawn, so it is ready; not seen, also beside a picture with bars
+      zs.div.insertBefore(built.el, zs.div.firstChild);
+      zs.next = { key, el: built.el };
+    }
+    function placeWallElement(zs, el, a) {
+      el.style.position = 'absolute'; el.style.left = '0'; el.style.top = '0';
+      const s = wallSlideItem(a) && wallSlice(zs.rect);
+      if (!s) return;
+      el.style.left = s.x * 100 + '%'; el.style.top = s.y * 100 + '%';
+      el.style.width = s.w * 100 + '%'; el.style.height = s.h * 100 + '%';
+    }
+    function armWallCut() {
+      clearTimeout(wallZoneState.cut);
+      let at = Infinity;
+      for (const zs of wallZoneState.zones) if (zs.endAt) at = Math.min(at, zs.endAt - wallNow());
+      if (at > 0 && at < 600) wallZoneState.cut = setTimeout(wallZoneTick, Math.max(0, at) + 0.5);
+    }
+    /* The deck's voiceover and music, on the one screen that is heard. The music is placed by the wall's clock. */
+    function wallZoneSound(zs, a, t) {
+      if (!oneCanvasWall() || !zs.audio || !(wallConfig.is_leader || wallConfig.mirror)) return;
+      wallZoneState.sound = true;
+      const au = a.audio && typeof a.audio.music_at === 'number' ? { ...a.audio, music_at: a.audio.music_at + t.posSec } : a.audio;
+      applySlideAudio({ ...a, audio: au });
     }
 
     function wallZoneTick() {
@@ -12071,14 +12191,27 @@
         const t = wallZoneTarget(items);
         if (!t) { if (zs.index !== -1 || zs.div.firstChild) releaseWallZoneMedia(zs); continue; }
         const item = items[t.index];
-        const isClip = item && typeof item.mime_type === 'string' && item.mime_type.startsWith('video/') && item.mime_type !== LIVE_MIME;
-        const key = t.index + '|' + itemIdentity(item) + (isClip ? '|' + t.cycle : '');
+        const key = wallZoneKey(t, item);
+        zs.endAt = oneCanvasWall() ? t.endAt : 0;
         if (key !== zs.key) {
-          mountWallZoneItem(zs, item, t, items[t.prevIndex]);
+          const ready = zs.next && zs.next.key === key ? zs.next : null;
+          if (!ready && zs.next) { try { zs.next.el.remove(); } catch (e) {} }
+          zs.next = null;
+          if (ready) {
+            ready.el.style.opacity = '';
+            for (const o of Array.from(zs.div.children)) {
+              if (o === ready.el) continue;
+              if (o.tagName === 'VIDEO') { try { destroyHls(o); o.pause(); o.removeAttribute('src'); o.load(); } catch (e) {} }
+              try { o.remove(); } catch (e) {}
+            }
+            zs.video = null;
+          } else mountWallZoneItem(zs, item, t, items[t.prevIndex]);
+          wallZoneSound(zs, item, t);
           zs.key = key; zs.index = t.index;
           zs.alignPending = true;
           continue;
         }
+        if (zs.endAt) prepareWallZone(zs, items, t);
         const v = zs.video;
         if (!v || !isFinite(v.duration) || v.duration <= 0) continue;
         // ⚠️ A clip that does not loop and whose slot outlasts it is DONE: it holds its last frame.
@@ -12101,6 +12234,7 @@
           try { v.playbackRate = 1.0; } catch (e) {}
         }
       }
+      if (oneCanvasWall()) armWallCut();
     }
 
     // Build one item's element for a wall zone. Returns { el, video }.
@@ -12110,6 +12244,12 @@
       if (a.widget_id) {
         const iframe = document.createElement('iframe');
         iframe.src = `${config.serverUrl}/api/widgets/${a.widget_id}/render?device=${encodeURIComponent(config.deviceId || '')}&rev=${a.widget_rev || 0}${a.transparent_bg ? '&transparent=1' : ''}${a.widget_panel ? '#panel=' + encodeURIComponent(a.widget_panel) : ''}`;
+        if (wallSlideItem(a) && opts && opts.t) {
+          const sl = wallSlice(zs.rect) || { x: 0, y: 0, w: 1, h: 1 };
+          iframe.className = 'wall-slide';
+          iframe.src = iframe.src.split('#')[0] + `&wall=1#st-t0=${opts.t.startAt}&st-end=${opts.t.endAt}&st-co=${(-(fineDate() - wallNow())).toFixed(2)}&st-sl=${[sl.x, sl.y, sl.w, sl.h].map((n) => n.toFixed(6)).join(',')}`;
+          iframe.addEventListener('load', postWallClock);
+        }
         iframe.setAttribute('sandbox', widgetSandboxAttr(a));
         return { el: iframe, video: null };
       }
@@ -12174,14 +12314,13 @@
         releaseWallZoneMedia(zs);
         return;
       }
-      const built = wallZoneElement(zs, a, null);
+      const built = wallZoneElement(zs, a, { t });
       if (!built) { releaseWallZoneMedia(zs); return; }
       // Buffered swap: the new element mounts underneath, invisible, and replaces the old one once
       // it has something to show — no black blink at every boundary in a zone.
       const old = Array.from(zs.div.children);
       built.el.style.opacity = '0';
-      built.el.style.position = 'absolute';
-      built.el.style.left = '0'; built.el.style.top = '0';
+      placeWallElement(zs, built.el, a);
       zs.div.appendChild(built.el);
       let done = false;
       const reveal = () => {

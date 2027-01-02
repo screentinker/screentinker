@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { wallShapeOf } from '../wall-shape.js';
 import { EASING_CSS, TREND_STROKE, motionCss, entranceEnd, playTextFx, trendPath } from '../slide-motion.js';
 import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken } from '../components/ai-live-build.js';
 import { esc, canWrite } from '../utils.js';
@@ -1128,6 +1129,7 @@ function renderEditor(container) {
             <select id="aspectSel" class="input" style="margin:0;padding:3px 6px;font-size:12px">
               ${ASPECT_CHOICES.map(([v, label]) => `<option value="${esc(v)}">${esc(t(label, { ratio: v }))}</option>`).join('')}
               <option value="custom">${esc(t('slides.edit.aspect_custom'))}</option>
+              <optgroup id="aspectWalls" label="${esc(t('slides.edit.aspect_wall'))}" hidden></optgroup>
             </select>
           </label>
           <span id="aspectCustomWrap" style="display:none;align-items:center;gap:3px;font-size:12px;color:var(--text-muted)">
@@ -1216,7 +1218,22 @@ function renderEditor(container) {
   });
   bindEditorKeys();
   bindShapeBar(container);
+  loadWallShapes(container);
   container.querySelector('#aspectSel').addEventListener('change', (e) => {
+    const onWall = (state.walls || []).find((w) => 'wall:' + w.id === e.target.value);
+    if (onWall) {
+      // A video wall: its shape, and where its screens sit, so things can be placed on one or sent across.
+      const sh = wallShapeOf(onWall);
+      state.deck.doc.aspect = sh.aspect;
+      state.deck.doc.wall_screens = sh.wall_screens;
+      state.customAspect = isCustomAspect();
+      dropShapeMatchingMain();
+      if (ledGrid()) state.deck.doc.led_grid = suggestedLedGrid();
+      touch(container);
+      paintAll(container);
+      return;
+    }
+    delete state.deck.doc.wall_screens;
     // Custom starts from the shape the deck already has, so switching to it changes nothing yet.
     state.deck.doc.aspect = e.target.value === 'custom' ? deckAspect() : e.target.value;
     state.customAspect = e.target.value === 'custom';
@@ -1958,6 +1975,7 @@ function renderStage(container) {
     stage.appendChild(d);
   });
   paintLedGrid(stage);
+  paintWallScreens(stage);
   // A generation in progress keeps building on top (only on its own slide): the repaint above emptied the stage.
   if (liveLayer) liveLayer.attach();
   // Selection chrome goes on last, above every element; the nodes themselves stay listener-free.
@@ -4669,6 +4687,34 @@ function paintLedGrid(stage) {
     + 'background-image:radial-gradient(circle at center, transparent 0 36%, rgba(0,0,0,.62) 44%);'
     + `background-size:calc(100% / ${g.cols}) calc(100% / ${g.rows});`;
   stage.appendChild(d);
+}
+
+/* The screens of the wall this deck is made for: their edges, and the gaps between them (which nothing shows) dimmed. */
+function paintWallScreens(stage) {
+  const list = state.deck && state.deck.doc && state.deck.doc.wall_screens;
+  if (!Array.isArray(list)) return;
+  const pct = (n) => (Number(n) || 0) * 100 + '%';
+  list.forEach((r, i) => {
+    const d = document.createElement('div');
+    d.className = 'sl-wall-screen';
+    d.setAttribute('aria-hidden', 'true');
+    d.style.cssText = 'position:absolute;pointer-events:none;z-index:4;box-sizing:border-box;border:1px dashed rgba(255,255,255,.75);outline:1px dashed rgba(0,0,0,.6);outline-offset:-2px';
+    d.style.left = pct(r.x); d.style.top = pct(r.y); d.style.width = pct(r.w); d.style.height = pct(r.h);
+    const n = document.createElement('span');
+    n.textContent = String(i + 1);
+    n.style.cssText = 'position:absolute;right:3px;bottom:1px;font:600 10px system-ui;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000';
+    d.appendChild(n);
+    stage.appendChild(d);
+  });
+}
+
+/* The workspace's video walls with screens, offered as shapes. A failure just leaves them out of the list. */
+async function loadWallShapes(container) {
+  try { state.walls = (await api.get('/walls')).filter((w) => wallShapeOf(w)); } catch { state.walls = []; }
+  const group = container.querySelector('#aspectWalls');
+  if (!group) return;
+  group.hidden = !state.walls.length;
+  group.replaceChildren(...state.walls.map((w) => { const o = document.createElement('option'); o.value = 'wall:' + w.id; o.textContent = w.name; return o; }));
 }
 
 function contentUrl(id) {

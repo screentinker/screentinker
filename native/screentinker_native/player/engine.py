@@ -21,7 +21,7 @@ import threading
 import time
 import urllib.parse
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 
 from ..logic import bundle_skip as BS
 from ..logic import campaign as campaign_logic
@@ -432,6 +432,7 @@ class WallZone:
         self.speed = 1.0
         self.loop = None                   # decided once the clip's duration is known
         self.want_dl = False
+        self.next_key = None               # one canvas: what the back slot was given ahead of its time
 
 
 class PlaybackEngine:
@@ -515,6 +516,13 @@ class PlaybackEngine:
         self.wz_timer = QTimer()
         self.wz_timer.setInterval(WALL_ZONE_TICK_MS)
         self.wz_timer.timeout.connect(self._wz_tick)
+        # One canvas: set for the moment the next item begins, so the cut is on time and not on the tick.
+        self.wz_cut = QTimer()
+        self.wz_cut.setSingleShot(True)
+        self.wz_cut.setTimerType(Qt.TimerType.PreciseTimer)
+        self.wz_cut.timeout.connect(self._wz_tick)
+        self._wz_sound_on = False
+        self._wz_told = 0.0
         # 3.0 campaigns: whole layouts switching with full-screen items (player/campaign.py).
         self.campaign_player = CampaignPlayer(self)
         # #1281: keys of items whose page failed in WebView2 this payload: QtWebEngine shows them.
@@ -1711,6 +1719,8 @@ class PlaybackEngine:
         elif self.mode == "wallzones":
             self._stop_wall_zones()
         self.wz_key, self.wz_config = key, wall
+        if wz.one_canvas(wall):
+            self.app.link.set_wall_clock(True)
         self.wz_buckets = self._wz_bucket(zones, items)
         # Only the zones this panel can see get a surface: never decode what is cropped away.
         self.wz_zones = [WallZone(z, wz.zone_has_audio(z.get("id"), wall)) for z in zones
@@ -1738,6 +1748,12 @@ class PlaybackEngine:
 
     def _stop_wall_zones(self):
         self.wz_timer.stop()
+        self.wz_cut.stop()
+        if wz.one_canvas(self.wz_config):
+            self.app.link.set_wall_clock(False)
+        if self._wz_sound_on:
+            self._wz_sound_on = False
+            self.app.slide_audio_player.stop()
         for zs in self.wz_zones:
             self.stage.clearSurface.emit(zs.sid)
             self.video_pos.pop(zs.sid, None)
@@ -1753,7 +1769,9 @@ class PlaybackEngine:
     def _wz_tick(self):
         if self.mode != "wallzones":
             return
-        now = self.app.synced_now_ms()
+        one = wz.one_canvas(self.wz_config)
+        now = self._wz_now()
+        soonest = None
         for zs in self.wz_zones:
             items = self.wz_buckets.get(zs.zid) or []
             t = wz.target(items, now, self.allows)
@@ -1766,14 +1784,91 @@ class PlaybackEngine:
             # The cycle is in the key so a zone with ONE slot restarts at each period, instead of a
             # clip that ended on the first pass sitting on its last frame for good.
             key = "%d|%s|%d" % (t["index"], it.sig(), t["cycle"])
+            if one:
+                soonest = t["end_at"] if soonest is None else min(soonest, t["end_at"])
             if key != zs.key:
                 self._wz_mount(zs, it, t, items[t["prev_index"]], key)
+                zs.next_key = None
+                if one and zs.audio and zs.key is not None and self.wz_config.get("is_leader"):
+                    self._wz_sound(it, t)
                 continue
             self._wz_correct(zs, t)
+            if one:
+                self._wz_prepare(zs, items, t)
+        if not one:
+            return
+        left = soonest - self._wz_now() if soonest is not None else 0
+        if 0 < left < 600:
+            self.wz_cut.start(int(left) + 1)
+        if time.monotonic() - self._wz_told > 0.9:
+            # The clock improves while a slide is up; the page eases onto it (WALL_START, slide-wall.js).
+            self._wz_told = time.monotonic()
+            js = "window.__stWallClock&&window.__stWallClock(%.2f)" % self._wz_offset()
+            for zs in self.wz_zones:
+                if zs.token is not None:
+                    self.stage.control.emit(zs.sid, {"js": js})
 
-    def _wz_render(self, zs, it, extra=None):
-        fit = it.fit_mode or zs.zone.get("fit_mode") or "cover"
-        d = self.item_dict(it, fit=fit, loop=False, muted=wz.zone_muted(zs.zid, self.wz_config, it.muted))
+    def _wz_now(self):
+        if not wz.one_canvas(self.wz_config):
+            return self.app.synced_now_ms()
+        try:
+            trim = float(self.wz_config.get("sync_trim_ms") or 0)
+        except (TypeError, ValueError):
+            trim = 0.0
+        return self.app.wall_now_ms() + trim
+
+    def _wz_offset(self):
+        return self._wz_now() - time.time() * 1000.0
+
+    def _wz_slide(self, zs, it):
+        return it.widget_type == "slide" and wz.one_canvas(self.wz_config) and wz.zone_slice(zs.zone, self.wz_config) is not None
+
+    def _wz_dict(self, zs, it, t):
+        """What a Slot draws for this item; a slide on one canvas as this screen's part of it, placed on the wall's clock."""
+        d = self.item_dict(it, fit=it.fit_mode or zs.zone.get("fit_mode") or "cover", loop=False,
+                           muted=wz.zone_muted(zs.zid, self.wz_config, it.muted))
+        if d is None or t is None or not self._wz_slide(zs, it):
+            return d
+        part = wz.zone_slice(zs.zone, self.wz_config)
+        q = ("?device=" + urllib.parse.quote(self.config.device_id)) if self.config.device_id else "?d="
+        d["source"] = "%s/api/widgets/%s/render%s&rev=%d%s&wall=1#st-t0=%d&st-end=%d&st-co=%.2f&st-sl=%s" % (
+            self.config.server_url, it.widget_id, q, it.widget_rev, TB.param(it.transparent_bg),
+            round(t["start_at"]), round(t["end_at"]), self._wz_offset(), ",".join("%.6f" % p for p in part))
+        d["slice"] = {"x": part[0], "y": part[1], "w": part[2], "h": part[3]}
+        d["timed"] = "%d" % round(t["start_at"])
+        return d
+
+    def _wz_prepare(self, zs, items, t):
+        """One canvas: the next slide or picture goes into the back slot a few seconds early, its clock already
+        set to the moment it begins, so show() only has to bring it forward."""
+        if zs.next_key is not None or t["end_at"] - self._wz_now() > 4000:
+            return
+        n = wz.target(items, t["end_at"] + 1, self.allows)
+        it = items[n["index"]] if n else None
+        if it is None or wz.is_hold(it) or not (self._wz_slide(zs, it) or (it.mime_type.startswith("image/") and not it.is_widget)):
+            return
+        key = "%d|%s|%d" % (n["index"], it.sig(), n["cycle"])
+        if key == zs.key or self.page_waiting(it):
+            return
+        if not it.is_widget and not it.is_remote and not self.cache.cached_file(it.content_id):
+            return
+        d = self._wz_dict(zs, it, n)
+        if d is None:
+            return
+        zs.next_key = key
+        d["token"] = "next:" + key
+        self.stage.prepareItem.emit(zs.sid, d)
+
+    def _wz_sound(self, it, t):
+        """The deck's voiceover and music, on the one screen that is heard, in time with the wall."""
+        self._wz_sound_on = True
+        a = it.audio
+        if isinstance(a, dict) and isinstance(a.get("music_at"), (int, float)):
+            a = dict(a, music_at=a["music_at"] + t["pos_sec"])
+        self.app.slide_audio_player.apply(a, bool(it.muted))
+
+    def _wz_render(self, zs, it, extra=None, t=None):
+        d = self._wz_dict(zs, it, t)
         if d is None:
             return None
         d["card"] = False                  # audio in a wall zone plays with no picture
@@ -1820,7 +1915,7 @@ class PlaybackEngine:
         if self.page_waiting(it):
             zs.key = None                  # Signing (trust/): the same for a page that is not checked yet
             return
-        if self._wz_render(zs, it) is None:
+        if self._wz_render(zs, it, t=t) is None:
             self._wz_release(zs)           # nothing this player can draw: the zone's background
             return
         zs.video = it.is_clip and not it.is_live      # audio keeps to the wall clock like a clip

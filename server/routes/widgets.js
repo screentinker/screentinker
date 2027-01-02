@@ -1022,6 +1022,7 @@ function renderWidgetHtml(type, config, opts = {}) {
       fieldMarkers: opts.fieldMarkers,   // #790
       timezone: opts.timezone,
       clockTimezone: opts.clockTimezone,
+      wall: opts.wall,   // ?wall=1: one canvas over several screens (lib/slide-wall.js)
       language: opts.language,   // interactive slides: the Back bar in the screen's language
       homeIdle: opts.homeIdle,   // QA devices-2: a linked page keeps its home slide's idle time
       keysOpened: opts.keysOpened,   // QA devices-p5-2: opened from the remote
@@ -1432,6 +1433,7 @@ router.get('/:id/render', (req, res) => {
     // ...and for a slide clock or date with no zone of its own, only when the zone is known
     // (lib/widget-location.js screenPlace().timezoneKnown), so a default-UTC screen keeps its own clock.
     clockTimezone: place && place.timezone && place.timezoneKnown ? place.timezone : null,
+    wall: req.query.wall === '1',
     // Interactive slides: the screen's language (Screen language setting), first of its languages.
     // QA pass 7: a menu board formats its prices in it (lib/menu-board.js numberLocale).
     language: (widget.widget_type === 'slide' || widget.widget_type === 'menu-board') ? screenLang(req.query.device, widget.workspace_id) : null,

@@ -1981,7 +1981,8 @@ function renderSlideHtml(rawConfig, opts = {}) {
    * arithmetic it cannot do.
    */
   const [aw, ah] = String(slide.aspect || '16:9').split(':').map((n) => parseInt(n, 10));
-  const fitScript = FIT_SCRIPT
+  const wall = opts.wall === true ? require('./slide-wall') : null;   // one canvas over several screens
+  const fitScript = (wall ? wall.WALL_FIT : FIT_SCRIPT)
     .replace('__AW__', String(aw > 0 ? aw : 16))
     .replace('__AH__', String(ah > 0 ? ah : 9))
     .replace('__FILL__', opts.fill === true ? '1' : '0');
@@ -2061,10 +2062,10 @@ function renderSlideHtml(rawConfig, opts = {}) {
   @keyframes st-slide-d-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateY(26%) } }
   @keyframes st-zoom-out    { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:scale(.86) } }
   @keyframes st-wipe-out    { from { clip-path:inset(0 0 0 0) }            to { clip-path:inset(0 0 0 100%) } }` : ''}${motionFx.keyframesCss(slide)}
-</style>${
+</style>${wall ? wall.WALL_START : ''}${
   // Only a slide with something to hold: an entrance, an exit or a clip, and still in the head, so
   // it sees every clip the parser adds. Every other slide renders byte for byte as before.
-  bgVideoUrl || slide.backgroundDrift || slide.elements.some((e) => e.motion || e.exit || e.textFx || e.drift || e.kind === 'video' || e.kind === 'trend') ? HOLD_SCRIPT : ''}</head>
+  !wall && (bgVideoUrl || slide.backgroundDrift || slide.elements.some((e) => e.motion || e.exit || e.textFx || e.drift || e.kind === 'video' || e.kind === 'trend')) ? HOLD_SCRIPT : ''}</head>
 <body${hasTap && interactive
     // security-ok(server-html-interp): a whole number of seconds from slide-tap.normalizeInteractive
     ? ` data-st-idle="${Number(interactive.idle_sec) || 0}"` : ''}${hasTap && opts.language
@@ -2086,7 +2087,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
   slide.elements.some((e) => e.exit) ? EXIT_SCRIPT : ''}${
   faces || customFaces ? FONT_SCRIPT : ''}${
   fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}${
-  hasVis ? VIS_SCRIPT : ''}${hasTap ? slideTap.TAP_SCRIPT : ''}</body></html>`;
+  hasVis ? VIS_SCRIPT : ''}${hasTap ? slideTap.TAP_SCRIPT : ''}${wall ? wall.WALL_GO : ''}</body></html>`;
 }
 
 module.exports = {

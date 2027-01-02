@@ -387,6 +387,8 @@
   <script src="/player/transitions.js"></script>
   <script>
 var __defProp = Object.defineProperty;
+var __defProps = Object.defineProperties;
+var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
 var __getOwnPropSymbols = Object.getOwnPropertySymbols;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __propIsEnum = Object.prototype.propertyIsEnumerable;
@@ -402,6 +404,7 @@ var __spreadValues = (a, b) => {
     }
   return a;
 };
+var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
 var __async = (__this, __arguments, generator) => {
   return new Promise((resolve, reject) => {
     var fulfilled = (value) => {
@@ -2985,6 +2988,61 @@ try {
 function syncedNow() {
   return Date.now() + clockOffsetMs;
 }
+var wallClock = { samples: [], off: null, timer: null, sent: 0 };
+function wallClockOffset(samples) {
+  if (!samples.length) return null;
+  const best = samples.slice().sort((a, b) => a.rtt - b.rtt).slice(0, Math.max(1, Math.min(7, Math.ceil(samples.length / 3))));
+  const offs = best.map((x) => x.off).sort((a, b) => a - b), m = offs.length >> 1;
+  return offs.length % 2 ? offs[m] : (offs[m - 1] + offs[m]) / 2;
+}
+function ingestWallClock(data) {
+  const now = performance.now(), sent = Number(data && data.t), server = Number(data && data.server_ms);
+  if (!(server > 0) || !isFinite(sent) || now - sent > 2e3 || now < sent) return;
+  wallClock.samples.push({ at: now, rtt: now - sent, off: server - (sent + now) / 2 });
+  wallClock.samples = wallClock.samples.filter((x) => now - x.at < 3e4);
+  const want = wallClockOffset(wallClock.samples);
+  const d = want - wallClock.off;
+  wallClock.off = wallClock.off === null || Math.abs(d) > 40 ? want : wallClock.off + Math.max(-1, Math.min(1, d));
+  if (typeof postWallClock === "function") postWallClock();
+}
+function fineDate() {
+  const a = Date.now();
+  let b = a, p = performance.now();
+  const stop = p + 3;
+  while (b === a && p < stop) {
+    b = Date.now();
+    p = performance.now();
+  }
+  return b;
+}
+function wallTrim() {
+  return Number(wallConfig && wallConfig.sync_trim_ms) || 0;
+}
+function oneCanvasWall() {
+  return !!(wallConfig && wallConfig.slide_sync && wallConfig.canvas_layout);
+}
+function wallNow() {
+  if (!oneCanvasWall()) return syncedNow();
+  return (wallClock.off === null ? syncedNow() : performance.now() + wallClock.off) + wallTrim();
+}
+function runWallClock() {
+  clearTimeout(wallClock.timer);
+  wallClock.timer = null;
+  if (!oneCanvasWall()) {
+    wallClock.samples = [];
+    wallClock.off = null;
+    wallClock.sent = 0;
+    return;
+  }
+  try {
+    if (socket && socket.connected) {
+      socket.emit("device:clock", { t: performance.now() });
+      wallClock.sent++;
+    }
+  } catch (e) {
+  }
+  wallClock.timer = setTimeout(runWallClock, wallClock.sent < 12 ? 150 : 1e3);
+}
 function ingestClockSample(serverMs, clientMs) {
   if (!serverMs || !clientMs) return;
   const t4 = Date.now();
@@ -4732,6 +4790,7 @@ function connect(serverUrl) {
       }
     }, waitMs);
   });
+  socket.on("device:clock-ack", ingestWallClock);
   socket.on("device:heartbeat-ack", (data) => {
     livenessConfirmed = true;
     if (data) ingestClockSample(data.server_ms, data.client_ms);
@@ -6159,6 +6218,8 @@ function declaredCapabilities() {
     // Hold items (blank / freeze for their duration) and a wall's own layout (see Wall zones).
     "playback.hold",
     "playback.wall_zones",
+    // A wall played as one TV needs animations that can be put on a clock (Chrome 84).
+    ...typeof document.getAnimations === "function" && window.performance ? ["playback.wall_slides"] : [],
     // IPTV: this player plays a live HLS stream — natively on Safari/BrightSign/webOS/Tizen,
     // and via the lazily-loaded vendored hls.js on Chrome. See renderLiveStream.
     "playback.hls",
@@ -10417,7 +10478,7 @@ function renderHold(item) {
   if (!(isWallFollower() || groupSync)) scheduleAdvance(nextItem, Math.max(1, Number(item.duration_sec) || 10) * 1e3);
 }
 function wallZonesActive() {
-  return !!(wallConfig && wallConfig.canvas_layout && layout && Array.isArray(layout.zones) && layout.zones.length > 1);
+  return !!(wallConfig && wallConfig.canvas_layout && layout && Array.isArray(layout.zones) && layout.zones.length > (wallConfig.slide_sync ? 0 : 1));
 }
 function isHoldItem(it) {
   return !!(it && it.mime_type === HOLD_MIME);
@@ -10441,10 +10502,16 @@ function releaseWallZoneMedia(zs) {
   zs.video = null;
   zs.index = -1;
   zs.key = null;
+  zs.next = null;
 }
 function stopWallZones() {
   if (!wallZoneState) return;
   clearInterval(wallZoneState.timer);
+  clearTimeout(wallZoneState.cut);
+  if (wallZoneState.sound) {
+    stopSlideVo();
+    stopSlideBed();
+  }
   for (const zs of wallZoneState.zones) releaseWallZoneMedia(zs);
   wallZoneState = null;
 }
@@ -10471,7 +10538,8 @@ function wallZoneBuckets() {
   }
   return out;
 }
-function wallZoneTarget(items) {
+function wallZoneTarget(items, at) {
+  const now = at === void 0 ? wallNow() : at;
   const slots = [];
   let acc = 0;
   for (let i = 0; i < items.length; i++) {
@@ -10483,7 +10551,7 @@ function wallZoneTarget(items) {
     acc += dur;
   }
   if (!slots.length) return null;
-  const phase = (syncedNow() % acc + acc) % acc;
+  const phase = (now % acc + acc) % acc;
   let ci = slots.findIndex((x) => phase >= x.start && phase < x.start + x.dur);
   if (ci < 0) ci = slots.length - 1;
   const s = slots[ci];
@@ -10493,7 +10561,9 @@ function wallZoneTarget(items) {
     posSec: (phase - s.start) / 1e3,
     slotSec: s.dur / 1e3,
     prevIndex: prev.index,
-    cycle: Math.floor(syncedNow() / acc)
+    cycle: Math.floor(now / acc),
+    startAt: Math.round(now - phase + s.start),
+    endAt: Math.round(now - phase + s.start + s.dur)
   };
 }
 function wallZoneRect(zone) {
@@ -10505,8 +10575,20 @@ function wallZoneRect(zone) {
     h: (zone.height_percent || 0) / 100 * p.h
   };
 }
+function fitWallMirror() {
+  if (!wallConfig || !wallConfig.mirror) return;
+  const p = wallConfig.player_rect, vw = window.innerWidth || 1, vh = window.innerHeight || 1;
+  const k = Math.max(p.w / vw, p.h / vh), w = vw * k, h = vh * k;
+  wallConfig.screen_rect = { x: p.x + (p.w - w) / 2, y: p.y + (p.h - h) / 2, w, h };
+}
+window.addEventListener("resize", () => {
+  if (!wallConfig || !wallConfig.mirror || !wallZoneState) return;
+  fitWallMirror();
+  styleWallStage(wallZoneState.stage);
+});
 function renderWallZones(container) {
   stopWallZones();
+  fitWallMirror();
   const stage = document.createElement("div");
   stage.className = "wall-stage";
   styleWallStage(stage);
@@ -10522,13 +10604,74 @@ function renderWallZones(container) {
     div.className = "zone";
     div.style.cssText = "left:".concat(zone.x_percent, "%;top:").concat(zone.y_percent, "%;width:").concat(zone.width_percent, "%;height:").concat(zone.height_percent, "%;z-index:").concat(zone.z_index || 0, ";background:").concat(zone.background_color || "transparent");
     stage.appendChild(div);
-    zones2.push({ zone, div, audio: audio.has(zone.id), index: -1, key: null, video: null, alignPending: true, lastSeekAt: 0 });
+    zones2.push({ zone, div, rect: r, audio: audio.has(zone.id), index: -1, key: null, video: null, alignPending: true, lastSeekAt: 0 });
   }
   wallZoneState = { stage, zones: zones2, timer: null };
   isPlaying = true;
   zoneReport("info", "wall zones: " + zones2.length + "/" + layout.zones.length + " visible on this panel, audio for " + audio.size);
+  runWallClock();
   wallZoneTick();
   wallZoneState.timer = setInterval(wallZoneTick, 250);
+}
+function wallSlice(z) {
+  const s = wallConfig.screen_rect;
+  const x1 = Math.max(z.x, s.x), y1 = Math.max(z.y, s.y), x2 = Math.min(z.x + z.w, s.x + s.w), y2 = Math.min(z.y + z.h, s.y + s.h);
+  if (!(x2 > x1) || !(y2 > y1)) return null;
+  return { x: (x1 - z.x) / z.w, y: (y1 - z.y) / z.h, w: (x2 - x1) / z.w, h: (y2 - y1) / z.h };
+}
+function wallSlideItem(a) {
+  return !!(a && a.widget_id && a.widget_type === "slide" && oneCanvasWall());
+}
+function wallZoneKey(t, item) {
+  const clip = item && typeof item.mime_type === "string" && item.mime_type.startsWith("video/") && item.mime_type !== LIVE_MIME;
+  return t.index + "|" + itemIdentity(item) + (clip || wallSlideItem(item) ? "|" + t.cycle : "");
+}
+function postWallClock() {
+  if (!wallZoneState || !oneCanvasWall()) return;
+  const offset = -(fineDate() - wallNow());
+  wallZoneState.stage.querySelectorAll("iframe.wall-slide").forEach((f) => {
+    try {
+      f.contentWindow.postMessage({ type: "st-wall-clock", offset }, "*");
+    } catch (e) {
+    }
+  });
+}
+function prepareWallZone(zs, items, t) {
+  const left = t.endAt - wallNow();
+  if (left > 4e3 || zs.next) return;
+  const n = wallZoneTarget(items, t.endAt + 1), item = n && items[n.index];
+  if (!item || isHoldItem(item) || !(wallSlideItem(item) || typeof item.mime_type === "string" && item.mime_type.startsWith("image/") && !item.widget_id)) return;
+  const key = wallZoneKey(n, item);
+  if (key === zs.key) return;
+  const built = wallZoneElement(zs, item, { t: n });
+  if (!built) return;
+  placeWallElement(zs, built.el, item);
+  built.el.style.opacity = "0.001";
+  zs.div.insertBefore(built.el, zs.div.firstChild);
+  zs.next = { key, el: built.el };
+}
+function placeWallElement(zs, el, a) {
+  el.style.position = "absolute";
+  el.style.left = "0";
+  el.style.top = "0";
+  const s = wallSlideItem(a) && wallSlice(zs.rect);
+  if (!s) return;
+  el.style.left = s.x * 100 + "%";
+  el.style.top = s.y * 100 + "%";
+  el.style.width = s.w * 100 + "%";
+  el.style.height = s.h * 100 + "%";
+}
+function armWallCut() {
+  clearTimeout(wallZoneState.cut);
+  let at = Infinity;
+  for (const zs of wallZoneState.zones) if (zs.endAt) at = Math.min(at, zs.endAt - wallNow());
+  if (at > 0 && at < 600) wallZoneState.cut = setTimeout(wallZoneTick, Math.max(0, at) + 0.5);
+}
+function wallZoneSound(zs, a, t) {
+  if (!oneCanvasWall() || !zs.audio || !(wallConfig.is_leader || wallConfig.mirror)) return;
+  wallZoneState.sound = true;
+  const au = a.audio && typeof a.audio.music_at === "number" ? __spreadProps(__spreadValues({}, a.audio), { music_at: a.audio.music_at + t.posSec }) : a.audio;
+  applySlideAudio(__spreadProps(__spreadValues({}, a), { audio: au }));
 }
 function wallZoneTick() {
   if (!wallZoneState || !wallZonesActive()) return;
@@ -10541,15 +10684,44 @@ function wallZoneTick() {
       continue;
     }
     const item = items[t.index];
-    const isClip = item && typeof item.mime_type === "string" && item.mime_type.startsWith("video/") && item.mime_type !== LIVE_MIME;
-    const key = t.index + "|" + itemIdentity(item) + (isClip ? "|" + t.cycle : "");
+    const key = wallZoneKey(t, item);
+    zs.endAt = oneCanvasWall() ? t.endAt : 0;
     if (key !== zs.key) {
-      mountWallZoneItem(zs, item, t, items[t.prevIndex]);
+      const ready = zs.next && zs.next.key === key ? zs.next : null;
+      if (!ready && zs.next) {
+        try {
+          zs.next.el.remove();
+        } catch (e) {
+        }
+      }
+      zs.next = null;
+      if (ready) {
+        ready.el.style.opacity = "";
+        for (const o of Array.from(zs.div.children)) {
+          if (o === ready.el) continue;
+          if (o.tagName === "VIDEO") {
+            try {
+              destroyHls(o);
+              o.pause();
+              o.removeAttribute("src");
+              o.load();
+            } catch (e) {
+            }
+          }
+          try {
+            o.remove();
+          } catch (e) {
+          }
+        }
+        zs.video = null;
+      } else mountWallZoneItem(zs, item, t, items[t.prevIndex]);
+      wallZoneSound(zs, item, t);
       zs.key = key;
       zs.index = t.index;
       zs.alignPending = true;
       continue;
     }
+    if (zs.endAt) prepareWallZone(zs, items, t);
     const v = zs.video;
     if (!v || !isFinite(v.duration) || v.duration <= 0) continue;
     if (!v.loop && t.posSec >= v.duration - 0.05) continue;
@@ -10588,6 +10760,7 @@ function wallZoneTick() {
       }
     }
   }
+  if (oneCanvasWall()) armWallCut();
 }
 function wallZoneElement(zs, a, opts) {
   const fit = itemFit(a, zs.zone);
@@ -10595,6 +10768,12 @@ function wallZoneElement(zs, a, opts) {
   if (a.widget_id) {
     const iframe = document.createElement("iframe");
     iframe.src = "".concat(config.serverUrl, "/api/widgets/").concat(a.widget_id, "/render?device=").concat(encodeURIComponent(config.deviceId || ""), "&rev=").concat(a.widget_rev || 0).concat(a.transparent_bg ? "&transparent=1" : "").concat(a.widget_panel ? "#panel=" + encodeURIComponent(a.widget_panel) : "");
+    if (wallSlideItem(a) && opts && opts.t) {
+      const sl = wallSlice(zs.rect) || { x: 0, y: 0, w: 1, h: 1 };
+      iframe.className = "wall-slide";
+      iframe.src = iframe.src.split("#")[0] + "&wall=1#st-t0=".concat(opts.t.startAt, "&st-end=").concat(opts.t.endAt, "&st-co=").concat((-(fineDate() - wallNow())).toFixed(2), "&st-sl=").concat([sl.x, sl.y, sl.w, sl.h].map((n) => n.toFixed(6)).join(","));
+      iframe.addEventListener("load", postWallClock);
+    }
     iframe.setAttribute("sandbox", widgetSandboxAttr(a));
     return { el: iframe, video: null };
   }
@@ -10675,16 +10854,14 @@ function mountWallZoneItem(zs, a, t, prevItem) {
     releaseWallZoneMedia(zs);
     return;
   }
-  const built = wallZoneElement(zs, a, null);
+  const built = wallZoneElement(zs, a, { t });
   if (!built) {
     releaseWallZoneMedia(zs);
     return;
   }
   const old = Array.from(zs.div.children);
   built.el.style.opacity = "0";
-  built.el.style.position = "absolute";
-  built.el.style.left = "0";
-  built.el.style.top = "0";
+  placeWallElement(zs, built.el, a);
   zs.div.appendChild(built.el);
   let done = false;
   const reveal = () => {

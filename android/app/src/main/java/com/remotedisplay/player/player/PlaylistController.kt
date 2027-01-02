@@ -1312,7 +1312,7 @@ class PlaylistController(
      * resolve a relative path against and simply fails. serverBase is the same value every other
      * media path here is built on.
      */
-    private fun parseSlideAudio(o: JSONObject?): SlideAudio? {
+    internal fun parseSlideAudio(o: JSONObject?): SlideAudio? {
         if (o == null) return null
         fun abs(u: String?): String? {
             if (u.isNullOrEmpty()) return null

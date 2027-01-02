@@ -317,6 +317,10 @@ class App:
         # counts is the organization's switch, sent in the payload.
         if self.audience.available:
             caps.append("audience.camera")
+        # A wall played as one TV draws the slide from its own page: not on a screen that shows only signed ones.
+        trust = getattr(self, "trust", None)
+        if trust is not None and (trust.enforce or trust.locked):
+            caps = [c for c in caps if c != "playback.wall_slides"]
         # The slide engine has no H.264 (the Windows build's QtWebEngine): slides' clips as WebM copies.
         if self.slide_h264 is False:
             caps.append(codec_probe.CAPABILITY)
@@ -531,6 +535,9 @@ class App:
 
     def synced_now_ms(self):
         return self.link.synced_now_ms()
+
+    def wall_now_ms(self):
+        return self.link.wall_now_ms()
 
     def on_event(self, event, d):
         """Every app-level server event, on the net thread."""

@@ -420,7 +420,12 @@ Item {
         id: webComp
         WebEngineView {
             id: web
-            anchors.fill: parent
+            // A wall played as one TV: only this screen's part of the canvas is a page (engine._wz_dict).
+            readonly property var part: slot.item && slot.item.slice ? slot.item.slice : null
+            x: part ? Math.round(part.x * slot.width) : 0
+            y: part ? Math.round(part.y * slot.height) : 0
+            width: part ? Math.round(part.w * slot.width) : slot.width
+            height: part ? Math.round(part.h * slot.height) : slot.height
             // Hidden until its page has loaded, or failed, or the slot is revealed anyway (markReady).
             visible: false
             backgroundColor: "transparent"

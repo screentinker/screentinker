@@ -19,6 +19,9 @@ CAPABILITIES_ALWAYS = [
     # Hold items (blank / freeze for their duration) and a video wall's own layout, zones on the
     # shared clock (player/engine.py "wall zones", logic/wall_zones.py).
     "playback.hold", "playback.wall_zones",
+    # A wall played as one TV: a slide drawn across the screens on the wall's own clock
+    # (logic/wall_clock.py, server/lib/slide-wall.js).
+    "playback.wall_slides",
     # 3.0 campaigns: a playlist whose items are whole layouts (player/campaign.py, logic/campaign.py).
     # The server then adds a top-level `campaign` to the payload; `assignments` stays the fallback.
     "layout.campaign",
