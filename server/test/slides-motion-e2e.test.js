@@ -36,10 +36,13 @@ test('moves and text effects are chosen, previewed and saved', { skip: SKIP }, a
   const click = (sel) => waitFor(() => page.evaluate((s) => { const n = document.querySelector(s); if (n) n.click(); return !!n; }, sel), 15000, 100);
   assert.ok(await click(`[data-open="${deck.id}"]`), 'the deck opened');
   assert.ok(await waitFor(() => page.$('#stage > [data-ei="0"]'), 10000, 100));
-  const r = await page.evaluate(() => { const b = document.querySelector('#stage > [data-ei="0"]').getBoundingClientRect(); return { x: b.left + 5, y: b.top + 5 }; });
-  await page.mouse.click(r.x, r.y);
-  assert.ok(await click('[data-tab="motion"]'), 'the Motion tab');
-  assert.ok(await waitFor(() => page.$('#mAnim'), 5000, 100));
+  // A late font or panel can move the canvas between measuring and clicking: pick the element again until it is selected.
+  assert.ok(await waitFor(async () => {
+    const r = await page.evaluate(() => { const b = document.querySelector('#stage > [data-ei="0"]').getBoundingClientRect(); return { x: b.left + 5, y: b.top + 5 }; });
+    await page.mouse.click(r.x, r.y);
+    await page.evaluate(() => document.querySelector('[data-tab="motion"]')?.click());
+    return page.$('#mAnim');
+  }, 20000, 250), 'the element is selected and its Motion tab open');
   await page.select('#mAnim', 'flyL');
   await page.select('#mEase', 'overshoot');
   await page.select('#mText', 'letters');
