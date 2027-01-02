@@ -18,6 +18,9 @@ log = logging.getLogger("stage")
 
 # The largest web page surface in device pixels: a Raspberry Pi's GPU takes no texture over 4096.
 MAX_PAGE = 4096 if platform.machine().lower().startswith(("arm", "aarch")) else 16384
+# The same on a wall played as one TV, where things move from screen to screen: measured on a Pi 5 with a 4K screen, a 4K
+# page draws 30 to 50 frames a second while something moves, a 1920 one 60. Smooth wins; the scene scales it up.
+WALL_PAGE = 1920 if MAX_PAGE < 16384 else MAX_PAGE
 
 
 class Stage(QObject):
@@ -103,6 +106,7 @@ class Stage(QObject):
     layoutMode = Property(str, fget=_g("layoutMode", "single"), notify=layoutModeChanged)
     zones = Property("QVariantList", fget=_g("zones", []), notify=zonesChanged)
     maxPage = Property(int, fget=lambda self: MAX_PAGE, constant=True)
+    wallPage = Property(int, fget=lambda self: WALL_PAGE, constant=True)
     wall = Property("QVariant", fget=_g("wall", None), notify=wallChanged)
     background = Property(str, fget=_g("background", "black"), notify=backgroundChanged)
     volume = Property(float, fget=_g("volume", 1.0), notify=volumeChanged)
