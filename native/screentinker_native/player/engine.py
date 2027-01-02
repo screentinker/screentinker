@@ -1721,7 +1721,7 @@ class PlaybackEngine:
             self.zone_runners.clear()
             self._zone_spec_sig = None
         elif self.mode == "wallzones":
-            self._stop_wall_zones()
+            self._stop_wall_zones(keep_clock=wz.one_canvas(wall))
         self.wz_key, self.wz_config = key, wall
         self._wz_clock(wall)
         self.wz_buckets = self._wz_bucket(zones, items)
@@ -1753,10 +1753,10 @@ class PlaybackEngine:
         if wz.one_canvas(wall):
             self.app.link.set_wall_clock(True, wall.get("lan_clock"), bool(wall.get("is_leader")))
 
-    def _stop_wall_zones(self):
+    def _stop_wall_zones(self, keep_clock=False):
         self.wz_timer.stop()
         self.wz_cut.stop()
-        if wz.one_canvas(self.wz_config):
+        if wz.one_canvas(self.wz_config) and not keep_clock:
             self.app.link.set_wall_clock(False)
         if self._wz_sound_on:
             self._wz_sound_on = False

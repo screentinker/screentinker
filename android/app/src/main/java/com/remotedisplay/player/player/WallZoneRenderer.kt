@@ -185,7 +185,7 @@ class WallZoneRenderer(
             "${z.geom.id}:${z.geom.xPercent}:${z.geom.yPercent}:${z.geom.widthPercent}:${z.geom.heightPercent}:${z.zIndex}:${z.fitMode}:${z.background}"
         }
         if (sig == builtSig && stage != null) { doTick(); return }
-        stop()
+        tearDown()      // not stop(): the clock was set up for this wall just before (setOneCanvas)
         builtSig = sig
         audioSet = audioZones.toHashSet()
 
@@ -216,9 +216,13 @@ class WallZoneRenderer(
 
     /** Leave wall-zone mode: every zone's media and the tick go. Idempotent. */
     fun stop() {
+        wallClock(false, null, false)
+        tearDown()
+    }
+
+    private fun tearDown() {
         handler.removeCallbacks(tick); handler.removeCallbacks(cut)
         if (soundOn) { soundOn = false; slideSound(null, 0L) }
-        wallClock(false, null, false)
         for (zs in zones) releaseZone(zs)
         dropSpare()
         zones = emptyList()
