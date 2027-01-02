@@ -197,7 +197,10 @@ function normalizeDeck(raw) {
    */
   const shapes = normalizeShapes(doc.shapes, aspect, slides);
 
-  return { slides, aspect, led_grid, music, music_volume, ...(shapes ? { shapes } : {}) };
+  // Opt-in, and only stored when on, so a deck without it keeps its exact stored and published shape.
+  const music_sync = !!music && doc.music_sync === true;
+
+  return { slides, aspect, led_grid, music, music_volume, ...(music_sync ? { music_sync } : {}), ...(shapes ? { shapes } : {}) };
 }
 
 /*
@@ -461,6 +464,17 @@ function deckWarnings(deck, durations = {}) {
 }
 
 /**
+ * Where in the deck's music a slide starts, in seconds: the dwell of every slide before it. Only
+ * stamped when the deck keeps its music in time (music_sync). The player moves the bed there when it
+ * is audibly off, so a republish, a resume part way through, or hours of slide changes that each run
+ * a few hundredths long cannot leave the song out of step with the pictures.
+ */
+function musicAt(normalized, s) {
+  const i = normalized.slides.findIndex((x) => x === s || x.id === s.id);
+  return normalized.slides.slice(0, Math.max(0, i)).reduce((sum, x) => sum + (Number(x.dwell_sec) || 0), 0);
+}
+
+/**
  * The widget config one slide of a deck publishes as. Shared by publishDeck and by Make a sign
  * (routes/signs.js), which creates a sign's widget up front so the sign can go straight onto a
  * screen — and must write it in exactly the shape a later publish of the same deck would, or that
@@ -478,7 +492,10 @@ function slideWidgetConfig(normalized, s, widgetBySlide = null, shapeAspect = nu
   const template = {
     ...s.template,
     ...(Object.keys(links).length ? { links } : {}),
-    audio: { ...s.template.audio, music: normalized.music, music_volume: normalized.music_volume },
+    audio: {
+      ...s.template.audio, music: normalized.music, music_volume: normalized.music_volume,
+      ...(normalized.music_sync ? { music_at: musicAt(normalized, s) } : {}),
+    },
     /*
      * ⚠️ AND THE DECK'S SHAPE, for the same structural reason as the bed above: by the time it
      * plays, a deck is N independent widgets and nothing downstream can still ask the deck

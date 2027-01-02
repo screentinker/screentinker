@@ -289,6 +289,11 @@ components:
           minimum: 0
           maximum: 1
           default: 0.4
+        music_sync:
+          type: boolean
+          description: |
+            Keep the music in time with the slides: each slide tells the player where the song should
+            be, and a player that is audibly off moves it there. Absent when off.
         shapes:
           type: object
           description: |

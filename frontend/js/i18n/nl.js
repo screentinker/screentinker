@@ -11680,6 +11680,7 @@ export default {
   'slides.media_missing': "Bestand niet beschikbaar",
   'slides.deck_music': "Muziek",
   'slides.deck_music_level': "Volume",
+  'slides.deck_music_sync': "Gelijk laten lopen met de dia’s",
   'slides.video_poster_note': "Totdat de video speelt, wordt het eerste beeld getoond.",
   'slides.video_poster_photo_note': "Zonder foto wordt in plaats daarvan het eerste beeld van de video gebruikt.",
   'slides.slide.duplicate': "Dia dupliceren",

@@ -1,5 +1,6 @@
 """Qt-thread helpers that are not the playlist: slide audio, the trigger overlay, the WebRTC page."""
 
+import time
 import logging
 import secrets
 
@@ -13,6 +14,13 @@ from ..logic import display_name
 from ..logic import queue_chime as QC
 
 log = logging.getLogger("extras")
+
+
+def bed_seek_ms(at, elapsed, pos_ms, dur_ms):
+    """Where to move a music bed that should be `at` seconds in, or None when it is close enough."""
+    want = int((at + elapsed) * 1000) % dur_ms
+    off = abs(pos_ms - want)
+    return want if min(off, dur_ms - off) > 250 else None
 
 
 class SlideAudio:
@@ -30,6 +38,8 @@ class SlideAudio:
         self.music.setAudioOutput(self.music_out)
         self.music.setLoops(QMediaPlayer.Loops.Infinite)
         self.music_id = None
+        self._bed_due = None      # (seconds, when) the bed should be at, until it can be checked
+        self.music.durationChanged.connect(lambda _d: self._align_bed())
         self.master = 1.0
         self.muted = False
 
@@ -64,6 +74,21 @@ class SlideAudio:
             self.music.play()
         self.music_out.setVolume(float(a.get("music_volume", 0.4)) * self.master)
         self.music_out.setMuted(self.muted)
+        at = a.get("music_at") if murl else None
+        ok = isinstance(at, (int, float)) and not isinstance(at, bool) and at >= 0
+        self._bed_due = (float(at), time.monotonic()) if ok else None
+        self._align_bed()
+
+    def _align_bed(self):
+        # Mirrors syncSlideBed in server/player/index.html: only a deck that keeps its music in time
+        # sends music_at, and the bed is moved only when it is audibly off.
+        if self._bed_due is None or self.music.duration() <= 0:
+            return
+        at, since = self._bed_due
+        self._bed_due = None
+        to = bed_seek_ms(at, time.monotonic() - since, self.music.position(), self.music.duration())
+        if to is not None:
+            self.music.setPosition(to)
 
     def set_master(self, v, muted=None):
         self.master = v

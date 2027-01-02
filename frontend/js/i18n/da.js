@@ -11468,6 +11468,7 @@ export default {
   'slides.media_missing': "Filen er ikke tilgængelig",
   'slides.deck_music': "Musik",
   'slides.deck_music_level': "Niveau",
+  'slides.deck_music_sync': "Hold i takt med dias",
   'slides.video_poster_note': "Indtil videoen afspilles, vises dens første billede.",
   'slides.video_poster_photo_note': "Uden et foto bruges videoens første billede i stedet.",
   'nav.update_badge_title': "Version {version} er tilgængelig. Åbn siden System for at opdatere.",

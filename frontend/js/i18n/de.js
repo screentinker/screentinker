@@ -11085,6 +11085,7 @@ export default {
   'slides.media_missing': "Datei nicht verfügbar",
   'slides.deck_music': "Musik",
   'slides.deck_music_level': "Pegel",
+  'slides.deck_music_sync': "Im Takt der Folien halten",
   'slides.slide.duplicate': "Folie duplizieren",
   'slides.slide.copy_name': "{name} (Kopie)",
   'slides.slide.too_many': "Ein Deck enthält höchstens {max} Folien",

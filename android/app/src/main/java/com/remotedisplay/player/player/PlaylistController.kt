@@ -1326,6 +1326,7 @@ class PlaylistController(
             musicId = if (o.isNull("music_id")) null else o.optString("music_id", "").ifEmpty { null },
             musicUrl = abs(if (o.isNull("music_url")) null else o.optString("music_url", "")),
             musicVolume = o.optDouble("music_volume", 0.4).toFloat(),
+            musicAtMs = o.optDouble("music_at", -1.0).let { if (it >= 0) (it * 1000).toLong() else null },
         )
         return if (a.isEmpty) null else a
     }

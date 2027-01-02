@@ -10410,6 +10410,7 @@ export default {
   'slides.media_missing': "文件不可用",
   'slides.deck_music': "音乐",
   'slides.deck_music_level': "音量",
+  'slides.deck_music_sync': "与幻灯片保持同步",
   'slides.video_poster_note': "视频播放前会显示其第一帧。",
   'slides.video_poster_photo_note': "如果没有照片，将改用视频的第一帧。",
   'nav.update_badge_title': "版本 {version} 已可用。打开“系统”页面进行更新。",

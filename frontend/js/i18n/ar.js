@@ -6931,6 +6931,7 @@ export default {
   'slides.deck_music': 'الموسيقى',
   'slides.editor.music': 'الموسيقى',
   'slides.deck_music_level': 'المستوى',
+  'slides.deck_music_sync': "المزامنة مع الشرائح",
   'slides.editor.music_level': 'المستوى',
 
   // ---- storage ----

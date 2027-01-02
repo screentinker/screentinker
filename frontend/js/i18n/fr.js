@@ -11269,6 +11269,7 @@ export default {
   'slides.media_missing': "Fichier non disponible",
   'slides.deck_music': "Musique",
   'slides.deck_music_level': "Niveau",
+  'slides.deck_music_sync': "Synchroniser avec les diapositives",
   'slides.video_poster_note': "Tant que la vidéo n’est pas lue, sa première image s’affiche.",
   'slides.video_poster_photo_note': "Sans photo, la première image de la vidéo est utilisée à la place.",
   'slides.slide.duplicate': "Dupliquer la diapositive",

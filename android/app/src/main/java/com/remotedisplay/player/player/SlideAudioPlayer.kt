@@ -1,6 +1,7 @@
 package com.remotedisplay.player.player
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -29,6 +30,8 @@ class SlideAudioPlayer(private val context: Context) {
     private var vo: ExoPlayer? = null
     private var bed: ExoPlayer? = null
     private var bedTrackId: String? = null
+    private var bedDueMs: Long? = null
+    private var bedDueSince = 0L
     // The item's own volumes, kept so an unmute restores what was authored rather than full blast.
     private var voVolume = 1f
     private var bedVolume = 0.4f
@@ -83,6 +86,11 @@ class SlideAudioPlayer(private val context: Context) {
                     setMediaItem(MediaItem.fromUri(musicUrl))
                     repeatMode = Player.REPEAT_MODE_ONE   // a bed loops; a voiceover does not
                     volume = if (silent) 0f else audio.musicVolume
+                    addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(state: Int) {
+                            if (state == Player.STATE_READY) alignBed()
+                        }
+                    })
                     prepare()
                     playWhenReady = true
                 }
@@ -95,6 +103,27 @@ class SlideAudioPlayer(private val context: Context) {
             // Same track: volume only. Touching the media item here is audible as a stutter at
             // every slide change, which is exactly what a bed must never do.
             try { bed?.volume = if (silent) 0f else audio.musicVolume } catch (_: Throwable) {}
+        }
+        bedDueMs = audio.musicAtMs
+        bedDueSince = SystemClock.elapsedRealtime()
+        alignBed()
+    }
+
+    /**
+     * Move the bed to where this item wants it, once it is ready and only when audibly off. The
+     * request is spent before seeking: a seek makes the player ready again, and would repeat itself.
+     */
+    private fun alignBed() {
+        val at = bedDueMs ?: return
+        val p = bed ?: return
+        try {
+            if (p.playbackState != Player.STATE_READY) return
+            bedDueMs = null
+            val to = BedSync.seekTo(at, SystemClock.elapsedRealtime() - bedDueSince, p.currentPosition, p.duration) ?: return
+            Log.i(TAG, "music moved from ${p.currentPosition} to $to ms, to match the slide")
+            p.seekTo(to)
+        } catch (t: Throwable) {
+            Log.w(TAG, "music sync failed: ${t.message}")
         }
     }
 
@@ -128,9 +157,22 @@ class SlideAudioPlayer(private val context: Context) {
         try { bed?.release() } catch (_: Throwable) {}
         bed = null
         bedTrackId = null
+        bedDueMs = null
     }
 
     companion object { private const val TAG = "SlideAudio" }
+}
+
+/** Where to move a bed, or null to leave it. Mirrors syncSlideBed in server/player/index.html. */
+object BedSync {
+    private const val TOLERANCE_MS = 250L
+
+    fun seekTo(atMs: Long, elapsedMs: Long, positionMs: Long, durationMs: Long): Long? {
+        if (durationMs <= 0) return null
+        val want = (atMs + elapsedMs) % durationMs
+        val off = kotlin.math.abs(positionMs - want)
+        return if (minOf(off, durationMs - off) > TOLERANCE_MS) want else null
+    }
 }
 
 /**
@@ -145,6 +187,8 @@ data class SlideAudio(
     val musicId: String? = null,
     val musicUrl: String? = null,
     val musicVolume: Float = 0.4f,
+    /** Where the bed should be when this item starts; only from a deck that keeps its music in time. */
+    val musicAtMs: Long? = null,
 ) {
     val isEmpty: Boolean get() = voUrl == null && musicId == null
 }

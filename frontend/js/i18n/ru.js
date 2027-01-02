@@ -11927,6 +11927,7 @@ export default {
   'slides.media_missing': "Файл недоступен",
   'slides.deck_music': "Музыка",
   'slides.deck_music_level': "Громкость",
+  'slides.deck_music_sync': "Синхронизировать со слайдами",
   'slides.video_poster_note': "Пока видео не начнёт воспроизводиться, показывается его первый кадр.",
   'slides.video_poster_photo_note': "Без фото вместо него используется первый кадр видео.",
   'nav.update_badge_title': "Доступна версия {version}. Откройте страницу «Система», чтобы обновить.",

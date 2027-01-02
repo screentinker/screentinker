@@ -10256,6 +10256,7 @@ export default {
   'slides.media_missing': "Filen er ikke tilgjengelig",
   'slides.deck_music': "Musikk",
   'slides.deck_music_level': "Nivå",
+  'slides.deck_music_sync': "Hold i takt med lysbildene",
   'slides.qr.tracked_link': "Sporet lenke",
   'slides.qr.not_tracked': "Ikke sporet",
   'slides.qr.tracked_help': "Velg en lenke fra QR-koder for å telle skanninger. Koden inneholder da den korte adressen, slik at lenkens mål kan endres senere uten å endre dette lysbildet.",

@@ -11742,6 +11742,7 @@ export default {
   'slides.media_missing': "Arquivo não disponível",
   'slides.deck_music': "Música",
   'slides.deck_music_level': "Volume",
+  'slides.deck_music_sync': "Manter sincronizada com os slides",
   'slides.video_poster_note': "Até o vídeo começar, o primeiro quadro dele é exibido.",
   'slides.video_poster_photo_note': "Sem uma foto, o primeiro quadro do vídeo é usado no lugar.",
   'nav.update_badge_title': "A versão {version} está disponível. Abra a página Sistema para atualizar.",

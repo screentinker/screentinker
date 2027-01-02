@@ -11799,6 +11799,7 @@ export default {
   'slides.media_missing': "Plik niedostępny",
   'slides.deck_music': "Muzyka",
   'slides.deck_music_level': "Poziom",
+  'slides.deck_music_sync': "Synchronizuj ze slajdami",
   'slides.video_poster_note': "Dopóki wideo nie zacznie się odtwarzać, widoczna jest jego pierwsza klatka.",
   'slides.video_poster_photo_note': "Bez zdjęcia używana jest pierwsza klatka wideo.",
   'nav.update_badge_title': "Dostępna jest wersja {version}. Otwórz stronę System, aby zaktualizować.",

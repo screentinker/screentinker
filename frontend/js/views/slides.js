@@ -1119,6 +1119,10 @@ function renderEditor(container) {
             ${esc(t('slides.deck_music_level'))}
             <input type="range" id="deckMusicVol" min="0" max="1" step="0.05" style="width:80px">
           </label>
+          <label id="deckMusicSyncWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
+            <input type="checkbox" id="deckMusicSync">
+            ${esc(t('slides.deck_music_sync'))}
+          </label>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
             ${esc(t('slides.editor.shape'))}
             <select id="aspectSel" class="input" style="margin:0;padding:3px 6px;font-size:12px">
@@ -1269,13 +1273,17 @@ function renderEditor(container) {
   container.querySelector('#deckMusic').addEventListener('change', (e) => {
     state.deck.doc.music = e.target.value || null;
     // A bed nobody set a level for should not arrive at full volume under a voice.
-    if (!e.target.value) state.deck.doc.music_volume = undefined;
+    if (!e.target.value) { state.deck.doc.music_volume = undefined; state.deck.doc.music_sync = undefined; }
     else if (state.deck.doc.music_volume == null) state.deck.doc.music_volume = 0.4;
     touch(container);
     paintAll(container);
   });
   container.querySelector('#deckMusicVol').addEventListener('input', (e) => {
     state.deck.doc.music_volume = Number(e.target.value);
+    touch(container);
+  });
+  container.querySelector('#deckMusicSync').addEventListener('change', (e) => {
+    state.deck.doc.music_sync = e.target.checked || undefined;
     touch(container);
   });
   container.querySelector('#aiGenBtn').addEventListener('click', () => aiGenerate(container));
@@ -1827,6 +1835,10 @@ function renderStage(container) {
     const vol = container.querySelector('#deckMusicVol');
     if (volWrap) volWrap.style.display = cur ? 'flex' : 'none';
     if (vol) vol.value = state.deck.doc.music_volume == null ? 0.4 : state.deck.doc.music_volume;
+    const syncWrap = container.querySelector('#deckMusicSyncWrap');
+    const sync = container.querySelector('#deckMusicSync');
+    if (syncWrap) syncWrap.style.display = cur ? 'flex' : 'none';
+    if (sync) sync.checked = state.deck.doc.music_sync === true;
   }
   stage.style.background = slideBackdrop(s);
   stage.innerHTML = '';

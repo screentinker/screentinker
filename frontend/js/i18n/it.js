@@ -11351,6 +11351,7 @@ export default {
   'slides.media_missing': "File non disponibile",
   'slides.deck_music': "Musica",
   'slides.deck_music_level': "Volume",
+  'slides.deck_music_sync': "Mantieni a tempo con le diapositive",
   'slides.video_poster_note': "Finché il video non parte, viene mostrato il suo primo fotogramma.",
   'slides.video_poster_photo_note': "Senza una foto, viene usato il primo fotogramma del video.",
   'slides.slide.duplicate': "Duplica slide",

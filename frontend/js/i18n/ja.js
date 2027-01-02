@@ -11269,6 +11269,7 @@ export default {
   'slides.media_missing': "ファイルを利用できません",
   'slides.deck_music': "音楽",
   'slides.deck_music_level': "音量",
+  'slides.deck_music_sync': "スライドと同期する",
   'slides.video_poster_note': "動画が再生されるまでは最初のフレームが表示されます。",
   'slides.video_poster_photo_note': "写真がない場合は、代わりに動画の最初のフレームが使われます。",
   'slides.slide.duplicate': "スライドを複製",

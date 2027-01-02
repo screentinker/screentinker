@@ -11291,6 +11291,7 @@ export default {
   'slides.media_missing': "फ़ाइल उपलब्ध नहीं है",
   'slides.deck_music': "संगीत",
   'slides.deck_music_level': "स्तर",
+  'slides.deck_music_sync': "स्लाइड के साथ तालमेल में रखें",
   'slides.video_poster_note': "वीडियो चलने तक उसका पहला फ़्रेम दिखता है।",
   'slides.video_poster_photo_note': "फ़ोटो न होने पर, उसकी जगह वीडियो का पहला फ़्रेम इस्तेमाल होता है।",
   'slides.slide.duplicate': "स्लाइड की कॉपी बनाएँ",

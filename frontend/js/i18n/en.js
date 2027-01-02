@@ -10619,6 +10619,7 @@ export default {
   'slides.media_missing': "File not available",
   'slides.deck_music': "Music",
   'slides.deck_music_level': "Level",
+  'slides.deck_music_sync': "Keep in time with the slides",
   'slides.qr.tracked_link': "Tracked link",
   'slides.qr.not_tracked': "Not tracked",
   'slides.qr.tracked_help': "Pick a link from QR codes to count scans. The code then holds its short address, so the link's destination can change later without changing this slide.",
