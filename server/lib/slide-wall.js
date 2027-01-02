@@ -26,8 +26,11 @@
 const WALL_START = `<script>
 (function () {
   function arg(name) {
-    var m = new RegExp('(?:^|[#&])' + name + '=([-0-9.,]{1,80})(?:&|$)').exec(location.hash || '');
-    return m ? m[1] : '';
+    var p = (location.hash || '').slice(1).split('&');
+    for (var i = 0; i < p.length; i++) {
+      if (p[i].indexOf(name + '=') === 0) { var v = p[i].slice(name.length + 1); return /^[-0-9.,]{1,80}$/.test(v) ? v : ''; }
+    }
+    return '';
   }
   var real = Date.now, perf = window.performance && performance.now ? performance : null;
   var wall = window.__stWall = { t0: 0, end: arg('st-end'), frozen: null, known: [], slice: [0, 0, 1, 1] };

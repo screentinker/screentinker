@@ -12247,6 +12247,7 @@
         if (wallSlideItem(a) && opts && opts.t) {
           const sl = wallSlice(zs.rect) || { x: 0, y: 0, w: 1, h: 1 };
           iframe.className = 'wall-slide';
+          // security-ok(url-sink): this frame's own slide address, set just above from this server, plus numbers
           iframe.src = iframe.src.split('#')[0] + `&wall=1#st-t0=${opts.t.startAt}&st-end=${opts.t.endAt}&st-co=${(-(fineDate() - wallNow())).toFixed(2)}&st-sl=${[sl.x, sl.y, sl.w, sl.h].map((n) => n.toFixed(6)).join(',')}`;
           iframe.addEventListener('load', postWallClock);
         }
