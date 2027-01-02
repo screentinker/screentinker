@@ -459,6 +459,8 @@ function attachSlideAudio(it) {
   it.audio = {
     ...(vo ? { vo_url: vo, vo_volume: typeof a.vo_volume === 'number' ? a.vo_volume : 1 } : {}),
     ...(music ? { music_id: a.music, music_url: music, music_volume: typeof a.music_volume === 'number' ? a.music_volume : 0.4 } : {}),
+    // Only from a deck that keeps its music in time with its slides: where the song should be now.
+    ...(music && Number.isFinite(a.music_at) && a.music_at >= 0 ? { music_at: a.music_at } : {}),
   };
 }
 

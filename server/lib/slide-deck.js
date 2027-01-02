@@ -197,7 +197,10 @@ function normalizeDeck(raw) {
    */
   const shapes = normalizeShapes(doc.shapes, aspect, slides);
 
-  return { slides, aspect, led_grid, music, music_volume, ...(shapes ? { shapes } : {}) };
+  // Opt-in, and only stored when on, so a deck without it keeps its exact stored and published shape.
+  const music_sync = !!music && doc.music_sync === true;
+
+  return { slides, aspect, led_grid, music, music_volume, ...(music_sync ? { music_sync } : {}), ...(shapes ? { shapes } : {}) };
 }
 
 /*
@@ -237,6 +240,7 @@ function storedCfg(e) {
     case 'image': return { fit: e.cfg.fit };
     case 'video': return { fit: e.cfg.fit };
     case 'lettering': return { fit: e.cfg.fit };
+    case 'trend': return { wave: e.cfg.wave };
     case 'qr': return { qr_ec: e.cfg.ec, qr_fg: e.cfg.fg, qr_bg: e.cfg.bg };
     default: return {};
   }
@@ -265,6 +269,7 @@ function sanitizeStored(templateIn, fieldsIn) {
     background_content_id: settled.backgroundContentId,
     background_video_content_id: settled.backgroundVideoContentId,
     background_dim: settled.backgroundDim,
+    ...(settled.backgroundDrift ? { background_drift: settled.backgroundDrift } : {}),
     // #940: the background photo from a data source field. Only when set, like transparent_bg below,
     // so a slide without one keeps its exact stored shape (no rev bump, no reload for nothing).
     ...(settled.backgroundDs ? { background_ds: settled.backgroundDs } : {}),
@@ -324,6 +329,8 @@ function sanitizeStored(templateIn, fieldsIn) {
       // Only when set, as with gradient: a deck saved before exits existed keeps its exact stored
       // shape, so its published widget config does not change and no screen reloads for nothing.
       ...(e.exit ? { exit: e.exit } : {}),
+      ...(e.textFx ? { text_fx: e.textFx } : {}),
+      ...(e.drift ? { drift: e.drift } : {}),
       // "Show when ..." (lib/slide-visibility.js), already in its stored shape. Only when set.
       ...(e.visibleWhen ? { visible_when: e.visibleWhen } : {}),
       // Element group (editor only). Only when set, so an ungrouped deck keeps its stored shape.
@@ -457,6 +464,17 @@ function deckWarnings(deck, durations = {}) {
 }
 
 /**
+ * Where in the deck's music a slide starts, in seconds: the dwell of every slide before it. Only
+ * stamped when the deck keeps its music in time (music_sync). The player moves the bed there when it
+ * is audibly off, so a republish, a resume part way through, or hours of slide changes that each run
+ * a few hundredths long cannot leave the song out of step with the pictures.
+ */
+function musicAt(normalized, s) {
+  const i = normalized.slides.findIndex((x) => x === s || x.id === s.id);
+  return normalized.slides.slice(0, Math.max(0, i)).reduce((sum, x) => sum + (Number(x.dwell_sec) || 0), 0);
+}
+
+/**
  * The widget config one slide of a deck publishes as. Shared by publishDeck and by Make a sign
  * (routes/signs.js), which creates a sign's widget up front so the sign can go straight onto a
  * screen — and must write it in exactly the shape a later publish of the same deck would, or that
@@ -474,7 +492,10 @@ function slideWidgetConfig(normalized, s, widgetBySlide = null, shapeAspect = nu
   const template = {
     ...s.template,
     ...(Object.keys(links).length ? { links } : {}),
-    audio: { ...s.template.audio, music: normalized.music, music_volume: normalized.music_volume },
+    audio: {
+      ...s.template.audio, music: normalized.music, music_volume: normalized.music_volume,
+      ...(normalized.music_sync ? { music_at: musicAt(normalized, s) } : {}),
+    },
     /*
      * ⚠️ AND THE DECK'S SHAPE, for the same structural reason as the bed above: by the time it
      * plays, a deck is N independent widgets and nothing downstream can still ask the deck

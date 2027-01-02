@@ -1160,7 +1160,25 @@ PlaylistPlayer.prototype.applySlideAudio = function (item) {
   if (this._bedEl) {
     try { this._bedEl.volume = typeof a.music_volume === 'number' ? a.music_volume : 0.4; } catch (e) {}
     this._bedEl.muted = wantMuted;
+    this.syncSlideBed(this._bedEl, a.music_at);
   }
+};
+
+// Mirrors syncSlideBed in server/player/index.html: moves the bed only when the deck asked for its
+// music to stay in time (music_at) and it is audibly off.
+PlaylistPlayer.prototype.syncSlideBed = function (el, at) {
+  if (typeof at !== 'number' || !(at >= 0)) return;
+  var since = Date.now();
+  var align = function () {
+    el.removeEventListener('loadedmetadata', align);
+    var d = el.duration;
+    if (!(d > 0) || !isFinite(d)) return;
+    var want = (at + (Date.now() - since) / 1000) % d;
+    var off = Math.abs(el.currentTime - want);
+    if (Math.min(off, d - off) > 0.25) { try { el.currentTime = want; } catch (e) {} }
+  };
+  if (el.readyState >= 1) align();
+  else el.addEventListener('loadedmetadata', align);
 };
 
 PlaylistPlayer.prototype.stopSlideBed = function () {

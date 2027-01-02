@@ -3590,6 +3590,25 @@
       document.body.appendChild(ov);
     }
 
+    /*
+     * A deck can ask for its music to stay in time with its slides (item.audio.music_at, seconds).
+     * The bed is moved only when it is audibly off, so an in-step song is never touched. Without
+     * music_at nothing here runs and the bed plays on untouched, as it always has.
+     */
+    function syncSlideBed(el, at) {
+      if (typeof at !== 'number' || !(at >= 0)) return;
+      const since = Date.now();
+      const align = () => {
+        const d = el.duration;
+        if (!(d > 0) || !isFinite(d)) return;
+        const want = (at + (Date.now() - since) / 1000) % d;
+        const off = Math.abs(el.currentTime - want);
+        if (Math.min(off, d - off) > 0.25) { try { el.currentTime = want; } catch (e) { /* not seekable */ } }
+      };
+      if (el.readyState >= 1) align();
+      else el.addEventListener('loadedmetadata', align, { once: true });
+    }
+
     function applySlideAudio(item) {
       const a = (item && item.audio) || {};
 
@@ -3645,6 +3664,7 @@
       // audible as a stutter at every slide change.
       try { bedEl.volume = typeof a.music_volume === 'number' ? a.music_volume : 0.4; } catch (e) { /* */ }
       bedEl.muted = applyMuteWanted(item);
+      syncSlideBed(bedEl, a.music_at);
     }
 
     function applyMute(item) {

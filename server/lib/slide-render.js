@@ -54,6 +54,8 @@ const MAX_VIS_VALUE = 500;
  * not understand leaves the element simply present, correctly laid out, which is the only
  * acceptable way for motion to fail on a wall.
  */
+const motionFx = require('./slide-motion');
+const trendLib = require('./slide-trend');
 const ANIMATIONS = Object.freeze({
   fade:   'st-fade',
   slideL: 'st-slide-l',
@@ -62,6 +64,7 @@ const ANIMATIONS = Object.freeze({
   slideD: 'st-slide-d',
   zoom:   'st-zoom',
   wipe:   'st-wipe',
+  ...motionFx.ENTRANCES,
 });
 
 /*
@@ -77,6 +80,7 @@ const EXIT_ANIMATIONS = Object.freeze({
   slideD: 'st-slide-d-out',
   zoom:   'st-zoom-out',
   wipe:   'st-wipe-out',
+  ...motionFx.EXITS,
 });
 
 const EASINGS = Object.freeze({
@@ -85,6 +89,7 @@ const EASINGS = Object.freeze({
   'ease-in-out': 'ease-in-out',
   'linear': 'linear',
   'soft': 'cubic-bezier(.2,.8,.2,1)',
+  ...motionFx.EASINGS,
 });
 
 /*
@@ -156,6 +161,8 @@ const KINDS = Object.freeze({
    * glyphs is false: it draws no text of its own, so it needs no @font-face.
    */
   lettering: { text: true,  glyphs: false, live: null,        config: true  },
+  // A line through the numbers in its field (lib/slide-trend.js). It shows no characters.
+  trend:     { text: true,  glyphs: false, live: null,        config: true  },
 });
 
 const clamp = (v, lo, hi, dflt) => {
@@ -413,6 +420,8 @@ function kindConfig(kind, src) {
         target: instant(src.target),
         locale: src.locale === undefined || src.locale === null ? null : matchOr(LOCALE_RE, src.locale, 32, ''),
       };
+    case 'trend':
+      return { wave: src.wave === true };
     case 'image':
       // Not marked `config` in KINDS: it has a sensible default, so the AI generator can still be
       // offered image elements without having to reason about it.
@@ -577,6 +586,9 @@ function normalizeSlide(raw) {
         lead: clamp(x.lead === null || x.lead === '' ? undefined : x.lead, 0, 30, 0),
         easing: Object.prototype.hasOwnProperty.call(EASINGS, x.easing) ? x.easing : 'ease-in',
       } : null,
+      // Only when set, so an element without them is stored and rendered as before (lib/slide-motion.js).
+      ...(motionFx.normalizeTextFx(src.text_fx, kind) ? { textFx: motionFx.normalizeTextFx(src.text_fx, kind) } : {}),
+      ...((kind === 'image' || kind === 'video') && motionFx.normalizeDrift(src.drift) ? { drift: src.drift } : {}),
     };
   });
 
@@ -643,6 +655,7 @@ function normalizeSlide(raw) {
     // #940: the background photo from a data source field, as contentDs above. Only when set.
     ...(dsImages.normalizeBinding(tplIn.background_ds) ? { backgroundDs: dsImages.normalizeBinding(tplIn.background_ds) } : {}),
     backgroundDim: clamp(tplIn.background_dim, 0, 1, 0),
+    ...(motionFx.normalizeDrift(tplIn.background_drift) ? { backgroundDrift: tplIn.background_drift } : {}),
     /*
      * ⚠️ CARRIED, NEVER PLAYED HERE. NEITHER TRACK IS RENDERED INTO THE SLIDE DOCUMENT.
      *
@@ -687,7 +700,7 @@ function normalizeSlide(raw) {
  */
 function settleTime(slide) {
   return (slide.elements || []).reduce(
-    (max, e) => (e.motion ? Math.max(max, e.motion.delay + e.motion.duration) : max), 0);
+    (max, e) => Math.max(max, motionFx.entranceEnd(e)), 0);
 }
 
 /**
@@ -702,8 +715,7 @@ function settleTime(slide) {
 function exitFitTime(slide) {
   return (slide.elements || []).reduce((max, e) => {
     if (!e.exit) return max;
-    const inEnd = e.motion ? e.motion.delay + e.motion.duration : 0;
-    return Math.max(max, inEnd + e.exit.duration + e.exit.lead);
+    return Math.max(max, motionFx.entranceEnd(e) + e.exit.duration + e.exit.lead);
   }, 0);
 }
 
@@ -1698,8 +1710,9 @@ function renderSlideHtml(rawConfig, opts = {}) {
       // Only the non-default is emitted, so every slide authored before this renders byte for byte
       // as it did — a layout change nobody asked for is a worse bug than a missing option.
       const fitCls = e.cfg.fit === 'contain' ? ' class="fit"' : '';
+      const drift = e.drift ? ` style="${motionFx.driftCss(e.drift)}"` : '';
       const inner = url
-        ? `<img${fitCls}${cidAttr(url, e.contentId)} src="${escapeHtml(url)}" alt="">`
+        ? `<img${fitCls}${drift}${cidAttr(url, e.contentId)} src="${escapeHtml(url)}" alt="">`
         // A slide whose photo is missing says so, quietly, rather than leaving a hole an operator
         // has to guess at. It is deliberately unobtrusive: on a wall this is better than a red box.
         : `<div class="ph"></div>`;
@@ -1724,9 +1737,10 @@ function renderSlideHtml(rawConfig, opts = {}) {
       const url = videoBudget > 0 ? resolveImage(e.contentId) : null;
       if (url) videoBudget -= 1;
       const fitCls = e.cfg.fit === 'contain' ? ' class="fit"' : '';
+      const drift = e.drift ? ` style="${motionFx.driftCss(e.drift)}"` : '';
       const posterUrl = url ? resolvePoster(e.contentId) : null;
       const inner = url
-        ? `<video${fitCls}${cidAttr(url, e.contentId)} autoplay muted loop playsinline hwz="off"`
+        ? `<video${fitCls}${drift}${cidAttr(url, e.contentId)} autoplay muted loop playsinline hwz="off"`
           + `${posterUrl ? ` poster="${escapeHtml(posterUrl)}"` : ''} src="${escapeHtml(url)}"></video>`
         : `<div class="ph"></div>`;
       return `<div class="e" style="${css.filter(Boolean).join(';')}">${inner}</div>`;
@@ -1767,6 +1781,14 @@ function renderSlideHtml(rawConfig, opts = {}) {
         ? `<img class="fit"${cidAttr(url, e.contentId)} src="${escapeHtml(url)}" alt="${words}">`
         : `<div class="ph"></div>`;
       return `<div class="e" style="${css.filter(Boolean).join(';')}">${inner}</div>`;
+    }
+
+    if (e.kind === 'trend') {
+      const [aw, ah] = String(slide.aspect || '16:9').split(':').map(Number);
+      const svg = trendLib.trendSvg(fields[e.slot], e.w, (e.h == null ? 10 : e.h) * (ah > 0 && aw > 0 ? ah / aw : 9 / 16), s.color, e.cfg.wave);
+      if (e.h == null) css.push('height:10%');
+      // security-ok(server-html-interp): css holds normalizeSlide values (clamped numbers, validated colour); svg is trendSvg's own markup, built from parsed numbers and an escaped colour
+      return `<div class="e" style="${css.filter(Boolean).join(';')}">${svg || '<div class="ph"></div>'}</div>`;
     }
 
     if (e.kind === 'qr') {
@@ -1856,11 +1878,15 @@ function renderSlideHtml(rawConfig, opts = {}) {
         html = html.replace(/^<div /, () => `<div data-st-tap="${escapeHtml(tap.action)}"${to ? ` data-st-to="${escapeHtml(to)}"` : ''} tabindex="0" role="button" `);
       }
     }
+    const fx = slide.elements[i].textFx;
+    if (fx) {
+      // security-ok(server-html-interp): one of slide-motion.TEXT_FX's fixed words and a clamped number
+      html = html.replace(/^<div /, () => `<div data-st-fx="${fx.type}" data-st-fs="${fx.spread}" `);
+    }
     const x = slide.elements[i].exit;
     if (!x) return html;
-    const m = slide.elements[i].motion;
     const attr = `data-st-x="${EXIT_ANIMATIONS[x.animation]}" data-st-xd="${x.duration}" data-st-xl="${x.lead}"`
-      + ` data-st-xe="${escapeHtml(EASINGS[x.easing])}" data-st-xi="${m ? m.delay + m.duration : 0}"`;
+      + ` data-st-xe="${escapeHtml(EASINGS[x.easing])}" data-st-xi="${motionFx.entranceEnd(slide.elements[i])}"`;
     // security-ok(server-html-interp): attr is built from normalizeSlide's output only: a name from the fixed EXIT_ANIMATIONS map, clamped numbers, and an escapeHtml'd easing
     return html.replace(/^<div /, () => `<div ${attr} `);
   }).join('\n    ');
@@ -1940,11 +1966,12 @@ function renderSlideHtml(rawConfig, opts = {}) {
    * which st-bridge.js:482 says was left alone because changing z-order globally risks hiding video
    * entirely on players that currently work. Every other platform ignores an unknown attribute.
    */
+  const bgDrift = motionFx.driftCss(slide.backgroundDrift);
   const bgLayers = (bgVideoUrl
-    ? `<video class="bg"${cidAttr(bgVideoUrl, slide.backgroundVideoContentId)} autoplay muted loop playsinline hwz="off"`
+    ? `<video class="bg"${bgDrift ? ` style="${escapeHtml(bgDrift)}"` : ''}${cidAttr(bgVideoUrl, slide.backgroundVideoContentId)} autoplay muted loop playsinline hwz="off"`
       + `${bgPosterUrl ? ` poster="${escapeHtml(bgPosterUrl)}"` : ''}`
       + ` src="${escapeHtml(bgVideoUrl)}"></video>`
-    : bgUrl ? `<div class="bg"${cidAttr(bgUrl, slide.backgroundContentId)} style="background-image:url(${escapeHtml(cssUrl(bgUrl))})"></div>` : '')
+    : bgUrl ? `<div class="bg"${cidAttr(bgUrl, slide.backgroundContentId)} style="background-image:url(${escapeHtml(cssUrl(bgUrl))})${bgDrift ? `;${escapeHtml(bgDrift)}` : ''}"></div>` : '')
     + ((bgUrl || bgVideoUrl) && slide.backgroundDim > 0
       ? `<div class="scrim" style="background:rgba(0,0,0,${slide.backgroundDim})"></div>` : '');
 
@@ -2033,11 +2060,11 @@ function renderSlideHtml(rawConfig, opts = {}) {
   @keyframes st-slide-u-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateY(-26%) } }
   @keyframes st-slide-d-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateY(26%) } }
   @keyframes st-zoom-out    { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:scale(.86) } }
-  @keyframes st-wipe-out    { from { clip-path:inset(0 0 0 0) }            to { clip-path:inset(0 0 0 100%) } }` : ''}
+  @keyframes st-wipe-out    { from { clip-path:inset(0 0 0 0) }            to { clip-path:inset(0 0 0 100%) } }` : ''}${motionFx.keyframesCss(slide)}
 </style>${
   // Only a slide with something to hold: an entrance, an exit or a clip, and still in the head, so
   // it sees every clip the parser adds. Every other slide renders byte for byte as before.
-  bgVideoUrl || slide.elements.some((e) => e.motion || e.exit || e.kind === 'video') ? HOLD_SCRIPT : ''}</head>
+  bgVideoUrl || slide.backgroundDrift || slide.elements.some((e) => e.motion || e.exit || e.textFx || e.drift || e.kind === 'video' || e.kind === 'trend') ? HOLD_SCRIPT : ''}</head>
 <body${hasTap && interactive
     // security-ok(server-html-interp): a whole number of seconds from slide-tap.normalizeInteractive
     ? ` data-st-idle="${Number(interactive.idle_sec) || 0}"` : ''}${hasTap && opts.language
@@ -2054,6 +2081,8 @@ function renderSlideHtml(rawConfig, opts = {}) {
     ${body}
 </div>${fitScript}${slide.elements.some((e) => KINDS[e.kind].live) ? LIVE_SCRIPT : ''}${
   /data-st-cid=/.test(body) || /data-st-cid=/.test(bgLayers) ? MEDIA_SCRIPT : ''}${
+  slide.elements.some((e) => e.textFx) ? motionFx.FX_SCRIPT : ''}${
+  slide.elements.some((e) => e.kind === 'trend' && e.cfg.wave) ? trendLib.WAVE_SCRIPT : ''}${
   slide.elements.some((e) => e.exit) ? EXIT_SCRIPT : ''}${
   faces || customFaces ? FONT_SCRIPT : ''}${
   fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}${

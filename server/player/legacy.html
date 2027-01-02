@@ -3299,6 +3299,24 @@ function offerSlideUnmute(item) {
   };
   document.body.appendChild(ov);
 }
+function syncSlideBed(el, at) {
+  if (typeof at !== "number" || !(at >= 0)) return;
+  const since = Date.now();
+  const align = () => {
+    const d = el.duration;
+    if (!(d > 0) || !isFinite(d)) return;
+    const want = (at + (Date.now() - since) / 1e3) % d;
+    const off = Math.abs(el.currentTime - want);
+    if (Math.min(off, d - off) > 0.25) {
+      try {
+        el.currentTime = want;
+      } catch (e) {
+      }
+    }
+  };
+  if (el.readyState >= 1) align();
+  else el.addEventListener("loadedmetadata", align, { once: true });
+}
 function applySlideAudio(item) {
   const a = item && item.audio || {};
   stopSlideVo();
@@ -3342,6 +3360,7 @@ function applySlideAudio(item) {
   } catch (e) {
   }
   bedEl.muted = applyMuteWanted(item);
+  syncSlideBed(bedEl, a.music_at);
 }
 function applyMute(item) {
   if (item !== void 0) activeMuteItem = item;

@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { EASING_CSS, TREND_STROKE, motionCss, entranceEnd, playTextFx, trendPath } from '../slide-motion.js';
 import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken } from '../components/ai-live-build.js';
 import { esc, canWrite } from '../utils.js';
 import { isPageReadonlyNow } from '../lib/hidden-pages.js';
@@ -41,17 +42,35 @@ const ANIMS = {
   none: 'slides.motion.anim_none', fade: 'slides.motion.anim_fade', slideL: 'slides.motion.anim_slide_l',
   slideR: 'slides.motion.anim_slide_r', slideU: 'slides.motion.anim_rise', slideD: 'slides.motion.anim_drop',
   zoom: 'slides.motion.anim_zoom', wipe: 'slides.motion.anim_wipe',
+  flyL: 'slides.motion.fly_l', flyR: 'slides.motion.fly_r', flyU: 'slides.motion.fly_u', flyD: 'slides.motion.fly_d',
+  spin: 'slides.motion.spin', flip: 'slides.motion.flip', pop: 'slides.motion.pop',
+  iris: 'slides.motion.iris', sweep: 'slides.motion.sweep',
 };
 // Exits: the same keys as the entrances (lib/slide-render.js EXIT_ANIMATIONS), labelled as exits.
 const EXITS = {
   none: 'slides.motion.anim_none', fade: 'slides.motion.exit_fade', slideL: 'slides.motion.exit_slide_l',
   slideR: 'slides.motion.exit_slide_r', slideU: 'slides.motion.exit_rise', slideD: 'slides.motion.exit_drop',
   zoom: 'slides.motion.exit_zoom', wipe: 'slides.motion.exit_wipe',
+  flyL: 'slides.motion.fly_l', flyR: 'slides.motion.fly_r', flyU: 'slides.motion.fly_u', flyD: 'slides.motion.fly_d',
+  spin: 'slides.motion.spin', flip: 'slides.motion.flip', pop: 'slides.motion.pop',
+  iris: 'slides.motion.iris', sweep: 'slides.motion.sweep',
 };
 const EASES = {
   'ease-out': 'slides.motion.ease_out', soft: 'slides.motion.ease_soft',
   linear: 'slides.motion.ease_linear', 'ease-in': 'slides.motion.ease_in',
+  swoosh: 'slides.motion.ease_swoosh', overshoot: 'slides.motion.ease_overshoot',
 };
+// How text arrives, and the slow camera move on a photo or clip (server lib/slide-motion.js).
+const TEXT_FX = {
+  none: 'slides.motion.text_whole', letters: 'slides.motion.text_letters',
+  words: 'slides.motion.text_words', count: 'slides.motion.text_count',
+  wheel: 'slides.motion.text_wheel',
+};
+const DRIFTS = {
+  none: 'slides.motion.anim_none', in: 'slides.motion.drift_in', out: 'slides.motion.drift_out',
+  left: 'slides.motion.drift_left', right: 'slides.motion.drift_right',
+};
+const FX_KINDS = ['head', 'body', 'stat'];
 /*
  * ⚠️ FETCHED, NOT DUPLICATED. The bundled families live in server/lib/slide-fonts.js next to the
  * files themselves, and the editor asks for the list. A hardcoded copy here would drift the moment
@@ -73,12 +92,14 @@ const KINDS = {
   countdown: { icon: '◔', label: 'Countdown', size: 9, weight: 700 },
   qr: { icon: '▦', label: 'QR code', size: 0, weight: 400 },
   lettering: { icon: '✒', label: 'Lettering', size: 0, weight: 400 },
+  trend: { icon: '∿', label: 'Trend line', size: 0, weight: 400 },
 };
 // The label each kind shows, as a literal i18n key per kind (KINDS keeps the English name).
 const KIND_LABEL_KEYS = {
   head: 'slides.kind.head', body: 'slides.kind.body', stat: 'slides.kind.stat', image: 'slides.kind.image',
   video: 'slides.kind.video', rule: 'slides.kind.rule', box: 'slides.kind.box', clock: 'slides.kind.clock',
   date: 'slides.kind.date', countdown: 'slides.kind.countdown', qr: 'slides.kind.qr', lettering: 'slides.kind.lettering',
+  trend: 'slides.kind.trend',
 };
 const kindLabel = (kind) => (KIND_LABEL_KEYS[kind] ? t(KIND_LABEL_KEYS[kind]) : (KINDS[kind] ? KINDS[kind].label : kind));
 
@@ -94,7 +115,7 @@ const kindLabel = (kind) => (KIND_LABEL_KEYS[kind] ? t(KIND_LABEL_KEYS[kind]) : 
  * the bug the renderer's KINDS comment describes, and it looks correct in this editor either way —
  * the machine authoring the slide has the fonts installed.
  */
-const TEXT_KINDS = ['head', 'body', 'stat', 'countdown', 'qr', 'lettering'];
+const TEXT_KINDS = ['head', 'body', 'stat', 'countdown', 'qr', 'lettering', 'trend'];
 const GLYPH_KINDS = ['head', 'body', 'stat', 'clock', 'date', 'countdown'];
 const LIVE_KINDS = ['clock', 'date', 'countdown'];
 
@@ -544,11 +565,14 @@ function newElement(kind) {
       // A QR must stay square or it does not scan; the renderer letterboxes the SVG inside the box,
       // so an equal-ish w/h is what makes the code as large as the space allows.
       ...(kind === 'qr' ? { h: 32 } : {}),
+      ...(kind === 'trend' ? { h: 20 } : {}),
       ...(kind === 'image' || kind === 'video' || kind === 'box' ? { h: 30 } : {}),
     },
     style: { color: '#FFFFFF', font: 'sans', size_cqw: k.size || 3, weight: k.weight, align: 'left', opacity: 1, radius_cqw: 0 },
-    motion: { animation: 'slideU', delay: 0.2, duration: 0.55, easing: 'ease-out' },
+    motion: kind === 'trend' ? { animation: 'wipe', delay: 0.2, duration: 1.2, easing: 'ease-out' }
+      : { animation: 'slideU', delay: 0.2, duration: 0.55, easing: 'ease-out' },
     content_id: null,
+    ...(kind === 'trend' ? { wave: true } : {}),
     ...(kind === 'clock' ? { clock_format: '24', tz: '', locale: '' } : {}),
     ...(kind === 'date' ? { date_format: 'long', tz: '', locale: '' } : {}),
     // Default target a week out: a countdown to "now" reads as expired the moment it is added, and
@@ -1095,6 +1119,10 @@ function renderEditor(container) {
             ${esc(t('slides.deck_music_level'))}
             <input type="range" id="deckMusicVol" min="0" max="1" step="0.05" style="width:80px">
           </label>
+          <label id="deckMusicSyncWrap" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
+            <input type="checkbox" id="deckMusicSync">
+            ${esc(t('slides.deck_music_sync'))}
+          </label>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)">
             ${esc(t('slides.editor.shape'))}
             <select id="aspectSel" class="input" style="margin:0;padding:3px 6px;font-size:12px">
@@ -1245,13 +1273,17 @@ function renderEditor(container) {
   container.querySelector('#deckMusic').addEventListener('change', (e) => {
     state.deck.doc.music = e.target.value || null;
     // A bed nobody set a level for should not arrive at full volume under a voice.
-    if (!e.target.value) state.deck.doc.music_volume = undefined;
+    if (!e.target.value) { state.deck.doc.music_volume = undefined; state.deck.doc.music_sync = undefined; }
     else if (state.deck.doc.music_volume == null) state.deck.doc.music_volume = 0.4;
     touch(container);
     paintAll(container);
   });
   container.querySelector('#deckMusicVol').addEventListener('input', (e) => {
     state.deck.doc.music_volume = Number(e.target.value);
+    touch(container);
+  });
+  container.querySelector('#deckMusicSync').addEventListener('change', (e) => {
+    state.deck.doc.music_sync = e.target.checked || undefined;
     touch(container);
   });
   container.querySelector('#aiGenBtn').addEventListener('click', () => aiGenerate(container));
@@ -1309,6 +1341,7 @@ function renderEditor(container) {
     warnIfLarge(before, before + 1);
     if (TEXT_KINDS.includes(e.kind)) {
       s.fields[e.slot] = e.kind === 'qr' ? 'https://screentinker.com'
+        : e.kind === 'trend' ? '12, 15, 14, 18, 17, 21, 24'
         : e.kind === 'countdown' ? t('slides.editor.countdown_default')
         : kindLabel(e.kind);
     }
@@ -1534,6 +1567,21 @@ function touchValue(container) {
  * lib/slide-deck.js now means a stored colour is always hex, and the escape here is the second lock
  * on the same door — decks saved before that fix still exist.
  */
+/* The line as the renderer draws it (server lib/slide-trend.js). Built with DOM calls: the numbers are user data. */
+function paintTrend(d, e, text) {
+  const [aw, ah] = aspectParts(), bx = boxOf(e), h = ((bx.h == null ? 10 : bx.h) * ah) / aw;
+  const path = trendPath(resolveInterpolatedText(text), bx.w, h, e.wave === true);
+  if (bx.h == null) d.style.height = '10%';
+  if (!path) { d.style.outline = '1px dashed rgba(255,255,255,.22)'; return; }
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  const set = (n, o) => Object.entries(o).forEach(([k, v]) => n.setAttribute(k, v));
+  set(svg, { viewBox: `0 0 ${bx.w} ${h}`, preserveAspectRatio: 'none', style: 'width:100%;height:100%;display:block;overflow:visible' });
+  set(p, { d: path, fill: 'none', stroke: (e.style && e.style.color) || '#FFFFFF', 'stroke-width': TREND_STROKE, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  if (e.wave === true) p.setAttribute('data-st-wave', '1');
+  svg.append(p);
+  d.replaceChildren(svg);
+}
+
 function styleFor(e) {
   const s = e.style || {};
   const bx = boxOf(e);
@@ -1738,6 +1786,7 @@ function renderStage(container) {
   // every value edit, re-fired the entrance — so on any slide but the one you opened on, elements
   // were mid-flight (opacity 0, offset) and could not be grabbed until the animation settled. Like
   // PowerPoint's editor: the canvas shows the settled slide and only previews motion on request.
+  stopTextFx();
   stage.classList.remove('playing');
   stage.style.aspectRatio = aspectCss();      // the shape this deck is authored for
   /*
@@ -1786,6 +1835,10 @@ function renderStage(container) {
     const vol = container.querySelector('#deckMusicVol');
     if (volWrap) volWrap.style.display = cur ? 'flex' : 'none';
     if (vol) vol.value = state.deck.doc.music_volume == null ? 0.4 : state.deck.doc.music_volume;
+    const syncWrap = container.querySelector('#deckMusicSyncWrap');
+    const sync = container.querySelector('#deckMusicSync');
+    if (syncWrap) syncWrap.style.display = cur ? 'flex' : 'none';
+    if (sync) sync.checked = state.deck.doc.music_sync === true;
   }
   stage.style.background = slideBackdrop(s);
   stage.innerHTML = '';
@@ -1814,6 +1867,7 @@ function renderStage(container) {
       bg = document.createElement('div');
       bg.style.cssText = `position:absolute;inset:0;background-size:cover;background-position:center;background-image:url(${esc(bgUrl)})`;
     }
+    if (s.template.background_drift) bg.dataset.drift = s.template.background_drift;
     stage.appendChild(bg);
     const d = s.template.background_dim == null ? 0 : s.template.background_dim;
     if (d > 0) {
@@ -1832,10 +1886,12 @@ function renderStage(container) {
       d.dataset.anim = e.motion.animation;
       d.style.setProperty('--dur', `${e.motion.duration}s`);
       d.style.setProperty('--delay', `${e.motion.delay}s`);
+      d.style.setProperty('--ease', EASING_CSS[e.motion.easing] || 'ease-out');
     }
     if (hasExit(e)) {
       d.dataset.exit = e.exit.animation;
       d.style.setProperty('--xdur', `${e.exit.duration}s`);
+      d.style.setProperty('--xease', EASING_CSS[e.exit.easing] || 'ease-in');
     }
     if (e.kind === 'image') {
       const url = elementImageUrl(e);
@@ -1884,6 +1940,8 @@ function renderStage(container) {
         if (!words) { ph.style.opacity = '0.45'; ph.textContent = kindLabel('lettering'); } else ph.textContent = words;
         d.replaceChildren(ph);
       }
+    } else if (e.kind === 'trend') {
+      paintTrend(d, e, s.fields[e.slot] || '');
     } else if (e.kind === 'qr') {
       d.style.overflow = 'hidden';
       paintQr(d, e, s.fields[e.slot] || '');
@@ -1895,6 +1953,7 @@ function renderStage(container) {
     } else if (TEXT_KINDS.includes(e.kind)) {
       paintBoundText(d, s.fields[e.slot] || '');
     }
+    if (e.drift) { const pic = d.querySelector('img, video'); if (pic) pic.dataset.drift = e.drift; }
     paintVisibility(d, e);
     stage.appendChild(d);
   });
@@ -2726,7 +2785,7 @@ function ensureKeyframes() {
   st.id = 'stKeyframes';
   st.textContent = `
     #stage.playing > div[data-anim] { animation-name:var(--kf); animation-duration:var(--dur);
-      animation-delay:var(--delay); animation-fill-mode:both; animation-timing-function:ease-out; }
+      animation-delay:var(--delay); animation-fill-mode:both; animation-timing-function:var(--ease,ease-out); }
     #stage.playing > div[data-anim="fade"]   { --kf:st-fade }
     #stage.playing > div[data-anim="slideL"] { --kf:st-slide-l }
     #stage.playing > div[data-anim="slideR"] { --kf:st-slide-r }
@@ -2742,7 +2801,7 @@ function ensureKeyframes() {
     @keyframes st-zoom    { from{opacity:0;transform:scale(.86)}       to{opacity:1;transform:none} }
     @keyframes st-wipe    { from{clip-path:inset(0 100% 0 0)}          to{clip-path:inset(0 0 0 0)} }
     #stage.exiting > div[data-exit] { animation-name:var(--xkf); animation-duration:var(--xdur);
-      animation-delay:0s; animation-fill-mode:both; animation-timing-function:ease-in; }
+      animation-delay:0s; animation-fill-mode:both; animation-timing-function:var(--xease,ease-in); }
     #stage.exiting > div[data-exit="fade"]   { --xkf:st-fade-out }
     #stage.exiting > div[data-exit="slideL"] { --xkf:st-slide-l-out }
     #stage.exiting > div[data-exit="slideR"] { --xkf:st-slide-r-out }
@@ -2756,7 +2815,7 @@ function ensureKeyframes() {
     @keyframes st-slide-u-out { from{opacity:1;transform:none} to{opacity:0;transform:translateY(-26%)} }
     @keyframes st-slide-d-out { from{opacity:1;transform:none} to{opacity:0;transform:translateY(26%)} }
     @keyframes st-zoom-out    { from{opacity:1;transform:none} to{opacity:0;transform:scale(.86)} }
-    @keyframes st-wipe-out    { from{clip-path:inset(0 0 0 0)}            to{clip-path:inset(0 0 0 100%)} }`;
+    @keyframes st-wipe-out    { from{clip-path:inset(0 0 0 0)}            to{clip-path:inset(0 0 0 100%)} }${motionCss()}`;
   document.head.appendChild(st);
 }
 
@@ -2779,27 +2838,28 @@ function playExit() {
 }
 
 function hasExit(e) { return !!(e && e.exit && e.exit.animation && e.exit.animation !== 'none'); }
-function entranceEnd(e) {
-  return e && e.motion && e.motion.animation !== 'none' ? e.motion.delay + e.motion.duration : 0;
-}
 /* The server's exitFitTime (lib/slide-render.js): entrance landed, exit over `lead` before the end. */
 function exitFitOf(s) {
   return elementsOf(s).reduce((m, e) =>
     (hasExit(e) ? Math.max(m, entranceEnd(e) + e.exit.duration + e.exit.lead) : m), 0);
 }
 
+let stopText = null;
+function stopTextFx() { if (stopText) { stopText(); stopText = null; } }
 function play() {
   const stage = document.getElementById('stage');
   if (!stage) return;
+  stopTextFx();
   stage.classList.remove('exiting');
   stage.classList.remove('playing');
   void stage.offsetWidth;                     // reflow, so the animation restarts
   stage.classList.add('playing');
+  const s = slide();
+  if (s) stopText = playTextFx(stage, elementsOf(s));
 }
 
 function settleOf(s) {
-  return elementsOf(s).reduce((m, e) =>
-    (e.motion && e.motion.animation !== 'none' ? Math.max(m, e.motion.delay + e.motion.duration) : m), 0);
+  return elementsOf(s).reduce((m, e) => Math.max(m, entranceEnd(e)), 0);
 }
 
 /* ============================================================ filmstrip */
@@ -2816,7 +2876,7 @@ function renderStrip(container) {
           // A thumbnail shows what the slide shows: a clock reads as a clock, and a QR is a shape
           // rather than the raw URL behind it, which at 124px is unreadable noise either way.
           LIVE_KINDS.includes(e.kind) ? esc(liveText(e, Date.now()) || resolveInterpolatedText(s.fields[e.slot] || ''))
-            : e.kind === 'qr' ? ''
+            : e.kind === 'qr' || e.kind === 'trend' ? ''
             : TEXT_KINDS.includes(e.kind) ? esc(resolveInterpolatedText(s.fields[e.slot] || '')) : ''}</div>`).join('')}
       </div>
       <div style="display:flex;gap:6px;padding:4px 6px;border-top:1px solid var(--border)">
@@ -3042,7 +3102,10 @@ function renderProps(container) {
            ${(bgId || bgDs || bgVid) ? `<div class="sl-row"><label for="sDim">${esc(t('slides.slide.dim'))}</label>
              <div class="sl-slide"><input type="range" id="sDim" min="0" max="0.9" step="0.05" value="${dim}">
                <input type="number" class="sl-num" id="sDimn" min="0" max="0.9" step="0.05" value="${dim.toFixed(2)}"></div></div>
-             <p class="sl-note">${esc(t('slides.slide.dim_note'))}</p>` : ''}
+             <p class="sl-note">${esc(t('slides.slide.dim_note'))}</p>
+           <div class="sl-row"><label for="sDrift">${esc(t('slides.motion.drift'))}</label>
+             <select class="input" id="sDrift">${Object.entries(DRIFTS).map(([k, key]) =>
+               `<option value="${k}" ${k === (s.template.background_drift || 'none') ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>` : ''}
            ${slideIsTransparent(s) ? '' : `<p class="sl-note">${esc(t('slides.slide.colour_note'))}</p>`}
          </div>`
       + `<div class="sl-group" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -3120,6 +3183,11 @@ function renderProps(container) {
     bindSlidePair('sVoVol', (v) => { s.template.audio.vo_volume = v; }, 2);
     bindSlidePair('sDwell', (v) => { s.dwell_sec = Math.round(v); }, 0);
     bindSlidePair('sDim', (v) => { s.template.background_dim = v; }, 2);
+    const sDrift = host.querySelector('#sDrift');
+    if (sDrift) sDrift.onchange = (ev) => {
+      if (ev.target.value === 'none') delete s.template.background_drift; else s.template.background_drift = ev.target.value;
+      state.dirty = true; paintAll(container); play();
+    };
     host.querySelector('#dupSlide').onclick = () => duplicateSlideAt(container, state.si);
     host.querySelector('#delSlide').onclick = () => deleteSlideAt(container, state.si);
     return;
@@ -3189,7 +3257,7 @@ function renderProps(container) {
          * list the Data Sources page shows. A fixed calendar list offered status / next_title for
          * a Sheet or a Weather source, which have no such keys, and the tag then showed nothing.
          */
-        ? row(esc(t('slides.text')), `<div style="min-width:0">
+        ? row(esc(t(e.kind === 'trend' ? 'slides.trend.numbers' : 'slides.text')), `<div style="min-width:0">
             <textarea class="input" id="pText" rows="3" style="resize:vertical;width:100%">${esc(s.fields[e.slot] || '')}</textarea>
             ${DATA_SOURCES_LIST && DATA_SOURCES_LIST.length > 0 ? `
               <select class="input" id="pDsVarPicker" style="font-size:11px;padding:3px 6px;margin:6px 0 0;width:100%">
@@ -3202,6 +3270,9 @@ function renderProps(container) {
                 }).join('')}
               </select>
             ` : ''}</div>`)
+          + (e.kind === 'trend' ? `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.trend.note'))}</p>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+              <input type="checkbox" id="pWave" style="margin:0"${e.wave === true ? ' checked' : ''}> ${esc(t('slides.trend.wave'))}</label>` : '')
         : e.kind === 'image'
           ? row(esc(t('slides.ds_image.source')), `<select class="input" id="pImgSrc">
                  <option value="library" ${e.content_ds ? '' : 'selected'}>${esc(t('slides.ds_image.library'))}</option>
@@ -3269,6 +3340,8 @@ function renderProps(container) {
       if (el) el.onchange = (ev) => { apply(ev.target.value); touchValue(container); };
       return el;
     };
+    const wave = host.querySelector('#pWave');
+    if (wave) wave.onchange = () => { e.wave = wave.checked; state.dirty = true; paintAll(container); if (e.wave) play(); };
     bindCfg('#pQrEc', (v) => { e.qr_ec = v; });
     // A tracked link fills the encoded text with its short address (views/qr-codes.js).
     /*
@@ -3576,6 +3649,9 @@ function renderProps(container) {
   // follows a length overridden in a playlist. Off unless chosen.
   const x = e.exit || { animation: 'none', lead: 0, duration: 0.5, easing: 'ease-in' };
   const noExit = !hasExit(e);
+  const fx = e.text_fx || { type: 'none', spread: 0.5 };
+  const optsM = (map, cur) => Object.entries(map).map(([k, key]) =>
+    `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(t(key))}</option>`).join('');
 
   // security-ok(dom-html-sink): labels and option texts are esc(t()), option values are ANIMS/EASES' fixed keys, delay and duration are numbers
   host.innerHTML =
@@ -3590,6 +3666,15 @@ function renderProps(container) {
           + `<div class="sl-row"><label for="mEase">${esc(t('slides.motion.easing'))}</label>
                <select class="input" id="mEase">${Object.entries(EASES).map(([k, key]) =>
                  `<option value="${k}" ${k === m.easing ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>`))
+    + (FX_KINDS.includes(e.kind) ? grpM(esc(t('slides.motion.text_fx')),
+      `<div class="sl-row"><label for="mText">${esc(t('slides.motion.effect'))}</label>
+         <select class="input" id="mText">${optsM(TEXT_FX, fx.type)}</select></div>`
+      + (fx.type === 'none' ? '' : pairM(esc(t('slides.motion.duration')), 'mSpread', 0.1, 10, 0.05, fx.spread, 2))
+      + (none && (fx.type === 'letters' || fx.type === 'words')
+        ? `<p class="sl-note">${esc(t('slides.motion.text_needs_entrance'))}</p>` : '')) : '')
+    + (e.kind === 'image' || e.kind === 'video' ? grpM(esc(t('slides.motion.drift')),
+      `<div class="sl-row"><label for="mDrift">${esc(t('slides.motion.effect'))}</label>
+         <select class="input" id="mDrift">${optsM(DRIFTS, e.drift || 'none')}</select></div>`) : '')
     + grpM(esc(t('slides.motion.exit')),
       `<div class="sl-row"><label for="xAnim">${esc(t('slides.motion.effect'))}</label>
          <select class="input" id="xAnim">${Object.entries(EXITS).map(([k, key]) =>
@@ -3645,6 +3730,32 @@ function renderProps(container) {
   };
   bindMotion('mDelay', 'delay', 2);
   bindMotion('mDur', 'duration', 2);
+
+  const mText = host.querySelector('#mText');
+  if (mText) mText.onchange = (ev) => {
+    const type = ev.target.value;
+    if (type === 'none') delete e.text_fx;
+    else e.text_fx = { type, spread: { count: 1.2, wheel: 5 }[type] || (e.text_fx && ['letters', 'words'].includes(e.text_fx.type) ? e.text_fx.spread : 0.5) };
+    state.dirty = true; paintAll(container); play();
+  };
+  const sR = host.querySelector('#mSpread'), sN = host.querySelector('#mSpreadn');
+  if (sR && sN) {
+    const apply = (v, other) => {
+      const num = Math.min(10, Math.max(0.1, Number(v)));
+      if (!Number.isFinite(num) || !e.text_fx) return;
+      e.text_fx.spread = num;
+      other.value = other === sN ? num.toFixed(2) : num;
+      touchValue(container); renderMiniTimeline(container);
+    };
+    sR.oninput = () => apply(sR.value, sN);
+    sR.onchange = () => play();
+    sN.onchange = () => { apply(sN.value, sR); play(); };
+  }
+  const mDrift = host.querySelector('#mDrift');
+  if (mDrift) mDrift.onchange = (ev) => {
+    if (ev.target.value === 'none') delete e.drift; else e.drift = ev.target.value;
+    state.dirty = true; paintAll(container); play();
+  };
 
   host.querySelector('#xAnim').onchange = (ev) => {
     e.exit = ev.target.value === 'none' ? null : { ...x, animation: ev.target.value };
@@ -3739,8 +3850,7 @@ function renderMiniTimeline(container) {
   if (!host || !s) return;
 
   const els = elementsOf(s);
-  const endOf = (x) => (x.motion && x.motion.animation !== 'none'
-    ? x.motion.delay + x.motion.duration : 0);
+  const endOf = entranceEnd;
   const settle = els.reduce((mx, x) => Math.max(mx, endOf(x)), 0);
   const span = Math.max(s.dwell_sec, settle) * 1.02 || 1;
   const dwellPct = (s.dwell_sec / span) * 100;
@@ -3749,7 +3859,7 @@ function renderMiniTimeline(container) {
     const sel = i === state.ei;
     const anim = x.motion && x.motion.animation !== 'none';
     const left = anim ? (x.motion.delay / span) * 100 : 0;
-    const width = anim ? Math.max((x.motion.duration / span) * 100, 1) : 100;
+    const width = anim ? Math.max(((endOf(x) - x.motion.delay) / span) * 100, 1) : 100;
     const over = anim && endOf(x) > s.dwell_sec + 0.001;
     const bg = !anim ? 'var(--border)' : over ? 'var(--danger)' : (sel ? 'var(--primary)' : 'var(--text-muted)');
     return `<div style="position:relative;height:${sel ? 11 : 7}px;margin-bottom:3px;

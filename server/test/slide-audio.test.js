@@ -280,3 +280,37 @@ test('tizen resolves audio against the server, not the widget package', () => {
   assert.match(fn, /this\.getBase\(\)/, 'same resolver contentUrl uses');
   assert.match(fn, /\^https\?:/, 'an already-absolute URL is left alone');
 });
+
+test('a deck that keeps its music in time stamps where each slide starts in the song; others are unchanged', () => {
+  const { slideWidgetConfig } = require('../lib/slide-deck');
+  const doc = (extra) => normalizeDeck({ music: 'm1', slides: [5, 10, 8].map((dwell_sec, i) => ({ id: `s${i}`, dwell_sec, template: { elements: [] } })), ...extra });
+  const at = (d) => d.slides.map((s) => JSON.parse(slideWidgetConfig(d, s)).template.audio.music_at);
+  assert.deepEqual(at(doc({ music_sync: true })), [0, 5, 15]);
+  assert.deepEqual(at(doc({})), [undefined, undefined, undefined]);
+  assert.equal('music_sync' in doc({}), false, 'off is not stored');
+  assert.equal('music_sync' in doc({ music: null, music_sync: true }), false, 'nothing to keep in time without music');
+});
+
+test('web and tizen move the bed only when it is audibly off, and wrap a short song', () => {
+  const web = fs.readFileSync(path.join(__dirname, '..', 'player', 'index.html'), 'utf8');
+  const tizen = fs.readFileSync(path.join(__dirname, '..', '..', 'tizen', 'js', 'player.js'), 'utf8');
+  const webFn = new Function(web.match(/function syncSlideBed\(el, at\) \{[\s\S]*?\n    \}/)[0] + '; return syncSlideBed;')();
+  const tizenFn = new Function('return ' + tizen.match(/syncSlideBed = (function \(el, at\) \{[\s\S]*?\n\});/)[1])();
+  for (const fn of [webFn, tizenFn]) {
+    const run = (at, currentTime, duration = 115) => {
+      const el = { readyState: 1, currentTime, duration, addEventListener() {}, removeEventListener() {} };
+      fn(el, at);
+      return Math.round(el.currentTime * 10) / 10;
+    };
+    assert.equal(run(undefined, 3), 3, 'not asked: untouched');
+    assert.equal(run(40, 40.2), 40.2, 'in step: untouched');
+    assert.equal(run(15, 0), 15, 'started over mid-deck: moved');
+    assert.equal(run(0, 114.9), 114.9, 'either side of the loop point');
+    assert.equal(run(40, 0, 30), 10, 'a song shorter than the deck wraps');
+    let later;
+    const el = { readyState: 0, currentTime: 0, duration: NaN, addEventListener: (_n, f) => { later = f; }, removeEventListener() {} };
+    fn(el, 20);
+    el.duration = 115; el.readyState = 1; later();
+    assert.ok(el.currentTime >= 20 && el.currentTime < 21, 'a song still loading is moved once it can be');
+  }
+});
