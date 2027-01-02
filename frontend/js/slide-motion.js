@@ -18,6 +18,11 @@ const MOVES = {
   iris: ['st-iris', 'clip-path:circle(0 at 50% 50%)', 'clip-path:circle(75% at 50% 50%)'],
   sweep: ['st-sweep', 'clip-path:circle(0 at 100% 0)', 'clip-path:circle(150% at 100% 0)'],
 };
+// Right across the slide, in at one side and out at the other (--st-x: the element's left edge, in percent).
+const ACROSS = {
+  crossR: ['st-cross-r', 'transform:translateX(calc(-100% - var(--st-x,0) * 1cqw))', 'transform:translateX(calc((100 - var(--st-x,0)) * 1cqw))'],
+  crossL: ['st-cross-l', 'transform:translateX(calc((100 - var(--st-x,0)) * 1cqw))', 'transform:translateX(calc(-100% - var(--st-x,0) * 1cqw))'],
+};
 const EXIT_HIDDEN = {
   flyU: 'opacity:0; transform:translateY(-75cqh)',
   flyD: 'opacity:0; transform:translateY(75cqh)',
@@ -45,7 +50,10 @@ export function motionCss() {
   const drifts = Object.entries(DRIFTS).map(([k, [name, from, to]]) => `
     #stage.playing [data-drift="${k}"] { animation:${name} 24s linear infinite alternate }
     @keyframes ${name} { from { ${from} } to { ${to} } }`);
-  return moves.join('') + drifts.join('');
+  const across = Object.entries(ACROSS).map(([k, [name, from, to]]) => `
+    #stage.playing > div[data-anim="${k}"] { --kf:${name} }
+    @keyframes ${name} { from { ${from} } to { ${to} } }`);
+  return moves.join('') + drifts.join('') + across.join('');
 }
 
 /* The trend line, as lib/slide-trend.js draws it. w and h are in hundredths of the slide's width. */

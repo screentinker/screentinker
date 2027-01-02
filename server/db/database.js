@@ -266,6 +266,10 @@ const migrations = [
   // zone can sit inside one panel, span several, or cover the whole wall. NULL = the wall plays its
   // playlist across the whole player rect, exactly as before.
   "ALTER TABLE video_walls ADD COLUMN layout_id TEXT REFERENCES layouts(id) ON DELETE SET NULL",
+  // Slides and everything else on the wall play as one picture on a shared clock (lib/slide-wall.js). Off for every
+  // wall that exists; each screen's trim makes up for a TV that shows its picture late.
+  "ALTER TABLE video_walls ADD COLUMN slide_sync INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE video_wall_devices ADD COLUMN sync_trim_ms REAL NOT NULL DEFAULT 0",
   // Phase 2.2c: content_folders gets workspace_id. Phase 1 missed this table.
   "ALTER TABLE content_folders ADD COLUMN workspace_id TEXT REFERENCES workspaces(id)",
   "CREATE INDEX IF NOT EXISTS idx_content_folders_workspace ON content_folders(workspace_id)",

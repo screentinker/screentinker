@@ -177,7 +177,7 @@ function extractFn(src, name) {
 // wallZoneTarget against a stubbed clock: the exact function every panel runs.
 function targetAt(items, ms) {
   // eslint-disable-next-line no-new-func
-  const fn = new Function('syncedNow', 'scheduleAllows', 'LIVE_MIME', extractFn(PLAYER, 'wallZoneTarget') + '; return wallZoneTarget;')(
+  const fn = new Function('wallNow', 'scheduleAllows', 'LIVE_MIME', extractFn(PLAYER, 'wallZoneTarget') + '; return wallZoneTarget;')(
     () => ms, () => true, 'video/hls');
   return fn(items);
 }
@@ -273,5 +273,5 @@ test('a ONE-slot zone restarts its clip every pass: the loop cycle is part of a 
   const items = [{ mime_type: 'video/mp4', duration_sec: 30 }];
   assert.equal(targetAt(items, 30000 * 7 + 1000).cycle, 7);
   assert.equal(targetAt(items, 30000 * 8 + 1000).cycle, 8);
-  assert.match(extractFn(PLAYER, 'wallZoneTick'), /\(isClip \? '\|' \+ t\.cycle : ''\)/);
+  assert.match(extractFn(PLAYER, 'wallZoneKey'), /\(clip \|\| wallSlideItem\(item\) \? '\|' \+ t\.cycle : ''\)/);
 });

@@ -60,6 +60,22 @@ function normalizeAspect(a) {
 }
 
 /*
+ * Where the screens of the wall this deck is made for sit on its canvas, as fractions of it. Only the editor reads
+ * it (it draws their edges); what a wall shows is decided by the wall. Anything that is not a rectangle is dropped.
+ */
+const MAX_WALL_SCREENS = 4096;   // the largest wall, 64 x 64
+function normalizeWallScreens(v) {
+  if (!Array.isArray(v) || !v.length || v.length > MAX_WALL_SCREENS) return null;
+  const num = (n) => (typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100 ? n : null);
+  const out = [];
+  for (const r of v) {
+    const o = r && typeof r === 'object' ? { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) } : null;
+    if (o && o.x !== null && o.y !== null && o.w > 0 && o.h > 0) out.push(o);
+  }
+  return out.length ? out : null;
+}
+
+/*
  * The LED grid the editor draws over the canvas, so an operator designing for an LED strip or matrix
  * can see which LEDs a line of text lands on. EDITOR-ONLY, like the aspect: the embedded renderer
  * takes the panel's real size from its screen profile, never from here. Bounded like an LED profile
@@ -200,7 +216,9 @@ function normalizeDeck(raw) {
   // Opt-in, and only stored when on, so a deck without it keeps its exact stored and published shape.
   const music_sync = !!music && doc.music_sync === true;
 
-  return { slides, aspect, led_grid, music, music_volume, ...(music_sync ? { music_sync } : {}), ...(shapes ? { shapes } : {}) };
+  const wall_screens = normalizeWallScreens(doc.wall_screens);   // absent unless the deck was made for a wall
+
+  return { slides, aspect, led_grid, music, music_volume, ...(music_sync ? { music_sync } : {}), ...(wall_screens ? { wall_screens } : {}), ...(shapes ? { shapes } : {}) };
 }
 
 /*

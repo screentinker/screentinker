@@ -29,9 +29,10 @@ class SlidePageCache(
     private val dir: File,
     private val client: OkHttpClient = ContentCache.defaultClient(),
 ) {
-    /** [bundle]: an HTML bundle's page, only for the signature checks (trust/SignedPages); [widgetId] is then the content's id. */
-    data class Key(val widgetId: String, val rev: Long, val transparent: Boolean, val bundle: Boolean = false) {
-        val fileName: String get() = "${widgetId}_${rev}_${if (transparent) 1 else 0}$PAGE_SUFFIX"
+    /** [bundle]: an HTML bundle's page, only for the signature checks (trust/SignedPages); [widgetId] is then the content's id.
+     *  [wall]: a slide as a wall played as one TV asks for it (?wall=1), which is another page at the same rev. */
+    data class Key(val widgetId: String, val rev: Long, val transparent: Boolean, val bundle: Boolean = false, val wall: Boolean = false) {
+        val fileName: String get() = "${widgetId}_${rev}_${if (transparent) 1 else 0}${if (wall) "_w" else ""}$PAGE_SUFFIX"
     }
 
     private val fontDir = File(dir, "fonts")
@@ -201,7 +202,7 @@ class SlidePageCache(
         fun renderUrl(serverUrl: String, deviceId: String, key: Key): String =
             serverUrl.trimEnd('/') + (if (key.bundle) "/api/content/" + key.widgetId + "/bundle" else "/api/widgets/" + key.widgetId + "/render") +
                 (if (deviceId.isNotEmpty()) "?device=" + java.net.URLEncoder.encode(deviceId, "UTF-8").replace("+", "%20") else "?d=") +
-                "&rev=" + key.rev + (if (key.transparent) "&transparent=1" else "")
+                "&rev=" + key.rev + (if (key.transparent) "&transparent=1" else "") + (if (key.wall) "&wall=1" else "")
 
         /** The fonts a page names, as raw (still percent-encoded) paths under /fonts/, in order, once each. */
         fun fontPaths(html: String): List<String> =
@@ -214,7 +215,7 @@ class SlidePageCache(
             val id = RENDER_PATH_RE.matchEntire(req.rawPath ?: return null)?.groupValues?.get(1) ?: return null
             val q = query(req.rawQuery)
             val rev = q["rev"]?.toLongOrNull() ?: return null
-            return Key(id, rev, q["transparent"] == "1")
+            return Key(id, rev, q["transparent"] == "1", wall = q["wall"] == "1")
         }
 
         /** The same for an HTML bundle's page (`/api/content/<id>/bundle`), which only the signature checks take over. */

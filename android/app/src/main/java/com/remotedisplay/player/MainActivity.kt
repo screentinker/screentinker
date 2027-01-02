@@ -458,6 +458,9 @@ class MainActivity : AppCompatActivity() {
             syncedNow = { syncedNowMs() },
             report = { msg -> wsService?.sendLog("sync", "info", msg) },
             mayBeHeard = { !::mediaPlayer.isInitialized || mediaPlayer.mayBeHeard() },
+            wallNow = { wsService?.wallNowMs() ?: syncedNowMs().toDouble() },
+            wallClock = { on, lan, leads -> wsService?.setWallClock(on, lan, leads) },
+            slideSound = { item, posMs -> playWallSlideSound(item, posMs) },
         )
 
         // Setup playlist controller
@@ -1687,13 +1690,16 @@ class MainActivity : AppCompatActivity() {
                  */
                 try {
                     val keys = LinkedHashSet<com.remotedisplay.player.data.SlidePageCache.Key>()
+                    // A wall played as one TV mounts another page of the same slide (WallZoneRenderer.build).
+                    val oneTv = wallObj?.optInt("slide_sync", 0) == 1
                     for (i in 0 until toFetch.length()) {
                         val a = toFetch.optJSONObject(i) ?: continue
                         if (!com.remotedisplay.player.player.OfflineGate.holdsPage(a.optString("widget_type", ""), a.optBoolean("widget_offline", false)) ||
                             a.isNull("widget_id")) continue
                         val wid = a.optString("widget_id", "")
                         if (!com.remotedisplay.player.data.SlidePageCache.safeId(wid)) continue
-                        keys.add(com.remotedisplay.player.data.SlidePageCache.Key(wid, a.optLong("widget_rev", 0L), a.optInt("transparent_bg", 0) == 1))
+                        keys.add(com.remotedisplay.player.data.SlidePageCache.Key(wid, a.optLong("widget_rev", 0L), a.optInt("transparent_bg", 0) == 1,
+                            wall = oneTv && a.optString("widget_type", "") == "slide"))
                     }
                     if (assignments.length() > 0) slidePages.prune(keys)
                     val server = config.serverUrl
@@ -2690,9 +2696,22 @@ class MainActivity : AppCompatActivity() {
      * stopped, and every zone on the shared clock. Main thread. The renderer places the zones from a
      * layout listener, so they land on the canvas the transform sized, not on a stale window.
      */
+    /** The voiceover and music of a deck on a wall played as one TV: on the one screen that is heard, in time with the wall. */
+    private fun playWallSlideSound(item: JSONObject?, posMs: Long) {
+        try {
+            if (item == null) { slideAudioPlayer?.stop(); return }
+            val a = playlistController.parseSlideAudio(item.optJSONObject("audio"))
+            slideAudioPlayer?.apply(a?.let { s -> s.musicAtMs?.let { s.copy(musicAtMs = it + posMs) } ?: s }, item.optInt("muted", 0) == 1)
+        } catch (e: Throwable) { Log.w("MainActivity", "wall slide sound: ${e.message}") }
+    }
+
     private fun enterWallZones(wallObj: JSONObject, layoutZones: org.json.JSONArray, assignments: org.json.JSONArray) {
         if (!suspendGate.mayPlay()) return
         val cfg = parseWallConfig(wallObj).copy(canvasLayout = true)
+        // One TV (server/lib/slide-wall.js): the wall's own fine clock, and this TV's picture delay made up for.
+        val one = wallObj.optInt("slide_sync", 0) == 1
+        val trim = wallObj.optDouble("sync_trim_ms", 0.0).let { if (it.isNaN()) 0.0 else it }
+        wallZones?.setOneCanvas(one, trim, cfg.isLeader, wallObj.optJSONObject("lan_clock"))
         val audio = wallObj.optJSONArray("audio_zones")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { it.isNotEmpty() } } ?: emptyList()
         val first = wallZones?.isActive != true
         wallController.apply(cfg)
@@ -2706,7 +2725,7 @@ class MainActivity : AppCompatActivity() {
             nativePlayerView.visibility = View.GONE
             imageView.visibility = View.GONE
         }
-        val key = WallZones.configKey(cfg.wallId, cfg.isLeader, cfg.rotation, cfg.screen, cfg.player, true, audio)
+        val key = WallZones.configKey(cfg.wallId, cfg.isLeader, cfg.rotation, cfg.screen, cfg.player, true, audio, one, trim)
         wallZones?.apply(layoutZones, assignments, key, cfg.screen, cfg.player, audio, config.serverUrl, config.deviceId, contentCache)
     }
 

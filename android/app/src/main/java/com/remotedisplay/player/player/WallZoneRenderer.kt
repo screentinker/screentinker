@@ -53,6 +53,10 @@ class WallZoneRenderer(
     private val report: (String) -> Unit = {},
     // Screen-wide silence (trigger alarm, talk/PA call): MediaPlayerManager.mayBeHeard.
     private val mayBeHeard: () -> Boolean = { true },
+    // A wall played as one TV: its clock, the switch for it, and the deck's sound (item or null, ms into it).
+    private val wallNow: () -> Double = { syncedNow().toDouble() },
+    private val wallClock: (Boolean, JSONObject?, Boolean) -> Unit = { _, _, _ -> },
+    private val slideSound: (JSONObject?, Long) -> Unit = { _, _ -> },
 ) {
     private val TAG = "WallZones"
     private val handler = Handler(Looper.getMainLooper())
@@ -66,7 +70,7 @@ class WallZoneRenderer(
     )
 
     /** One thing mounted in a zone: a view and whatever plays into it. */
-    private inner class Media(val view: View, val player: ExoPlayer? = null, val live: LiveInputPlayer? = null) {
+    private inner class Media(val view: View, val player: ExoPlayer? = null, val live: LiveInputPlayer? = null, val slide: Boolean = false) {
         var released = false
         // True for a clip the clock aligns; false for stills, web, live streams and frozen frames.
         var alignable = false
@@ -81,6 +85,7 @@ class WallZoneRenderer(
             released = true
             try { player?.release() } catch (_: Throwable) {}
             try { live?.release() } catch (_: Throwable) {}
+            if (slide && view is WebView && keep(view)) { try { holder.removeView(view) } catch (_: Throwable) {}; return }
             if (view is WebView) try { view.loadUrl("about:blank"); view.destroy() } catch (_: Throwable) {}
             try { holder.removeView(view) } catch (_: Throwable) {}
         }
@@ -93,7 +98,39 @@ class WallZoneRenderer(
         val current: Media? get() = medias.lastOrNull()
         var alignPending = true
         var lastSeekAt = 0L
+        var endAtMs = 0L
+        // One canvas: the next slide or picture, built under the current one before its time.
+        var nextKey: String? = null
+        var next: Media? = null
     }
+
+    /*
+     * One canvas: the WebView the last slide left, for the next one. Making a WebView holds the UI thread for about 40 ms on a
+     * TV, and that is two or three frames lost in the middle of whatever is crossing the wall, at every slide. Only one
+     * whose page loaded: a failed one may still have a retry of its old address pending (WebViewSupport).
+     */
+    private var spare: WebView? = null
+    private fun keep(v: WebView): Boolean {
+        if (!oneCanvas || stage == null || spare != null || v.alpha < 1f) return false
+        return try { v.stopLoading(); v.loadUrl("about:blank"); spare = v; true } catch (_: Throwable) { false }
+    }
+    private fun dropSpare() {
+        spare?.let { try { it.destroy() } catch (_: Throwable) {} }
+        spare = null
+    }
+
+    private var oneCanvas = false
+    private var trimMs = 0.0
+    private var leader = false
+    private var soundOn = false
+    private var screenRect = WallController.Rect(0f, 0f, 0f, 0f)
+    private var playerRect = screenRect
+
+    /** Before [apply]: does this wall play as one TV (server/lib/slide-wall.js)? Everything below that asks is off without it. */
+    fun setOneCanvas(on: Boolean, trim: Double, isLeader: Boolean, lan: JSONObject? = null) { oneCanvas = on; trimMs = trim; leader = isLeader; wallClock(on, lan, isLeader) }
+
+    private fun nowMs(): Double = if (oneCanvas) wallNow() + trimMs else syncedNow().toDouble()
+    private fun isSlide(a: JSONObject) = oneCanvas && !a.isNull("widget_id") && a.optString("widget_type", "") == "slide"
 
     private var stage: FrameLayout? = null
     private var zones = listOf<ZoneState>()
@@ -108,6 +145,7 @@ class WallZoneRenderer(
     private val tick = object : Runnable {
         override fun run() { doTick(); handler.postDelayed(this, TICK_MS) }
     }
+    private val cut = Runnable { doTick() }
 
     val isActive: Boolean get() = stage != null
 
@@ -135,6 +173,7 @@ class WallZoneRenderer(
         this.serverUrl = serverUrl
         this.deviceId = deviceId
         this.cache = cache
+        screenRect = screen; playerRect = player
         val lz = parseZones(layoutZones)
         items = (0 until assignments.length()).mapNotNull { assignments.optJSONObject(it) }
         buckets = WallZones.buckets(
@@ -146,7 +185,7 @@ class WallZoneRenderer(
             "${z.geom.id}:${z.geom.xPercent}:${z.geom.yPercent}:${z.geom.widthPercent}:${z.geom.heightPercent}:${z.zIndex}:${z.fitMode}:${z.background}"
         }
         if (sig == builtSig && stage != null) { doTick(); return }
-        stop()
+        tearDown()      // not stop(): the clock was set up for this wall just before (setOneCanvas)
         builtSig = sig
         audioSet = audioZones.toHashSet()
 
@@ -177,8 +216,15 @@ class WallZoneRenderer(
 
     /** Leave wall-zone mode: every zone's media and the tick go. Idempotent. */
     fun stop() {
-        handler.removeCallbacks(tick)
+        wallClock(false, null, false)
+        tearDown()
+    }
+
+    private fun tearDown() {
+        handler.removeCallbacks(tick); handler.removeCallbacks(cut)
+        if (soundOn) { soundOn = false; slideSound(null, 0L) }
         for (zs in zones) releaseZone(zs)
+        dropSpare()
         zones = emptyList()
         stage?.let { try { root.removeView(it) } catch (_: Throwable) {} }
         stage = null
@@ -270,7 +316,7 @@ class WallZoneRenderer(
                 } catch (_: Throwable) { /* released between the check and the read */ }
             }
         }
-        val now = syncedNow()
+        val now = nowMs().toLong()
         for (zs in zones) {
             val list = (buckets[zs.z.geom.id] ?: emptyList()).mapNotNull { items.getOrNull(it) }
             val t = WallZones.target(
@@ -283,18 +329,78 @@ class WallZoneRenderer(
             val m0 = mimeOf(item)
             // An audio clip restarts per cycle like a video (MediaKind).
             val key = WallZones.mountKey(t.index, identity(item),
-                (m0.startsWith("video/") && !isLive(m0) && m0 != "video/youtube") || MediaKind.isAudio(m0), t.cycle)
+                (m0.startsWith("video/") && !isLive(m0) && m0 != "video/youtube") || MediaKind.isAudio(m0) || isSlide(item), t.cycle)
+            zs.endAtMs = t.endAtMs
             if (key != zs.key) {
+                val ready = zs.next
+                zs.next = null
+                if (ready != null && zs.nextKey == key && !ready.released) {
+                    zs.medias.forEach { it.release(zs.holder) }
+                    zs.medias.clear(); zs.medias.add(ready)
+                    zs.key = key; zs.index = t.index; zs.alignPending = true
+                    sound(zs, item, t)
+                    continue
+                }
+                ready?.release(zs.holder)
                 if (!com.remotedisplay.player.util.WebViewSupport.pageReady(item)) continue   // Signing (trust/): keep the old one, look again next tick
                 try { mount(zs, item, t, list.getOrNull(t.prevIndex)) } catch (e: Throwable) {
                     Log.w(TAG, "zone ${zs.z.name}: mount failed: ${e.message}")
                 }
                 zs.key = key; zs.index = t.index
                 zs.alignPending = true
+                sound(zs, item, t)
                 continue
             }
             correct(zs, t)
+            if (oneCanvas) prepareNext(zs, list, t)
         }
+        if (oneCanvas) {
+            handler.removeCallbacks(cut)
+            val left = (zones.filter { it.endAtMs > 0 }.minOfOrNull { it.endAtMs } ?: 0L) - nowMs()
+            if (left > 0.0 && left < 600.0) handler.postDelayed(cut, Math.ceil(left).toLong())
+            if (healthEvery % 4 == 0) tellSlides()
+        }
+    }
+
+    /** The clock improves while a slide is up; the page eases onto it (WALL_START in server/lib/slide-wall.js). */
+    private fun tellSlides() {
+        val views = zones.mapNotNull { it.current?.view as? WebView }
+        if (views.isEmpty()) return
+        val js = "window.__stWallClock&&window.__stWallClock(${"%.2f".format(java.util.Locale.US, clockOffset())})"
+        for (v in views) try { v.evaluateJavascript(js, null) } catch (_: Throwable) {}
+    }
+
+    /** A pause between the two reads only ever makes this too large, so the smaller of two is right. */
+    private fun clockOffset(): Double = minOf(offsetOnce(), offsetOnce())
+    private fun offsetOnce(): Double { val epoch = WallClock.fineEpochMs(); return nowMs() - epoch }
+
+    private fun sound(zs: ZoneState, a: JSONObject, t: WallZones.Target) {
+        if (!oneCanvas || !leader || !zs.audio) return
+        soundOn = true
+        slideSound(a, (t.posSec * 1000).toLong())
+    }
+
+    /** One canvas: what comes next is drawn under the current item a few seconds early, its clock set to the moment it
+     *  begins, so the cut is only taking the old view away. ⚠️ Under it, not transparent: a WebView at alpha 0 draws nothing. */
+    private fun prepareNext(zs: ZoneState, list: List<JSONObject>, t: WallZones.Target) {
+        if (zs.next != null || t.secToBoundary > PREPARE_SEC) return
+        val n = WallZones.target(list.map { WallZones.SlotItem(it.optInt("duration_sec", 10), allows(it), isLive(mimeOf(it))) }, t.endAtMs + 1) ?: return
+        val item = list[n.index]
+        val m = mimeOf(item)
+        val picture = m.startsWith("image/") && item.isNull("widget_id")
+        if (!isSlide(item) && !picture) return
+        val key = WallZones.mountKey(n.index, identity(item), isSlide(item), n.cycle)
+        if (key == zs.key || !com.remotedisplay.player.util.WebViewSupport.pageReady(item)) return
+        val built = try { build(zs, item, n, frozenAtEnd = false) } catch (e: Throwable) { Log.w(TAG, "next: ${e.message}"); null } ?: return
+        zs.next = built; zs.nextKey = key
+        zs.holder.addView(built.view, 0, place(zs, item))
+    }
+
+    private fun place(zs: ZoneState, a: JSONObject): FrameLayout.LayoutParams {
+        val s = (if (isSlide(a)) WallZones.slice(zs.z.geom, playerRect, screenRect) else null) ?: return matchParent()
+        val w = zs.holder.width; val h = zs.holder.height
+        if (w <= 0 || h <= 0) return matchParent()
+        return FrameLayout.LayoutParams(Math.round(s[2] * w), Math.round(s[3] * h)).apply { leftMargin = Math.round(s[0] * w); topMargin = Math.round(s[1] * h) }
     }
 
     /** The group-sync seek/nudge maths, per zone, toward this zone's slot on the clock. */
@@ -329,6 +435,7 @@ class WallZoneRenderer(
     private fun releaseZone(zs: ZoneState) {
         for (m in zs.medias) m.release(zs.holder)
         zs.medias.clear()
+        zs.next?.release(zs.holder); zs.next = null
         zs.index = -1; zs.key = null
     }
 
@@ -340,7 +447,11 @@ class WallZoneRenderer(
      */
     private val rendererRecovery = com.remotedisplay.player.util.RendererRecovery()
 
-    private fun onWallRendererGone(zs: ZoneState, dead: WebView) {
+    private fun onWallRendererGone(madeFor: ZoneState, dead: WebView) {
+        if (spare === dead) spare = null
+        // A reused WebView may be in another zone than the one it was made for.
+        val zs = zones.firstOrNull { z -> z.next?.view === dead || z.medias.any { it.view === dead } } ?: madeFor
+        if (zs.next?.view === dead) { zs.next?.released = true; zs.next = null }
         val m = zs.medias.firstOrNull { it.view === dead }
         com.remotedisplay.player.util.WebViewSupport.discardDead(dead)
         if (m == null) return
@@ -389,7 +500,8 @@ class WallZoneRenderer(
         // something to show — no black blink at every boundary in a zone.
         built.view.alpha = 0f
         zs.medias.add(built)
-        zs.holder.addView(built.view, matchParent())
+        zs.holder.addView(built.view, place(zs, a))
+        if (isSlide(a)) built.view.alpha = 1f
         armReveal(zs, built)
     }
 
@@ -440,7 +552,8 @@ class WallZoneRenderer(
         val audible = WallZones.audible(zs.z.geom.id, audioSet, muted)
         return when {
             widgetType != null || widgetId != null -> {
-                val wv = WebView(context).also { com.remotedisplay.player.util.WebViewSupport.configure(it, "WallZone", onRendererGone = { dead -> onWallRendererGone(zs, dead) }) }
+                val wv = (if (isSlide(a)) spare?.also { spare = null } else null)
+                    ?: WebView(context).also { com.remotedisplay.player.util.WebViewSupport.configure(it, "WallZone", onRendererGone = { dead -> onWallRendererGone(zs, dead) }) }
                 var media: Media? = null
                 // The "Now serving" chime (QueueChimeBridge) follows the wall's audio rule: only the
                 // screen and zone that WallZones.audible picks may sound, so a wall chimes once, not
@@ -448,11 +561,18 @@ class WallZoneRenderer(
                 wv.addJavascriptInterface(QueueChimeBridge("wall zone '${zs.z.name}'", {
                     audible && media?.released == false && mayBeHeard()
                 }), QueueChime.BRIDGE)
-                wv.loadUrl("$serverUrl/api/widgets/$widgetId/render" +
+                if (isSlide(a)) {
+                    val s = WallZones.slice(zs.z.geom, playerRect, screenRect) ?: floatArrayOf(0f, 0f, 1f, 1f)
+                    wv.loadUrl("$serverUrl/api/widgets/$widgetId/render" +
+                        (if (deviceId.isNotEmpty()) "?device=" + Uri.encode(deviceId) else "?d=") + "&rev=" + a.optLong("widget_rev", 0L) +
+                        com.remotedisplay.player.util.WidgetUrls.transparentParam(a.optInt("transparent_bg", 0) == 1) + "&wall=1" +
+                        "#st-t0=${t.startAtMs}&st-end=${t.endAtMs}&st-co=${"%.2f".format(java.util.Locale.US, clockOffset())}" +
+                        "&st-sl=" + s.joinToString(",") { "%.6f".format(java.util.Locale.US, it) })
+                } else wv.loadUrl("$serverUrl/api/widgets/$widgetId/render" +
                     (if (deviceId.isNotEmpty()) "?device=" + Uri.encode(deviceId) else "?d=") + "&rev=" + a.optLong("widget_rev", 0L) +
                     com.remotedisplay.player.util.WidgetUrls.transparentParam(a.optInt("transparent_bg", 0) == 1) +
                     com.remotedisplay.player.util.WidgetUrls.panelFragment(a.optString("widget_panel", "")))
-                Media(wv).also { media = it }
+                Media(wv, slide = isSlide(a)).also { media = it }
             }
             mime == ItemTiming.BUNDLE_MIME -> {
                 val wv = WebView(context).also { com.remotedisplay.player.util.WebViewSupport.configure(it, "WallZone", onRendererGone = { dead -> onWallRendererGone(zs, dead) }) }
@@ -474,6 +594,7 @@ class WallZoneRenderer(
                         else -> ImageView.ScaleType.CENTER_CROP
                     }
                 }
+                if (oneCanvas) iv.setBackgroundColor(android.graphics.Color.BLACK)   // bars, not the next item under it
                 val m = Media(iv)
                 val bw = zs.holder.width.takeIf { it > 0 } ?: com.remotedisplay.player.util.ImageLoader.screenWidth(context)
                 val bh = zs.holder.height.takeIf { it > 0 } ?: com.remotedisplay.player.util.ImageLoader.screenHeight(context)
@@ -590,6 +711,7 @@ class WallZoneRenderer(
 
     private companion object {
         const val TICK_MS = 250L
+        const val PREPARE_SEC = 4f
         const val HEALTH_TICKS = 8        // × TICK_MS = a stall check every 2 s
         const val REVEAL_TIMEOUT_MS = 1500L
     }

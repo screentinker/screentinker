@@ -35,9 +35,21 @@ object Hold {
  */
 object WallZones {
 
-    /** Wall zones are on only for a wall whose payload says canvas_layout AND carries >1 zone. */
-    fun active(isWall: Boolean, canvasLayout: Boolean, zoneCount: Int): Boolean =
-        isWall && canvasLayout && zoneCount > 1
+    /** Wall zones are on only for a wall whose payload says canvas_layout AND carries >1 zone. A wall
+     *  played as one TV ([oneCanvas], wall_config.slide_sync) is a single zone over the whole wall. */
+    fun active(isWall: Boolean, canvasLayout: Boolean, zoneCount: Int, oneCanvas: Boolean = false): Boolean =
+        isWall && canvasLayout && zoneCount > (if (oneCanvas) 0 else 1)
+
+    /** The part of [zone] this screen shows, as fractions of the zone: x, y, w, h (sliceOf in server/lib/slide-wall.js). */
+    fun slice(zone: ZoneGeom, player: WallController.Rect, screen: WallController.Rect): FloatArray? {
+        val zx = player.x + zone.xPercent / 100f * player.w; val zy = player.y + zone.yPercent / 100f * player.h
+        val zw = zone.widthPercent / 100f * player.w; val zh = zone.heightPercent / 100f * player.h
+        if (zw <= 0f || zh <= 0f) return null
+        val x1 = maxOf(zx, screen.x); val y1 = maxOf(zy, screen.y)
+        val x2 = minOf(zx + zw, screen.x + screen.w); val y2 = minOf(zy + zh, screen.y + screen.h)
+        if (x2 <= x1 || y2 <= y1) return null
+        return floatArrayOf((x1 - zx) / zw, (y1 - zy) / zh, (x2 - x1) / zw, (y2 - y1) / zh)
+    }
 
     data class ZoneGeom(
         val id: String,
@@ -108,7 +120,10 @@ object WallZones {
         val nextIndex: Int,
         val secToBoundary: Float,
         // floor(syncedNow / period): which pass round the timeline this is.
-        val cycle: Long = 0L
+        val cycle: Long = 0L,
+        // When this slot began and ends, epoch ms on the same clock.
+        val startAtMs: Long = 0L,
+        val endAtMs: Long = 0L
     )
 
     /** THE canonical slot length: max(1, duration_sec || 10) seconds. */
@@ -142,7 +157,9 @@ object WallZones {
             prevIndex = idx[(ci - 1 + n) % n],
             nextIndex = idx[(ci + 1) % n],
             secToBoundary = (start[ci] + dur[ci] - phase) / 1000f,
-            cycle = Math.floorDiv(syncedNowMs, acc)
+            cycle = Math.floorDiv(syncedNowMs, acc),
+            startAtMs = syncedNowMs - phase + start[ci],
+            endAtMs = syncedNowMs - phase + start[ci] + dur[ci]
         )
     }
 
@@ -249,7 +266,8 @@ object WallZones {
     fun configKey(
         wallId: String, isLeader: Boolean, rotation: Int,
         screen: WallController.Rect, player: WallController.Rect,
-        canvasLayout: Boolean, audioZones: List<String>
+        canvasLayout: Boolean, audioZones: List<String>, oneCanvas: Boolean = false, trimMs: Double = 0.0
     ): String = "$wallId:$isLeader:r$rotation:s${screen.x},${screen.y},${screen.w},${screen.h}:" +
-        "p${player.x},${player.y},${player.w},${player.h}:z${if (canvasLayout) 1 else 0}:${audioZones.joinToString(",")}"
+        "p${player.x},${player.y},${player.w},${player.h}:z${if (canvasLayout) 1 else 0}:${audioZones.joinToString(",")}" +
+        (if (oneCanvas) ":one$trimMs" else "")
 }

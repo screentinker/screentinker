@@ -420,7 +420,19 @@ Item {
         id: webComp
         WebEngineView {
             id: web
-            anchors.fill: parent
+            // A wall played as one TV: only this screen's part of the canvas is a page (engine._wz_dict).
+            readonly property var part: slot.item && slot.item.slice ? slot.item.slice : null
+            x: part ? Math.round(part.x * slot.width) : 0
+            y: part ? Math.round(part.y * slot.height) : 0
+            // A page over a whole wall can be larger than the GPU takes (a Pi: 4096), and the process dies with it: then it
+            // is drawn smaller and scaled up.
+            readonly property real fits: Math.min(1, (part ? stage.wallPage : stage.maxPage) / Math.max(1, fullW * Screen.devicePixelRatio, fullH * Screen.devicePixelRatio))
+            // The place it fills, and the (possibly smaller) page that fills it.
+            readonly property real fullW: part ? Math.round(part.w * slot.width) : slot.width
+            readonly property real fullH: part ? Math.round(part.h * slot.height) : slot.height
+            width: fits < 1 ? Math.floor(fullW * fits) : fullW
+            height: fits < 1 ? Math.floor(fullH * fits) : fullH
+            transform: Scale { xScale: web.fits < 1 ? web.fullW / Math.max(1, web.width) : 1; yScale: web.fits < 1 ? web.fullH / Math.max(1, web.height) : 1 }
             // Hidden until its page has loaded, or failed, or the slot is revealed anyway (markReady).
             visible: false
             backgroundColor: "transparent"

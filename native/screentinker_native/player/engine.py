@@ -17,11 +17,12 @@ import logging
 import os
 import pathlib
 import re
+import sys
 import threading
 import time
 import urllib.parse
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 
 from ..logic import bundle_skip as BS
 from ..logic import campaign as campaign_logic
@@ -34,6 +35,7 @@ from ..logic import rtsp_relay
 from ..logic import rtsp_tls
 from ..logic import schedule_eval
 from ..logic import wall_zones as wz
+from ..logic.wall_clock import mono_ms, unix_ms
 from ..logic import display_name
 from ..logic import preload as PRE
 from ..logic import zone_health as ZH
@@ -432,6 +434,7 @@ class WallZone:
         self.speed = 1.0
         self.loop = None                   # decided once the clip's duration is known
         self.want_dl = False
+        self.next_key = None               # one canvas: what the back slot was given ahead of its time
 
 
 class PlaybackEngine:
@@ -515,6 +518,13 @@ class PlaybackEngine:
         self.wz_timer = QTimer()
         self.wz_timer.setInterval(WALL_ZONE_TICK_MS)
         self.wz_timer.timeout.connect(self._wz_tick)
+        # One canvas: set for the moment the next item begins, so the cut is on time and not on the tick.
+        self.wz_cut = QTimer()
+        self.wz_cut.setSingleShot(True)
+        self.wz_cut.setTimerType(Qt.TimerType.PreciseTimer)
+        self.wz_cut.timeout.connect(self._wz_tick)
+        self._wz_sound_on = False
+        self._wz_told = 0.0
         # 3.0 campaigns: whole layouts switching with full-screen items (player/campaign.py).
         self.campaign_player = CampaignPlayer(self)
         # #1281: keys of items whose page failed in WebView2 this payload: QtWebEngine shows them.
@@ -781,6 +791,9 @@ class PlaybackEngine:
         self.app.ensure_downloads(want, prune=prune)
         if hasattr(self.app, "ensure_slide_pages"):
             keys = {self.slide_key(Item.parse(a)) for a in slides if SC.safe_id(a.get("widget_id"))}
+            if wz.one_canvas(p.get("wall_config")):       # played as one TV: another page of the same slide (_wz_dict)
+                keys |= {SC.PageKey(k.widget_id, k.rev, k.transparent, wall=True) for k in
+                         (self.slide_key(Item.parse(a)) for a in assignments if a.get("widget_type") == "slide" and SC.safe_id(a.get("widget_id")))}
             for a in assignments + campaign_items + trigger_assignments:
                 it = Item.parse(a) if a.get("widget_id") or a.get("mime_type") == BUNDLE_MIME else None
                 if it is not None and self._must_check(it):
@@ -1696,6 +1709,7 @@ class PlaybackEngine:
             # remounts through the sig in its key, a duration edit moves the slots on the clock).
             self.wz_buckets = self._wz_bucket(zones, items)
             self.wz_config = wall
+            self._wz_clock(wall)
             self._wz_tick()
             return
         if self.mode == "single":
@@ -1709,8 +1723,9 @@ class PlaybackEngine:
             self.zone_runners.clear()
             self._zone_spec_sig = None
         elif self.mode == "wallzones":
-            self._stop_wall_zones()
+            self._stop_wall_zones(keep_clock=wz.one_canvas(wall))
         self.wz_key, self.wz_config = key, wall
+        self._wz_clock(wall)
         self.wz_buckets = self._wz_bucket(zones, items)
         # Only the zones this panel can see get a surface: never decode what is cropped away.
         self.wz_zones = [WallZone(z, wz.zone_has_audio(z.get("id"), wall)) for z in zones
@@ -1736,8 +1751,18 @@ class PlaybackEngine:
                 it.zone_id, it.filename, largest.get("name") or largest.get("id")))
         return wz.buckets(zones, items, on_orphan=orphan)
 
-    def _stop_wall_zones(self):
+    def _wz_clock(self, wall):
+        if wz.one_canvas(wall):
+            self.app.link.set_wall_clock(True, wall.get("lan_clock"), bool(wall.get("is_leader")))
+
+    def _stop_wall_zones(self, keep_clock=False):
         self.wz_timer.stop()
+        self.wz_cut.stop()
+        if wz.one_canvas(self.wz_config) and not keep_clock:
+            self.app.link.set_wall_clock(False)
+        if self._wz_sound_on:
+            self._wz_sound_on = False
+            self.app.slide_audio_player.stop()
         for zs in self.wz_zones:
             self.stage.clearSurface.emit(zs.sid)
             self.video_pos.pop(zs.sid, None)
@@ -1753,7 +1778,9 @@ class PlaybackEngine:
     def _wz_tick(self):
         if self.mode != "wallzones":
             return
-        now = self.app.synced_now_ms()
+        one = wz.one_canvas(self.wz_config)
+        now = self._wz_now()
+        soonest = None
         for zs in self.wz_zones:
             items = self.wz_buckets.get(zs.zid) or []
             t = wz.target(items, now, self.allows)
@@ -1766,14 +1793,105 @@ class PlaybackEngine:
             # The cycle is in the key so a zone with ONE slot restarts at each period, instead of a
             # clip that ended on the first pass sitting on its last frame for good.
             key = "%d|%s|%d" % (t["index"], it.sig(), t["cycle"])
+            if one:
+                soonest = t["end_at"] if soonest is None else min(soonest, t["end_at"])
             if key != zs.key:
                 self._wz_mount(zs, it, t, items[t["prev_index"]], key)
+                zs.next_key = None
+                if one and zs.audio and zs.key is not None and self.wz_config.get("is_leader"):
+                    self._wz_sound(it, t)
                 continue
             self._wz_correct(zs, t)
+            if one:
+                self._wz_prepare(zs, items, t)
+        if not one:
+            return
+        left = soonest - self._wz_now() if soonest is not None else 0
+        if 0 < left < 600:
+            self.wz_cut.start(int(left) + 1)
+        if sys.platform == "win32":
+            for zs in self.wz_zones:
+                if zs.token is not None:
+                    self.stage.control.emit(zs.sid, {"js_both": self._wz_tick_js()})
+        if time.monotonic() - self._wz_told > 0.9:
+            # The clock improves while a slide is up; the page eases onto it (WALL_START, slide-wall.js).
+            self._wz_told = time.monotonic()
+            js = "window.__stWallClock&&window.__stWallClock(%.2f)" % self._wz_offset()
+            for zs in self.wz_zones:
+                if zs.token is not None:
+                    self.stage.control.emit(zs.sid, {"js": js})
 
-    def _wz_render(self, zs, it, extra=None):
-        fit = it.fit_mode or zs.zone.get("fit_mode") or "cover"
-        d = self.item_dict(it, fit=fit, loop=False, muted=wz.zone_muted(zs.zid, self.wz_config, it.muted))
+    def _wz_now(self):
+        if not wz.one_canvas(self.wz_config):
+            return self.app.synced_now_ms()
+        try:
+            trim = float(self.wz_config.get("sync_trim_ms") or 0)
+        except (TypeError, ValueError):
+            trim = 0.0
+        return self.app.wall_now_ms() + trim
+
+    def _wz_offset(self):
+        # The two clocks are read one after the other: a wait in between only makes the answer smaller.
+        return max(self._wz_now() - unix_ms() for _ in range(3))
+
+    def _wz_tick_js(self):
+        """Windows: the page reads this same timer, and its Date.now() is not good enough (slide-wall.js)."""
+        off = max(self._wz_now() - mono_ms() for _ in range(3))
+        return "window.__stWallTick&&window.__stWallTick(%.3f,%.3f)" % (mono_ms(), off)
+
+    def _wz_slide(self, zs, it):
+        return it.widget_type == "slide" and wz.one_canvas(self.wz_config) and wz.zone_slice(zs.zone, self.wz_config) is not None
+
+    def _wz_dict(self, zs, it, t):
+        """What a Slot draws for this item; a slide on one canvas as this screen's part of it, placed on the wall's clock."""
+        d = self.item_dict(it, fit=it.fit_mode or zs.zone.get("fit_mode") or "cover", loop=False,
+                           muted=wz.zone_muted(zs.zid, self.wz_config, it.muted))
+        if d is None or t is None or not self._wz_slide(zs, it):
+            return d
+        part = wz.zone_slice(zs.zone, self.wz_config)
+        q = ("?device=" + urllib.parse.quote(self.config.device_id)) if self.config.device_id else "?d="
+        key = SC.PageKey(it.widget_id, it.widget_rev, bool(it.transparent_bg), wall=True)
+        pages = getattr(self.app, "slide_pages", None)
+        # Held on disk, like any slide's page (item_dict): it plays on with the server gone.
+        page = SC.local_url(key) if pages is not None and pages.is_ready(key) else "%s/api/widgets/%s/render%s&rev=%d%s&wall=1" % (
+            self.config.server_url, it.widget_id, q, it.widget_rev, TB.param(it.transparent_bg))
+        d["source"] = "%s#st-t0=%d&st-end=%d&st-co=%.2f&st-sl=%s" % (
+            page, round(t["start_at"]), round(t["end_at"]), self._wz_offset(), ",".join("%.6f" % p for p in part))
+        d["slice"] = {"x": part[0], "y": part[1], "w": part[2], "h": part[3]}
+        d["timed"] = "%d" % round(t["start_at"])
+        return d
+
+    def _wz_prepare(self, zs, items, t):
+        """One canvas: the next slide or picture goes into the back slot a few seconds early, its clock already
+        set to the moment it begins, so show() only has to bring it forward."""
+        if zs.next_key is not None or t["end_at"] - self._wz_now() > 4000:
+            return
+        n = wz.target(items, t["end_at"] + 1, self.allows)
+        it = items[n["index"]] if n else None
+        if it is None or wz.is_hold(it) or not (self._wz_slide(zs, it) or (it.mime_type.startswith("image/") and not it.is_widget)):
+            return
+        key = "%d|%s|%d" % (n["index"], it.sig(), n["cycle"])
+        if key == zs.key or self.page_waiting(it):
+            return
+        if not it.is_widget and not it.is_remote and not self.cache.cached_file(it.content_id):
+            return
+        d = self._wz_dict(zs, it, n)
+        if d is None:
+            return
+        zs.next_key = key
+        d["token"] = "next:" + key
+        self.stage.prepareItem.emit(zs.sid, d)
+
+    def _wz_sound(self, it, t):
+        """The deck's voiceover and music, on the one screen that is heard, in time with the wall."""
+        self._wz_sound_on = True
+        a = it.audio
+        if isinstance(a, dict) and isinstance(a.get("music_at"), (int, float)):
+            a = dict(a, music_at=a["music_at"] + t["pos_sec"])
+        self.app.slide_audio_player.apply(a, bool(it.muted))
+
+    def _wz_render(self, zs, it, extra=None, t=None):
+        d = self._wz_dict(zs, it, t)
         if d is None:
             return None
         d["card"] = False                  # audio in a wall zone plays with no picture
@@ -1820,7 +1938,7 @@ class PlaybackEngine:
         if self.page_waiting(it):
             zs.key = None                  # Signing (trust/): the same for a page that is not checked yet
             return
-        if self._wz_render(zs, it) is None:
+        if self._wz_render(zs, it, t=t) is None:
             self._wz_release(zs)           # nothing this player can draw: the zone's background
             return
         zs.video = it.is_clip and not it.is_live      # audio keeps to the wall clock like a clip

@@ -570,6 +570,11 @@ class WebSocketService : Service() {
                 // markAlive already fired via safeOn (any inbound); a healthy ack also resets the
                 // reconnect backoff. Known ack-gap (reconnecting-not-yet-re-registered) is benign:
                 // arm-after-ack + any-inbound-refresh keep the watchdog from firing in that window.
+                safeOn("device:clock-ack") { args ->
+                    val now = com.remotedisplay.player.player.WallClock.uptimeMs()
+                    (args.firstOrNull() as? JSONObject)?.let { wallClock.ingest(it.optDouble("t"), now, it.optDouble("server_ms", 0.0)) }
+                }
+
                 safeOn("device:heartbeat-ack") { args ->
                     if (!livenessConfirmed) Log.i("WebSocketService", "v4 watchdog: ARMED (first heartbeat-ack)")
                     livenessConfirmed = true
@@ -1248,6 +1253,43 @@ class WebSocketService : Service() {
         }
     }
     fun syncedNowMs(): Long { ensureClockLoaded(); return System.currentTimeMillis() + clockOffsetMs }
+    /*
+     * The clock of a wall played as one TV (WallClock), asked for only while this screen is on one. An
+     * old server never answers, and wallNowMs then stays on the heartbeat's clock.
+     */
+    private val wallClock = com.remotedisplay.player.player.WallClock()
+    @Volatile private var wallClockOn = false
+    private var wallClockSent = 0
+    private val wallClockAsk = object : Runnable {
+        override fun run() {
+            if (!wallClockOn) return
+            try {
+                if (socket?.connected() == true) {
+                    socket?.emit("device:clock", JSONObject().put("t", com.remotedisplay.player.player.WallClock.uptimeMs()))
+                    wallClockSent++
+                }
+            } catch (e: Throwable) { /* the next one */ }
+            handler.postDelayed(this, if (wallClockSent < 12) 150L else 1000L)
+        }
+    }
+    private var wallLan: com.remotedisplay.player.player.WallLan? = null
+    private var wallLanSig = ""
+    /** [lan]: where the wall's leader answers on the local network (WallLan), or null. */
+    fun setWallClock(on: Boolean, lan: JSONObject? = null, leader: Boolean = false) {
+        val sig = if (on && lan != null) "$lan|$leader" else ""
+        if (sig != wallLanSig) {
+            wallLanSig = sig
+            wallLan?.stop()
+            wallLan = if (sig.isEmpty()) null else com.remotedisplay.player.player.WallLan.start(lan, leader, wallClock)
+        }
+        if (on == wallClockOn) return
+        wallClockOn = on
+        handler.removeCallbacks(wallClockAsk)
+        wallClock.reset(); wallClockSent = 0
+        if (on) handler.post(wallClockAsk)
+    }
+    fun wallNowMs(): Double =
+        wallClock.at(com.remotedisplay.player.player.WallClock.uptimeMs()) ?: syncedNowMs().toDouble()
     private fun ingestClockSample(serverMs: Long, clientMs: Long) {
         if (serverMs <= 0L || clientMs <= 0L) return
         ensureClockLoaded()
@@ -2418,6 +2460,7 @@ class WebSocketService : Service() {
 
     override fun onDestroy() {
         lockWatch.forEach { it.stop() }
+        setWallClock(false)
         handler.removeCallbacks(osHealthRunnable)
         // #1252: a large backlog is written at most once a minute; write what is pending, and let the
         // I/O thread finish it (bounded) before the process may go.

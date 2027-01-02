@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 // Abuse backstop (lib/backstop-limiter.js): already counted app-wide; here so this router is never unguarded.
 router.use(require('../lib/backstop-limiter'));
+const slideWall = require('../lib/slide-wall');
 const { v4: uuidv4 } = require('uuid');
 const { db } = require('../db/database');
 const { clearInheritedCopy } = require('../lib/resolve-device-playlist');
@@ -133,6 +134,18 @@ function pickLeader(devices) {
     || devices[0];
 }
 
+/*
+ * "Play as one TV" (lib/slide-wall.js) needs every screen's player to support it. Turning it on, or adding a
+ * screen to a wall that has it on, is refused by name rather than left to quietly play the old way.
+ * A screen that is replaced by an older player later does fall back, with the whole wall.
+ */
+function refuseOldPlayers(res, names) {
+  return res.status(409).json({
+    error: `These screens need a newer player before the wall can play as one TV: ${names.join(', ')}. Update them, or turn "Play as one TV" off.`,
+    code: 'WALL_PLAYER_TOO_OLD', screens: names,
+  });
+}
+
 // Get wall with devices
 router.get('/:id', requireWallRead, (req, res) => {
   res.json(loadWallWithDevices(req.wall.id));
@@ -247,7 +260,7 @@ router.put('/:id', requireWallWrite, (req, res) => {
 
   // CORPORATE: geometry and the wall's own playlist/content on a head office wall (see wallLockedFor).
   if ((WALL_GEOMETRY.some((f) => req.body[f] !== undefined) || req.body.playlist_id !== undefined || req.body.content_id !== undefined
-      || req.body.layout_id !== undefined)
+      || req.body.layout_id !== undefined || req.body.slide_sync !== undefined)
       && wallLockedFor(req, wall.id)) {
     return refuseWall(req, res, wall);
   }
@@ -256,6 +269,15 @@ router.put('/:id', requireWallWrite, (req, res) => {
     'screen_w_mm', 'screen_h_mm', 'sync_mode', 'leader_device_id', 'content_id', 'playlist_id',
     'player_x', 'player_y', 'player_width', 'player_height', 'layout_id'];
   if (req.body.layout_id === '') req.body.layout_id = null;
+  if (req.body.slide_sync !== undefined) {
+    const on = req.body.slide_sync === true || req.body.slide_sync === 1;
+    if (on && !wall.slide_sync) {
+      const old = slideWall.lacking(db, wall.id);
+      if (old.length) return refuseOldPlayers(res, old.map((d) => d.name || d.device_id));
+    }
+    req.body.slide_sync = on ? 1 : 0;
+    fields.push('slide_sync');
+  }
   const updates = [];
   const values = [];
   for (const f of fields) {
@@ -364,7 +386,7 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
     if ((!noCol && !Number.isInteger(d.grid_col)) || !Number.isInteger(d.grid_row) || (!noCol && d.grid_col < 0) || d.grid_row < 0) {
       return res.status(400).json({ error: `grid_col and grid_row must be whole numbers of 0 or more (device ${d.device_id})` });
     }
-    for (const f of ['canvas_x', 'canvas_y', 'canvas_width', 'canvas_height']) {
+    for (const f of ['canvas_x', 'canvas_y', 'canvas_width', 'canvas_height', 'sync_trim_ms']) {
       if (d[f] !== undefined && d[f] !== null && (typeof d[f] !== 'number' || !Number.isFinite(d[f]))) {
         return res.status(400).json({ error: `${f} must be a number or null (device ${d.device_id})` });
       }
@@ -395,6 +417,15 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
     }
   }
 
+  if (wall.slide_sync) {
+    const caps = require('../lib/player-capabilities');
+    const member = db.prepare('SELECT 1 FROM video_wall_devices WHERE wall_id = ? AND device_id = ?');
+    const old = devices.filter((d) => !member.get(wall.id, d.device_id))
+      .map((d) => db.prepare('SELECT * FROM devices WHERE id = ?').get(d.device_id))
+      .filter((d) => !caps.supports(d, slideWall.CAPABILITY));
+    if (old.length) return refuseOldPlayers(res, old.map((d) => d.name || d.id));
+  }
+
   // CORPORATE: membership and geometry of a head office wall are the organization's admins'.
   if (wallLockedFor(req, req.params.id)) return refuseWall(req, res, wall);
 
@@ -412,6 +443,10 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
       return refuseWall(req, res, other || { id: otherId, name: otherId });
     }
   }
+
+  // A client that does not know about the trim keeps the one each screen has.
+  const trims = new Map(db.prepare('SELECT device_id, sync_trim_ms FROM video_wall_devices WHERE wall_id = ?').all(req.params.id).map((r) => [r.device_id, r.sync_trim_ms]));
+  const trimOf = (d) => Math.max(-500, Math.min(500, Number(d.sync_trim_ms ?? trims.get(d.device_id)) || 0));
 
   const previous = db.prepare('SELECT device_id FROM video_wall_devices WHERE wall_id = ?').all(req.params.id);
   const previousIds = new Set(previous.map(p => p.device_id));
@@ -444,8 +479,8 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
 
     const insertPos = db.prepare(`
       INSERT INTO video_wall_devices
-        (wall_id, device_id, grid_col, grid_row, rotation, canvas_x, canvas_y, canvas_width, canvas_height)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (wall_id, device_id, grid_col, grid_row, rotation, canvas_x, canvas_y, canvas_width, canvas_height, sync_trim_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     // Joining a wall sets wall_id and nothing else: membership IS the assignment.
     const updateDevice = db.prepare("UPDATE devices SET wall_id = ? WHERE id = ?");
@@ -455,7 +490,7 @@ router.put('/:id/devices', requireWallWrite, (req, res) => {
         req.params.id, d.device_id,
         d.grid_col, d.grid_row, normalizeWallRotation(d.rotation),
         d.canvas_x ?? null, d.canvas_y ?? null,
-        d.canvas_width ?? null, d.canvas_height ?? null,
+        d.canvas_width ?? null, d.canvas_height ?? null, trimOf(d),
       );
       updateDevice.run(req.params.id, d.device_id);
       // A device joining a wall leaves all of its groups (walls and groups

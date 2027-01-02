@@ -9,6 +9,7 @@ import { snapMove, snapResize } from '../components/snap.js';
 import { mountWallLive } from '../components/wall-live.js';
 import { confirmDialog, promptDialog } from '../components/library/dialog.js';
 import { boundsOf, refitPlayerAfterAdd, panelsOutsidePlayer } from '../lib/wall-player-fit.js';
+import { wallShape } from '../wall-shape.js';
 
 const API = (url, opts = {}) => {
   // ⚠️ This helper bypasses api.js's routing, so it must ask the same question itself.
@@ -175,6 +176,7 @@ async function renderWallEditor(container, wallId) {
     grid_col: d.grid_col,
     grid_row: d.grid_row,
     rotation: d.rotation || 0,
+    sync_trim_ms: d.sync_trim_ms || 0,
     x: d.canvas_x ?? (d.grid_col * (baseW + bezelH)),
     y: d.canvas_y ?? (d.grid_row * (baseH + bezelV)),
     // Backfill sizes as the panel's footprint at its saved rotation. Every wall in the field is
@@ -292,6 +294,17 @@ async function renderWallEditor(container, wallId) {
             ${(playlists || []).map(p => `<option value="${esc(p.id)}" ${p.id === wall.playlist_id ? 'selected' : ''}>${esc(p.name)}${p.status === 'draft' ? ' (draft)' : ''}</option>`).join('')}
           </select>
           <button class="btn btn-primary btn-sm" id="setPlaylistBtn" ${canWrite() ? '' : 'hidden'} style="margin-inline-start:8px">${t('wall.set_playlist')}</button>
+        </div>
+
+        <!-- A wall played as one TV (server/lib/slide-wall.js). -->
+        <div style="margin-top:16px" id="wallOneTvSection">
+          <h3 style="font-size:14px;margin:0 0 4px">${t('wall.one_tv')}</h3>
+          <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;max-width:640px">${t('wall.one_tv_help')}</p>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" id="wallOneTv" ${wall.slide_sync ? 'checked' : ''} ${canWrite() ? '' : 'disabled'}> ${t('wall.one_tv_on')}</label>
+            <button class="btn btn-sm" id="wallDeckBtn" ${canWrite() ? '' : 'hidden'}>${t('wall.one_tv_deck')}</button>
+          </div>
+          <div id="wallOneTvWarn" style="margin-top:8px"></div>
         </div>
 
         <!-- Wall layouts: zones on the wall itself (server/lib/wall-layout.js), each on the shared
@@ -425,12 +438,24 @@ async function renderWallEditor(container, wallId) {
           <p style="margin:5px 0 0;font-size:10px;color:var(--text-muted);line-height:1.4">
             ${t('wall.mounted_help')}
           </p>
-        </div>`}
+        </div>
+        ${wall.slide_sync ? `<div style="margin-top:10px">
+          <label for="screenTrim" style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:3px">${t('wall.trim')}</label>
+          <input type="number" id="screenTrim" class="input" value="${Number(rect.sync_trim_ms) || 0}" min="-500" max="500" step="1" style="width:100%;font-size:12px">
+          <p style="margin:5px 0 0;font-size:10px;color:var(--text-muted);line-height:1.4">${t('wall.trim_help')}</p>
+        </div>` : ''}`}
         <p style="margin:8px 0 0;font-size:10px;color:var(--text-muted);line-height:1.4">
           ${t('wall.nudge_help')}
         </p>
       </div>
     `;
+    panel.querySelector('#screenTrim')?.addEventListener('input', (ev) => {
+      const r = getSelectedRect();
+      const v = Number(ev.target.value);
+      if (!r || !Number.isFinite(v)) return;
+      r.sync_trim_ms = Math.max(-500, Math.min(500, v));
+      markDirty();
+    });
     panel.querySelector('#screenRotation')?.addEventListener('change', (ev) => {
       const r = getSelectedRect();
       if (!r) return;
@@ -1003,6 +1028,38 @@ async function renderWallEditor(container, wallId) {
     });
   }
 
+  // "Play as one TV" needs every screen's player to support it: say which do not. While one does not, the
+  // server keeps the whole wall on the way it played before.
+  function renderOneTvWarn() {
+    const box = document.getElementById('wallOneTvWarn');
+    if (!box) return;
+    const lacking = screens.filter((s) => {
+      const d = deviceById(s.device_id);
+      return !(d && Array.isArray(d.capabilities) && d.capabilities.includes('playback.wall_slides'));
+    });
+    box.innerHTML = lacking.length
+      ? `<div class="info-card" style="padding:8px 10px;font-size:12px;border-color:var(--warning,#e0a800)">⚠️ ${esc(t(wall.slide_sync ? 'wall.one_tv_waiting' : 'wall.one_tv_unsupported', { names: lacking.map((s) => s.device_name || s.device_id.slice(0, 8)).join(', ') }))}</div>`
+      : '';
+  }
+  document.getElementById('wallOneTv')?.addEventListener('change', async (e) => {
+    const on = e.target.checked;
+    try {
+      await jsonOrThrow(`/walls/${wallId}`, { method: 'PUT', body: JSON.stringify({ slide_sync: on }) });
+      wall.slide_sync = on ? 1 : 0;
+      showToast(t(on ? 'wall.one_tv_saved_on' : 'wall.one_tv_saved_off'), 'success');
+    } catch (err) { e.target.checked = !on; showToast(err.message, 'error'); }
+    renderOneTvWarn();
+    renderSelectionPanel();
+  });
+  document.getElementById('wallDeckBtn')?.addEventListener('click', async () => {
+    if (!screens.length) { showToast(t('wall.no_panels'), 'info'); return; }
+    try {
+      const { firstSlide } = await import('./slides.js');   // only when asked for: the editor is a big file
+      const d = await api.post('/slide-decks', { name: wall.name, doc: { ...wallShape(player, screens), slides: [firstSlide()] } });
+      location.hash = `#/slides?deck=${encodeURIComponent(d.id)}`;
+    } catch (err) { showToast(err.message, 'error'); }
+  });
+
   // Panels whose player predates wall zones play the playlist across the whole wall instead — say so
   // by name rather than letting the wall come out half right.
   function renderZoneWarn() {
@@ -1178,6 +1235,7 @@ async function renderWallEditor(container, wallId) {
         rotation: s.rotation || 0,
         canvas_x: Math.round(s.x), canvas_y: Math.round(s.y),
         canvas_width: Math.round(s.w), canvas_height: Math.round(s.h),
+        sync_trim_ms: s.sync_trim_ms || 0,
       }));
       // Through api.js, not the local API() helper: that one never rejects, so a refusal (head office
       // drives this wall, or store triggers it would hide) used to be reported as "Layout saved".
@@ -1245,6 +1303,7 @@ async function renderWallEditor(container, wallId) {
 
   renderAll();
   renderZoneWarn();
+  renderOneTvWarn();
   renderZoneItems();
 
   // Live: refresh every 5s while the box is ticked (screenshots are cheap and safe on a live wall —

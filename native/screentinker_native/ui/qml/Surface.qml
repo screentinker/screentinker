@@ -77,7 +77,8 @@ Item {
      * and waits (server lib/slide-render.js HOLD_SCRIPT); a clip stops on its first frame (Slot.qml).
      * An item with no token drops whatever was prepared.
      */
-    function prepKeyOf(it) { return it ? (it.kind + "|" + String(it.source || "").split("#")[0]) : "" }
+    // `timed`: a page built for one moment of a wall's clock is only right for that moment.
+    function prepKeyOf(it) { return it ? (it.kind + "|" + String(it.source || "").split("#")[0] + (it.timed ? "|" + it.timed : "")) : "" }
     function endOf(src) { var m = /(?:^|[#&])st-end=(\d{10,16})(?:&|$)/.exec(String(src || "").split("#")[1] || ""); return m ? m[1] : "0" }
     function prepare(item) {
         var b = backSlot()
@@ -92,6 +93,8 @@ Item {
         b.front = false
         b.visible = true
         b.opacity = 0
+        // A page on a wall's clock must be running when its moment comes, and Qt draws nothing at 0: drawn, but not seen.
+        if (item.timed) b.opacity = 0.004
         b.z = 0
         frontSlot().z = 1
         b.prepKey = prepKeyOf(item)
@@ -113,6 +116,11 @@ Item {
         if (s && s.kind === "external") s.markReady()
     }
     function control(cmd) {
+        if (cmd.js_both !== undefined) {   // the page waiting its turn needs the time as well
+            if (slotA.item) slotA.runJs(cmd.js_both)
+            if (slotB.item) slotB.runJs(cmd.js_both)
+            return
+        }
         var s = frontSlot()
         if (!s || !s.item) return
         if (cmd.seek_ms !== undefined) s.seek(cmd.seek_ms)

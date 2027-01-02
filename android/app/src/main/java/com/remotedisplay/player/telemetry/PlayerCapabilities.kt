@@ -41,6 +41,16 @@ object PlayerCapabilities {
             val canWriteSettings = try { Settings.System.canWrite(context) } catch (_: Throwable) { false }
             val accessibility = DeviceInfo(context).isAccessibilityEnabled()
 
+            /*
+             * A video wall played as one TV (player/WallZoneRenderer.kt, slide_sync). Slides put their motion on
+             * the wall's clock with document.getAnimations, WebView 84. A screen that shows only signed pages
+             * (trust/) cannot: the page for a wall is another page. Without this the whole wall plays as before.
+             */
+            val webView = com.remotedisplay.player.kiosk.WebViewVersion.chromeMajor(
+                try { android.webkit.WebSettings.getDefaultUserAgent(context) } catch (_: Throwable) { null }) ?: 0
+            val trust = com.remotedisplay.player.trust.Trust.get(context)
+            if (webView >= 84 && !trust.enforce && !trust.locked) caps += "playback.wall_slides"
+
             // ---- always true on the Android player -------------------------------------------------
             // Every content type the playlist engine renders, plus the layout features built on it.
             caps += listOf(

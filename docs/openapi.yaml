@@ -279,6 +279,16 @@ components:
               type: integer
             rows:
               type: integer
+        wall_screens:
+          type: array
+          description: Editor-only. Where the screens of the video wall this deck is made for sit on its canvas, as fractions of it.
+          items:
+            type: object
+            properties:
+              x: { type: number }
+              y: { type: number }
+              w: { type: number }
+              h: { type: number }
         music:
           type:
             - string
@@ -608,6 +618,8 @@ components:
                                 - slideD
                                 - zoom
                                 - wipe
+                                - crossR
+                                - crossL
                                 - flyL
                                 - flyR
                                 - flyU
@@ -4359,6 +4371,9 @@ components:
           type: number
         sync_mode:
           type: string
+        slide_sync:
+          type: integer
+          description: 1 when the wall plays as one TV, every screen on one clock and slides drawn across all of them.
         leader_device_id:
           type:
             - string
@@ -4438,6 +4453,9 @@ components:
                 type:
                   - number
                   - 'null'
+              sync_trim_ms:
+                type: number
+                description: How much later this TV shows its picture than the others, in ms (-500 to 500). Only on a wall with slide_sync.
     PipClearInput:
       type: object
       required:
@@ -18901,6 +18919,11 @@ paths:
                   enum:
                     - leader
                   description: The leader panel drives the others (the only mode).
+                slide_sync:
+                  type: boolean
+                  description: >-
+                    Play the wall as one TV. Needs every screen's player to declare `playback.wall_slides`;
+                    otherwise 409 `WALL_PLAYER_TOO_OLD` with the screens by name in `screens`.
                 leader_device_id:
                   type:
                     - string
@@ -19279,6 +19302,9 @@ paths:
                         type:
                           - number
                           - 'null'
+                      sync_trim_ms:
+                        type: number
+                        description: How much later this TV shows its picture than the others, in ms (-500 to 500). Only on a wall with slide_sync.
       responses:
         '200':
           description: The wall with its new panels.
