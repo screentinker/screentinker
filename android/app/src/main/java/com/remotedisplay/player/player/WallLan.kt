@@ -19,7 +19,14 @@ import java.security.SecureRandom
 class WallLan private constructor(private val host: String, private val port: Int, private val key: ByteArray, private val leader: Boolean, private val clock: WallClock) {
     @Volatile private var stopped = false
     @Volatile private var socket: DatagramSocket? = null
-    private val thread = Thread({ try { if (leader) answer() else ask() } catch (e: Exception) { if (!stopped) Log.i(TAG, "no local tick: ${e.message}") } finally { try { socket?.close() } catch (_: Exception) {} } }, "wall-lan").apply { isDaemon = true }
+    private val thread = Thread({
+        // Opened again whenever it ends or the leader goes quiet: on Android a connected socket stays deaf after the
+        // leader restarted (its port was closed for a moment), and after this player moved to another network.
+        while (!stopped) {
+            try { if (leader) answer() else ask() } catch (e: Exception) { if (!stopped) Log.i(TAG, "no local tick: ${e.message}") } finally { try { socket?.close() } catch (_: Exception) {} }
+            try { if (!stopped) Thread.sleep(REOPEN_MS) } catch (_: InterruptedException) {}
+        }
+    }, "wall-lan").apply { isDaemon = true }
 
     fun stop() { stopped = true; thread.interrupt(); try { socket?.close() } catch (_: Exception) {} }
 
@@ -40,8 +47,9 @@ class WallLan private constructor(private val host: String, private val port: In
     private fun ask() {
         val s = DatagramSocket().also { socket = it }
         s.connect(InetAddress.getByName(host), port)      // answers from anyone else are dropped
+        if (stopped) return
         s.soTimeout = 250
-        val rnd = SecureRandom(); val nonce = ByteArray(8); val p = DatagramPacket(ByteArray(64), 64); var heard = 0
+        val rnd = SecureRandom(); val nonce = ByteArray(8); val p = DatagramPacket(ByteArray(64), 64); var heard = 0; var quiet = 0
         while (!stopped) {
             rnd.nextBytes(nonce)
             val req = request(key, nonce)
@@ -54,15 +62,21 @@ class WallLan private constructor(private val host: String, private val port: In
                     val now = WallClock.uptimeMs()
                     val t = timeIn(p.data, p.length, nonce) ?: continue      // a late answer to an earlier question
                     if (clock.ingest(sent, now, t, local = true) && ++heard == 5) Log.i(TAG, "following the wall's leader on the local network")
+                    quiet = 0
                     break
                 }
-            } catch (e: Exception) { if (stopped || s.isClosed) return }     // nobody there: the server's clock goes on
+            } catch (e: Exception) {      // nobody there: the server's clock goes on
+                if (stopped || s.isClosed) return
+                if (++quiet >= QUIET) { if (heard >= 5) Log.i(TAG, "the wall's leader went quiet"); return }
+            }
             try { Thread.sleep(400) } catch (_: InterruptedException) { return }
         }
     }
 
     companion object {
         private const val TAG = "WallLan"
+        private const val QUIET = 6              // unanswered questions in a row, about 4 s
+        private const val REOPEN_MS = 1000L
 
         fun request(key: ByteArray, nonce: ByteArray): ByteArray = ByteBuffer.allocate(36).put("STW1".toByteArray()).put(key).put(nonce).array()
 

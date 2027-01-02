@@ -14,6 +14,8 @@ import time
 
 log = logging.getLogger("wall_lan")
 ASK_EVERY = 0.4
+QUIET = 10              # questions without an answer before the socket is opened again
+REOPEN_S = 1.0
 
 
 def mono():
@@ -48,6 +50,7 @@ class _Leader(asyncio.DatagramProtocol):
 class _Follower(asyncio.DatagramProtocol):
     def __init__(self, key, clock):
         self.key, self.clock, self.tr, self.sent, self.heard = key, clock, None, {}, 0
+        self.quiet = 0
 
     def connection_made(self, tr):
         self.tr = tr
@@ -56,6 +59,7 @@ class _Follower(asyncio.DatagramProtocol):
         nonce = os.urandom(8)
         self.sent = {k: v for k, v in self.sent.items() if mono() - v < 1000}
         self.sent[nonce] = mono()
+        self.quiet += 1
         self.tr.sendto(b"STW1" + self.key + nonce + bytes(8))
 
     def datagram_received(self, data, addr):
@@ -64,6 +68,7 @@ class _Follower(asyncio.DatagramProtocol):
             sent = self.sent.pop(data[4:12], None)
             if sent is not None and self.clock.ingest(sent, now, struct.unpack(">d", data[12:])[0], near=True):
                 self.heard += 1
+                self.quiet = 0
                 if self.heard == 5:
                     log.info("following the wall's leader on the local network")
 
@@ -72,22 +77,29 @@ class _Follower(asyncio.DatagramProtocol):
 
 
 async def run(cfg, leader, clock):
-    """Until cancelled."""
+    """Until cancelled. Opened again when it fails or the leader goes quiet: a connected socket can stay deaf after the
+    leader restarted or this player moved to another network."""
     host, port, key = cfg
     loop = asyncio.get_running_loop()
-    tr = None
-    try:
-        if leader and sys.platform == "win32":
-            return          # a listening port there puts a firewall question on the screen: this wall stays on the server's clock
-        if leader:
-            tr, _ = await loop.create_datagram_endpoint(lambda: _Leader(key, clock), local_addr=("0.0.0.0", port))
-            await asyncio.Event().wait()
-        tr, p = await loop.create_datagram_endpoint(lambda: _Follower(key, clock), remote_addr=(host, port))
-        while True:
-            p.ask()
-            await asyncio.sleep(ASK_EVERY)
-    except OSError as e:
-        log.info("no local tick: %s", e)
-    finally:
-        if tr is not None:
-            tr.close()
+    if leader and sys.platform == "win32":
+        return          # a listening port there puts a firewall question on the screen: this wall stays on the server's clock
+    while True:
+        tr = None
+        try:
+            if leader:
+                tr, _ = await loop.create_datagram_endpoint(lambda: _Leader(key, clock), local_addr=("0.0.0.0", port))
+                while not tr.is_closing():
+                    await asyncio.sleep(5)
+            else:
+                tr, p = await loop.create_datagram_endpoint(lambda: _Follower(key, clock), remote_addr=(host, port))
+                while p.quiet < QUIET and not tr.is_closing():
+                    p.ask()
+                    await asyncio.sleep(ASK_EVERY)
+                if p.heard >= 5:
+                    log.info("the wall's leader went quiet")
+        except OSError as e:
+            log.info("no local tick: %s", e)
+        finally:
+            if tr is not None:
+                tr.close()
+        await asyncio.sleep(REOPEN_S)

@@ -82,6 +82,31 @@ def test_the_local_tick_answers_only_with_the_walls_key():
     assert wall_lan.parse(None) is None and wall_lan.parse({"host": "h", "port": 5, "key": "00" * 16}) is None and wall_lan.parse({"host": "h", "port": 5000, "key": "zz"}) is None
 
 
+def test_the_leader_may_restart(monkeypatch):
+    import asyncio
+    import socket
+    from screentinker_native.net import wall_lan
+    monkeypatch.setattr(wall_lan, "ASK_EVERY", 0.02); monkeypatch.setattr(wall_lan, "REOPEN_S", 0.05)
+
+    async def go():
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+        lead, follow, t = WallClock(), WallClock(), wall_lan.mono()
+        lead.ingest(t - 2, t, t - 1 + 5_000_003.0); follow.ingest(t - 2, t, t - 1 + 5_000_000.0)
+        cfg = wall_lan.parse({"host": "127.0.0.1", "port": port, "key": "ab" * 16})
+        first = asyncio.ensure_future(wall_lan.run(cfg, True, lead))         # the port is still taken: it keeps trying
+        f = asyncio.ensure_future(wall_lan.run(cfg, False, follow))
+        await asyncio.sleep(0.2); s.close(); await asyncio.sleep(0.6)
+        a = follow.heard[True]
+        first.cancel(); await asyncio.sleep(0.5)
+        b = follow.heard[True]
+        again = asyncio.ensure_future(wall_lan.run(cfg, True, lead)); await asyncio.sleep(0.6)
+        c = follow.heard[True]
+        again.cancel(); f.cancel()
+        return a, b, c
+    a, b, c = asyncio.run(go())
+    assert a > 5 and b <= a + 1 and c > b + 5, (a, b, c)
+
+
 def wall(**k):
     return dict({"slide_sync": 1, "canvas_layout": True, "player_rect": {"x": 0, "y": 0, "w": 3840, "h": 1080},
                  "screen_rect": {"x": 1920, "y": 0, "w": 1920, "h": 1080}}, **k)

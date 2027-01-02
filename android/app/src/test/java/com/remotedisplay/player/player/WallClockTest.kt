@@ -56,6 +56,27 @@ class WallClockTest {
         assertNull(WallLan.timeIn(a, a.size, ByteArray(8))); assertNull(WallLan.replyTo(q, q.size, ByteArray(16), 1.5)); assertNull(WallLan.replyTo(q, q.size, key, null)); assertNull(WallLan.replyTo(q, 20, key, 1.5))
     }
 
+    @Test fun `the leader may restart`() {
+        val port = java.net.DatagramSocket(0).use { it.localPort }
+        val cfg = org.json.JSONObject().put("host", "127.0.0.1").put("port", port).put("key", "ab".repeat(16))
+        val key = ByteArray(16) { 0xab.toByte() }
+        // Answers each question, as the leader does, counting them.
+        fun leader(): Pair<java.net.DatagramSocket, java.util.concurrent.atomic.AtomicInteger> {
+            val s = java.net.DatagramSocket(port); val n = java.util.concurrent.atomic.AtomicInteger()
+            Thread { val p = java.net.DatagramPacket(ByteArray(64), 64)
+                try { while (true) { p.length = 64; s.receive(p); WallLan.replyTo(p.data, p.length, key, 1.5)?.let { s.send(java.net.DatagramPacket(it, it.size, p.socketAddress)); n.incrementAndGet() } } } catch (_: Exception) {} }.apply { isDaemon = true }.start()
+            return s to n
+        }
+        val (a, first) = leader()
+        val lan = WallLan.start(cfg, false, WallClock())!!
+        try {
+            Thread.sleep(1500); assertTrue(first.get() >= 2); a.close()
+            Thread.sleep(6000)                                       // long enough to be given up and opened again
+            val (b, second) = leader(); Thread.sleep(3000); b.close()
+            assertTrue("heard again: ${second.get()}", second.get() >= 2)
+        } finally { lan.stop() }
+    }
+
     @Test fun `slice and when one zone is a wall layout`() {
         val z = WallZones.ZoneGeom("wall-canvas", 0f, 0f, 100f, 100f); val p = WallController.Rect(0f, 0f, 3840f, 1080f)
         assertArrayEquals(floatArrayOf(0.5f, 0f, 0.5f, 1f), WallZones.slice(z, p, WallController.Rect(1920f, 0f, 1920f, 1080f)), 1e-6f)
