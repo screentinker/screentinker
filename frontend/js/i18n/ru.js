@@ -9768,6 +9768,8 @@ export default {
   'slides.motion.fly_r': "Полёт →",
   'slides.motion.fly_u': "Полёт ↑",
   'slides.motion.fly_d': "Полёт ↓",
+  'slides.motion.cross_r': "Насквозь →",
+  'slides.motion.cross_l': "Насквозь ←",
   'slides.motion.spin': "Вращение",
   'slides.motion.flip': "Переворот",
   'slides.motion.pop': "Выскакивание",

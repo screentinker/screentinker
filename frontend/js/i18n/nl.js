@@ -6860,6 +6860,8 @@ export default {
   'slides.motion.fly_r': "Vliegen →",
   'slides.motion.fly_u': "Vliegen ↑",
   'slides.motion.fly_d': "Vliegen ↓",
+  'slides.motion.cross_r': "Helemaal over →",
+  'slides.motion.cross_l': "Helemaal over ←",
   'slides.motion.spin': "Draaien",
   'slides.motion.flip': "Omklappen",
   'slides.motion.pop': "Opspringen",

@@ -9072,6 +9072,8 @@ export default {
   'slides.motion.fly_r': "Volar →",
   'slides.motion.fly_u': "Volar ↑",
   'slides.motion.fly_d': "Volar ↓",
+  'slides.motion.cross_r': "De lado a lado →",
+  'slides.motion.cross_l': "De lado a lado ←",
   'slides.motion.spin': "Girar",
   'slides.motion.flip': "Voltear",
   'slides.motion.pop': "Aparecer de golpe",

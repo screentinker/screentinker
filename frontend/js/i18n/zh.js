@@ -4587,6 +4587,8 @@ export default {
   'slides.motion.fly_r': "飞入 →",
   'slides.motion.fly_u': "飞入 ↑",
   'slides.motion.fly_d': "飞入 ↓",
+  'slides.motion.cross_r': "横穿 →",
+  'slides.motion.cross_l': "横穿 ←",
   'slides.motion.spin': "旋转",
   'slides.motion.flip': "翻转",
   'slides.motion.pop': "弹出",

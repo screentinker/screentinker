@@ -1144,6 +1144,8 @@ export default {
   'slides.motion.fly_r': "طيران →",
   'slides.motion.fly_u': "طيران ↑",
   'slides.motion.fly_d': "طيران ↓",
+  'slides.motion.cross_r': "عبور كامل →",
+  'slides.motion.cross_l': "عبور كامل ←",
   'slides.motion.spin': "دوران",
   'slides.motion.flip': "قلب",
   'slides.motion.pop': "ظهور مفاجئ",

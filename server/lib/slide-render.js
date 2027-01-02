@@ -1682,6 +1682,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
       // fully opaque. On an engine without custom properties the keyframe value is dropped and
       // the plain opacity below still applies.
       s.opacity === 1 ? '' : `opacity:${s.opacity};--st-o:${s.opacity}`,
+      e.motion && motionFx.isAcross(e.motion.animation) ? `--st-x:${Number(e.x) || 0}` : '',
       s.radius ? `border-radius:${s.radius}cqw` : '',
     ];
 
@@ -2061,7 +2062,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
   @keyframes st-slide-u-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateY(-26%) } }
   @keyframes st-slide-d-out { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:translateY(26%) } }
   @keyframes st-zoom-out    { from { opacity:var(--st-o,1); transform:none } to { opacity:0; transform:scale(.86) } }
-  @keyframes st-wipe-out    { from { clip-path:inset(0 0 0 0) }            to { clip-path:inset(0 0 0 100%) } }` : ''}${motionFx.keyframesCss(slide)}
+  @keyframes st-wipe-out    { from { clip-path:inset(0 0 0 0) }            to { clip-path:inset(0 0 0 100%) } }` : ''}${motionFx.keyframesCss(slide, !!wall)}
 </style>${wall ? wall.WALL_START : ''}${
   // Only a slide with something to hold: an entrance, an exit or a clip, and still in the head, so
   // it sees every clip the parser adds. Every other slide renders byte for byte as before.

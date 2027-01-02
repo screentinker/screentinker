@@ -28,6 +28,16 @@ const MOVES = Object.freeze({
   iris:  ['st-iris',  'clip-path:circle(0 at 50% 50%)', 'clip-path:circle(75% at 50% 50%)'],
   sweep: ['st-sweep', 'clip-path:circle(0 at 100% 0)', 'clip-path:circle(150% at 100% 0)'],
 });
+/*
+ * Right across: in at one side of the slide and out at the other, at whatever height the element sits. An entrance
+ * only, that ends out of sight. Made for a wall played as one TV (lib/slide-wall.js), where it passes over every
+ * screen. --st-x is the element's own left edge, in percent of the slide.
+ */
+const ACROSS = Object.freeze({
+  crossR: ['st-cross-r', 'transform:translateX(calc(-100% - var(--st-x,0) * 1vw))', 'transform:translateX(calc((100 - var(--st-x,0)) * 1vw))'],
+  crossL: ['st-cross-l', 'transform:translateX(calc((100 - var(--st-x,0)) * 1vw))', 'transform:translateX(calc(-100% - var(--st-x,0) * 1vw))'],
+});
+const isAcross = (k) => has(ACROSS, k);
 // An exit that leaves the way it is named: in from the bottom ("Fly up") goes on out at the top.
 const EXIT_HIDDEN = Object.freeze({
   flyU: 'opacity:0; transform:translateY(-75vh)',
@@ -36,7 +46,7 @@ const EXIT_HIDDEN = Object.freeze({
 });
 const names = (suffix) => Object.freeze(Object.fromEntries(
   Object.entries(MOVES).map(([k, [name]]) => [k, name + suffix])));
-const ENTRANCES = names('');
+const ENTRANCES = Object.freeze({ ...names(''), crossR: ACROSS.crossR[0], crossL: ACROSS.crossL[0] });
 const EXITS = names('-out');
 
 const EASINGS = Object.freeze({
@@ -55,7 +65,7 @@ const DRIFTS = Object.freeze({
 });
 const DRIFT_SECONDS = 24;
 
-const has = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+function has(o, k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); }
 
 function normalizeDrift(v) { return has(DRIFTS, v) ? v : null; }
 /* The declaration for the picture itself. A fixed speed, so a long slide drifts back and forth. */
@@ -89,9 +99,13 @@ function entranceEnd(e) {
 }
 
 /** The keyframes this slide uses, and no others. */
-function keyframesCss(slide) {
+function keyframesCss(slide, wall) {
   const out = new Set();
   for (const e of slide.elements) {
+    if (e.motion && has(ACROSS, e.motion.animation)) {
+      const [name, from, to] = ACROSS[e.motion.animation];
+      out.add(`@keyframes ${name} { from { ${from} } to { ${to} } }`);
+    }
     if (e.motion && has(MOVES, e.motion.animation)) {
       const [name, hidden, rest] = MOVES[e.motion.animation];
       out.add(`@keyframes ${name} { from { ${hidden} } to { ${rest || REST} } }`);
@@ -104,7 +118,9 @@ function keyframesCss(slide) {
   for (const d of [slide.backgroundDrift, ...slide.elements.map((e) => e.drift)]) {
     if (has(DRIFTS, d)) out.add(`@keyframes ${DRIFTS[d][0]} { from { ${DRIFTS[d][1]} } to { ${DRIFTS[d][2]} } }`);
   }
-  return [...out].map((k) => `\n  ${k}`).join('');
+  const css = [...out].map((k) => `\n  ${k}`).join('');
+  // On a wall the page is one screen and the slide is all of them: WALL_FIT says how big the slide is.
+  return wall ? css.replace(/(-?[\d.]+)v([wh])\b/g, 'calc(var(--st-v$2) * $1)') : css;
 }
 
 /*
@@ -263,6 +279,7 @@ const FX_SCRIPT = `<script>
 </script>`;
 
 module.exports = {
+  isAcross,
   ENTRANCES, EXITS, EASINGS, DRIFTS, TEXT_FX, TEXT_KINDS, FX_SCRIPT,
   normalizeDrift, normalizeTextFx, driftCss, entranceEnd, keyframesCss,
 };

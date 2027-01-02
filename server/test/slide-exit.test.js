@@ -87,7 +87,7 @@ test('an exit renders as data on its element, its keyframes, and the script', ()
 });
 
 test('every exit has its keyframes', () => {
-  for (const k of Object.keys(S.ANIMATIONS)) {
+  for (const k of Object.keys(S.EXIT_ANIMATIONS)) {
     const html = S.renderSlideHtml(slide({ animation: k }));
     assert.match(html, new RegExp(`@keyframes ${S.EXIT_ANIMATIONS[k]} `), k);
   }

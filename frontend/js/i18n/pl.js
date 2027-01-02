@@ -9661,6 +9661,8 @@ export default {
   'slides.motion.fly_r': "Wlot →",
   'slides.motion.fly_u': "Wlot ↑",
   'slides.motion.fly_d': "Wlot ↓",
+  'slides.motion.cross_r': "Na wylot →",
+  'slides.motion.cross_l': "Na wylot ←",
   'slides.motion.spin': "Obrót",
   'slides.motion.flip': "Odwrócenie",
   'slides.motion.pop': "Wyskok",

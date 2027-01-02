@@ -27,8 +27,8 @@ test('a slide without the new moves carries none of their output', () => {
 test('each move emits its own keyframes, in and out, and no others', () => {
   for (const k of Object.keys(M.ENTRANCES)) {
     const html = S.renderSlideHtml(slide([el({ motion: { animation: k }, exit: { animation: k } })]));
-    const found = [...html.matchAll(/@keyframes (st-(?:fly|spin|flip|pop|iris|sweep)[a-z-]*)/g)].map((m) => m[1]);
-    assert.deepEqual(found.sort(), [M.ENTRANCES[k], M.EXITS[k]].sort(), k);
+    const found = [...html.matchAll(/@keyframes (st-(?:fly|spin|flip|pop|iris|sweep|cross)[a-z-]*)/g)].map((m) => m[1]);
+    assert.deepEqual(found.sort(), [M.ENTRANCES[k], M.EXITS[k]].filter(Boolean).sort(), k);
   }
 });
 

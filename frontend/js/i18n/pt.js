@@ -9155,6 +9155,8 @@ export default {
   'slides.motion.fly_r': "Voar →",
   'slides.motion.fly_u': "Voar ↑",
   'slides.motion.fly_d': "Voar ↓",
+  'slides.motion.cross_r': "De ponta a ponta →",
+  'slides.motion.cross_l': "De ponta a ponta ←",
   'slides.motion.spin': "Girar",
   'slides.motion.flip': "Virar",
   'slides.motion.pop': "Saltar",

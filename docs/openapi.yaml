@@ -618,6 +618,8 @@ components:
                                 - slideD
                                 - zoom
                                 - wipe
+                                - crossR
+                                - crossL
                                 - flyL
                                 - flyR
                                 - flyU

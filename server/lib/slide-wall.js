@@ -94,6 +94,7 @@ const WALL_FIT = `<script>
     var st = stage.style;
     st.position = 'absolute';
     st.width = sw + 'px'; st.height = sh + 'px';
+    st.setProperty('--st-vw', sw / 100 + 'px'); st.setProperty('--st-vh', sh / 100 + 'px');
     st.left = ((bw - sw) / 2 - slice[0] * bw) + 'px'; st.top = ((bh - sh) / 2 - slice[1] * bh) + 'px';
     for (var j = 0; j < sized.length; j++) {
       if (sized[j][1] > 0) sized[j][0].style.fontSize = (sized[j][1] / 100 * w) + 'px';

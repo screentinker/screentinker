@@ -3851,6 +3851,8 @@ export default {
   'slides.motion.fly_r': "उड़ान →",
   'slides.motion.fly_u': "उड़ान ↑",
   'slides.motion.fly_d': "उड़ान ↓",
+  'slides.motion.cross_r': "आर-पार →",
+  'slides.motion.cross_l': "आर-पार ←",
   'slides.motion.spin': "घुमाव",
   'slides.motion.flip': "पलटें",
   'slides.motion.pop': "पॉप",

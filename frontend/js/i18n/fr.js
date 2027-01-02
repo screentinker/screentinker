@@ -5880,6 +5880,8 @@ export default {
   'slides.motion.fly_r': "Voler →",
   'slides.motion.fly_u': "Voler ↑",
   'slides.motion.fly_d': "Voler ↓",
+  'slides.motion.cross_r': "Traverser →",
+  'slides.motion.cross_l': "Traverser ←",
   'slides.motion.spin': "Rotation",
   'slides.motion.flip': "Retourner",
   'slides.motion.pop': "Surgir",

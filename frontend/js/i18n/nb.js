@@ -10384,6 +10384,8 @@ export default {
   'slides.motion.fly_r': "Fly →",
   'slides.motion.fly_u': "Fly ↑",
   'slides.motion.fly_d': "Fly ↓",
+  'slides.motion.cross_r': "Tvers over →",
+  'slides.motion.cross_l': "Tvers over ←",
   'slides.motion.spin': "Roter",
   'slides.motion.flip': "Vend",
   'slides.motion.pop': "Sprett",

@@ -46,6 +46,7 @@ const ANIMS = {
   flyL: 'slides.motion.fly_l', flyR: 'slides.motion.fly_r', flyU: 'slides.motion.fly_u', flyD: 'slides.motion.fly_d',
   spin: 'slides.motion.spin', flip: 'slides.motion.flip', pop: 'slides.motion.pop',
   iris: 'slides.motion.iris', sweep: 'slides.motion.sweep',
+  crossR: 'slides.motion.cross_r', crossL: 'slides.motion.cross_l',
 };
 // Exits: the same keys as the entrances (lib/slide-render.js EXIT_ANIMATIONS), labelled as exits.
 const EXITS = {
@@ -1901,6 +1902,7 @@ function renderStage(container) {
     d.dataset.ei = String(i);
     if (e.motion && e.motion.animation !== 'none') {
       d.dataset.anim = e.motion.animation;
+      d.style.setProperty('--st-x', String(Number(boxOf(e).x) || 0));   // where a move right across starts from
       d.style.setProperty('--dur', `${e.motion.duration}s`);
       d.style.setProperty('--delay', `${e.motion.delay}s`);
       d.style.setProperty('--ease', EASING_CSS[e.motion.easing] || 'ease-out');
@@ -1974,8 +1976,8 @@ function renderStage(container) {
     paintVisibility(d, e);
     stage.appendChild(d);
   });
-  paintLedGrid(stage);
   paintWallScreens(stage);
+  paintLedGrid(stage);
   // A generation in progress keeps building on top (only on its own slide): the repaint above emptied the stage.
   if (liveLayer) liveLayer.attach();
   // Selection chrome goes on last, above every element; the nodes themselves stay listener-free.

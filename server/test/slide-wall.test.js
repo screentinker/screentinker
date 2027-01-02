@@ -41,3 +41,13 @@ test('the support flag is known, and in no baseline: a player that says nothing 
     assert.equal(caps.supports({ platform, capabilities: null }, wall.CAPABILITY), false, platform);
   }
 });
+
+test('moves measure the whole canvas on a wall, and are the same text as ever on a single screen', () => {
+  const c = (animation) => ({ template: { aspect: '32:9', background: '#000000', elements: [
+    { slot: 'a', kind: 'text', box: { x: 12, y: 10, w: 20 }, style: { size_cqw: 4 }, motion: { animation, delay: 0, duration: 6, easing: 'linear' } }] }, fields: { a: 'Hi' } });
+  assert.ok(renderSlideHtml(c('flyL')).includes('translateX(-75vw)'));
+  const w = renderSlideHtml(c('flyL'), { wall: true });
+  assert.ok(w.includes('translateX(calc(var(--st-vw) * -75))') && !/\d+v[wh]\)/.test(w.slice(w.indexOf('@keyframes st-fly-l'), w.indexOf('@keyframes st-fly-l') + 200)));
+  for (const o of [{}, { wall: true }]) assert.ok(renderSlideHtml(c('crossR'), o).includes('--st-x:12'));
+  assert.ok(!renderSlideHtml(c('flyL')).includes('--st-x'));
+});

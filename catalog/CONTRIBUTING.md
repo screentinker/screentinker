@@ -185,7 +185,7 @@ template reads only the resulting public values.
 - **Fonts** are the five bundled with ScreenTinker (SIL OFL): `inter` (text), `archivo` (display),
   `oswald` (condensed), `bitter` (serif), `jetbrains-mono` (monospace).
 - **Motion**: `animation` `fade|slideL|slideR|slideU|slideD|zoom|wipe`, or a bigger move:
-  `flyL|flyR|flyU|flyD|spin|flip|pop|iris|sweep`, `delay`, `duration`,
+  `flyL|flyR|flyU|flyD|spin|flip|pop|iris|sweep|crossR|crossL`, `delay`, `duration`,
   `easing` `ease-out|ease-in|ease-in-out|linear|soft|swoosh|overshoot`. Text can arrive in pieces or
   count up with `text_fx: { type: letters|words|count|wheel, spread }`, and a photo or clip can move
   slowly with `drift: in|out|left|right` (`background_drift` on the template). ⚠️ Every animation except `wipe` ends at

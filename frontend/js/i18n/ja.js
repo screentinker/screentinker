@@ -5880,6 +5880,8 @@ export default {
   'slides.motion.fly_r': "フライ →",
   'slides.motion.fly_u': "フライ ↑",
   'slides.motion.fly_d': "フライ ↓",
+  'slides.motion.cross_r': "端から端へ →",
+  'slides.motion.cross_l': "端から端へ ←",
   'slides.motion.spin': "回転",
   'slides.motion.flip': "フリップ",
   'slides.motion.pop': "ポップ",

@@ -5290,6 +5290,8 @@ export default {
   'slides.motion.fly_r': "Einfliegen →",
   'slides.motion.fly_u': "Einfliegen ↑",
   'slides.motion.fly_d': "Einfliegen ↓",
+  'slides.motion.cross_r': "Quer hindurch →",
+  'slides.motion.cross_l': "Quer hindurch ←",
   'slides.motion.spin': "Drehen",
   'slides.motion.flip': "Umklappen",
   'slides.motion.pop': "Aufpoppen",

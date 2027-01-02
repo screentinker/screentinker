@@ -8870,6 +8870,8 @@ export default {
   'slides.motion.fly_r': "Flyv →",
   'slides.motion.fly_u': "Flyv ↑",
   'slides.motion.fly_d': "Flyv ↓",
+  'slides.motion.cross_r': "Tværs over →",
+  'slides.motion.cross_l': "Tværs over ←",
   'slides.motion.spin': "Drej",
   'slides.motion.flip': "Vend",
   'slides.motion.pop': "Pop",

@@ -5111,6 +5111,8 @@ export default {
   'slides.motion.fly_r': "Vola →",
   'slides.motion.fly_u': "Vola ↑",
   'slides.motion.fly_d': "Vola ↓",
+  'slides.motion.cross_r': "Attraversa →",
+  'slides.motion.cross_l': "Attraversa ←",
   'slides.motion.spin': "Rotazione",
   'slides.motion.flip': "Capovolgi",
   'slides.motion.pop': "Comparsa a scatto",
