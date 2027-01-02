@@ -779,3 +779,26 @@ def test_a_layout_change_still_rebuilds_every_zone(eng):
     finally:
         for r in e.zone_runners.values():
             r.stop()
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+def test_engine_gives_wall_pages_its_own_timer_on_windows_only(eng, monkeypatch, platform):
+    """A Windows page's Date.now() wanders by milliseconds: it reads the timer this process reads instead."""
+    from types import SimpleNamespace
+    from screentinker_native.player import engine as mod
+    e, app = eng
+    app.wall_now_ms = lambda: app.now
+    app.link = SimpleNamespace(set_wall_clock=lambda *a: None)
+    app.cache.files.update(A="/c/A.mp4")
+    app.now = 1_000
+    p = wall_payload(0, ["a"], [VID_A, HOLD_A])
+    p["wall_config"]["slide_sync"] = 1
+    e.on_payload(p)
+    e._wz_tick()
+    assert e.wz_zones[0].token is not None
+    app.stage.take()
+    monkeypatch.setattr(mod, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(mod, "mono_ms", lambda: 400.0)
+    e._wz_tick()
+    sent = [x[2]["js_both"] for x in app.stage.take() if x[0] == "control" and "js_both" in x[2]]
+    assert sent == (["window.__stWallTick&&window.__stWallTick(400.000,600.000)"] if platform == "win32" else [])

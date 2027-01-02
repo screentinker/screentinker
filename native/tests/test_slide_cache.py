@@ -73,7 +73,7 @@ def test_a_wall_played_as_one_tv_never_gets_the_ordinary_page(tmp_path):
     assert ask()[1].endswith(wall.file_name)
     (tmp_path / (wall.file_name + ".csp")).write_text("sandbox allow-scripts")       # as the server sends every slide
     kind, body, _ = ask()
-    assert kind == "data" and b"location.hash" in body and b"st-wall-clock" in body and b"wall=1&amp;st_frame=1" in body
+    assert kind == "data" and b"location.hash" in body and b"st-wall-clock" in body and b"st-wall-tick" in body and b"wall=1&amp;st_frame=1" in body
     assert SC.resolve(SC.local_url(wall) + "&st_frame=1", "http://s", "d", pages, {}, lambda e: None)[0] == "file"
     pages.prune({plain})
     assert pages.is_ready(plain) and not pages.is_ready(wall)

@@ -117,7 +117,8 @@ FRAME_HTML_WIDE = FRAME_HTML.replace('src="{src}"></iframe>', 'data-src="{src}">
 # A wall played as one TV: which part, and when it began, are behind the # too, and the wall's clock is told to this
 # document (player/engine.py), so it is passed on the way the web player does it (WALL_START, slide-wall.js).
 FRAME_HTML_WALL = FRAME_HTML_WIDE.replace("</script>", ";window.__stWallClock=function(o){f.contentWindow.postMessage("
-                                          "{type:'st-wall-clock',offset:o},'*')}</script>")
+                                          "{type:'st-wall-clock',offset:o},'*')};window.__stWallTick=function(t,o){f.contentWindow"
+                                          ".postMessage({type:'st-wall-tick',timer:t,offset:o},'*')}</script>")
 
 
 def is_code_page(path):

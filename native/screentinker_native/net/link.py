@@ -31,7 +31,7 @@ import aiohttp
 import socketio
 
 from ..logic import pair_link
-from ..logic.wall_clock import WallClock, ask_every_s
+from ..logic.wall_clock import WallClock, ask_every_s, mono_ms
 from . import wall_lan
 from .safe_http import no_downgrade
 from ..platform import deviceinfo, ops
@@ -144,18 +144,18 @@ class DeviceLink:
 
     def wall_now_ms(self):
         """An old server never answers; the heartbeat's clock then stands in."""
-        t = self.wall_clock.at(time.monotonic() * 1000.0)
+        t = self.wall_clock.at(mono_ms())
         return float(self.synced_now_ms()) if t is None else t
 
     async def _wall_clock_loop(self):
         while self.connected:
             if self.wall_clock_on:
-                await self.aemit("device:clock", {"t": time.monotonic() * 1000.0})
+                await self.aemit("device:clock", {"t": mono_ms()})
                 self._wall_clock_sent += 1
             await asyncio.sleep(ask_every_s(self._wall_clock_sent))
 
     def _on_clock_ack(self, d):
-        now = time.monotonic() * 1000.0
+        now = mono_ms()
         if self.wall_clock_on and isinstance(d, dict):
             self.wall_clock.ingest(d.get("t"), now, d.get("server_ms"))
 

@@ -8,7 +8,29 @@ the monotonic clock, so a step of this box's own clock changes nothing. Millisec
 
 A wall's leader also answers on the local network (net/wall_lan.py), in one or two ms instead of tens: while it does,
 the others follow it, as long as it is near what the server says.
+
+Read with mono_ms() and unix_ms() only. On Windows time.monotonic() moves in steps of 16 ms (Python before 3.13) and
+time.time() in steps of several: a screen there was up to 9 ms out.
 """
+import sys
+import time
+
+
+def mono_ms():
+    return time.perf_counter() * 1000.0
+
+
+def unix_ms():
+    return time.time() * 1000.0
+
+
+if sys.platform == "win32":
+    import ctypes
+
+    def unix_ms():
+        t = ctypes.c_uint64()           # a FILETIME: 100 ns since 1601
+        ctypes.windll.kernel32.GetSystemTimePreciseAsFileTime(ctypes.byref(t))
+        return t.value / 10000.0 - 11644473600000.0
 
 WINDOW_MS = 30000.0
 NEAR_WINDOW_MS = 10000.0

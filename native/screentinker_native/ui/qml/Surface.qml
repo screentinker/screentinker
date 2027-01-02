@@ -116,6 +116,11 @@ Item {
         if (s && s.kind === "external") s.markReady()
     }
     function control(cmd) {
+        if (cmd.js_both !== undefined) {   // the page waiting its turn needs the time as well
+            if (slotA.item) slotA.runJs(cmd.js_both)
+            if (slotB.item) slotB.runJs(cmd.js_both)
+            return
+        }
         var s = frontSlot()
         if (!s || !s.item) return
         if (cmd.seek_ms !== undefined) s.seek(cmd.seek_ms)

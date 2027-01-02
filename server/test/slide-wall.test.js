@@ -51,3 +51,29 @@ test('moves measure the whole canvas on a wall, and are the same text as ever on
   for (const o of [{}, { wall: true }]) assert.ok(renderSlideHtml(c('crossR'), o).includes('--st-x:12'));
   assert.ok(!renderSlideHtml(c('flyL')).includes('--st-x'));
 });
+
+/* The page's clock, run as a page runs it, against a Date.now() that wanders as a Windows browser's does. */
+function page(hash) {
+  const t = { ms: 1000, wander: 0 }, heard = [];
+  const parent = {}, w = { performance: { now: () => t.ms }, addEventListener: (n, fn) => heard.push(fn), parent };
+  const D = { now: () => { t.ms += 0.01; return Math.floor(1.8e12 + t.ms + t.wander); } };   // reading it takes a moment
+  new Function('window', 'performance', 'Date', 'location', wall.WALL_START.replace(/<\/?script>/g, ''))(w, w.performance, D, { hash });
+  return { t, w, tell: (data, source = parent) => heard.forEach((fn) => fn({ data, source })) };
+}
+
+test('on Windows the page keeps the player\'s own timer, not its wandering Date.now()', () => {
+  const p = page('#st-t0=1800000000000&st-co=0');
+  const ZERO = 50000, WALL = 1.8e12 - ZERO;                           // the player's timer, and the wall's clock ahead of it
+  const err = () => p.w.__stWall.now() - (1.8e12 + p.t.ms);
+  p.t.wander = -3; p.tell({ type: 'st-wall-clock', offset: 0 });
+  assert.ok(Math.abs(err()) > 2, 'the browser\'s clock alone is out: ' + err());
+  for (const late of [4, 1.5, 0.2, 2, 6]) { const timer = p.t.ms + ZERO; p.t.ms += late; p.tell({ type: 'st-wall-tick', timer, offset: WALL }); p.t.ms += 250; }
+  assert.ok(Math.abs(err()) < 0.35, 'the quickest message counts: ' + err());
+  p.t.wander = 3; p.tell({ type: 'st-wall-clock', offset: 0 });
+  assert.ok(Math.abs(err()) < 0.35, 'and the browser\'s clock is not asked again: ' + err());
+  p.tell({ type: 'st-wall-tick', timer: p.t.ms + ZERO, offset: WALL + 5 });
+  assert.ok(Math.abs(err() - 5) < 0.35, 'a better wall clock is followed');
+  p.tell({ type: 'st-wall-tick', timer: p.t.ms + ZERO, offset: WALL + 900 }, {});
+  p.tell({ type: 'st-wall-tick', timer: 'x', offset: null });
+  assert.ok(Math.abs(err() - 5) < 0.35, 'only from the page around it, and only numbers');
+});

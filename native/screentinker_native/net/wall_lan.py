@@ -10,16 +10,13 @@ import logging
 import os
 import struct
 import sys
-import time
+
+from ..logic.wall_clock import mono_ms as mono
 
 log = logging.getLogger("wall_lan")
 ASK_EVERY = 0.4
 QUIET = 10              # questions without an answer before the socket is opened again
 REOPEN_S = 1.0
-
-
-def mono():
-    return time.monotonic() * 1000.0
 
 
 def parse(cfg):

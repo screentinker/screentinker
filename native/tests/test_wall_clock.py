@@ -1,8 +1,23 @@
 """A wall played as one TV: the finer clock, and which part of the canvas a screen shows."""
 import random
+import sys
+
+import pytest
 
 from screentinker_native.logic import wall_zones as wz
-from screentinker_native.logic.wall_clock import WallClock
+from screentinker_native.logic.wall_clock import WallClock, mono_ms, unix_ms
+
+
+def test_the_clocks_are_fine_enough():
+    import time
+    for read in (mono_ms, unix_ms):                  # time.monotonic() on Windows: 16 ms
+        steps, last = [], read()
+        while len(steps) < 20:
+            t = read()
+            if t != last:
+                steps.append(t - last); last = t
+        assert sorted(steps)[10] < 0.5, (read.__name__, steps)
+    assert abs(unix_ms() - time.time() * 1000) < 50
 
 
 def test_finds_the_server_through_a_jittery_wifi():
@@ -57,6 +72,7 @@ def test_follows_the_leader_while_it_answers_and_the_server_again_after():
     assert abs(c.off - 1_000_000) < 0.01
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a Windows leader opens no port")
 def test_the_local_tick_answers_only_with_the_walls_key():
     import asyncio
     import socket
@@ -82,6 +98,7 @@ def test_the_local_tick_answers_only_with_the_walls_key():
     assert wall_lan.parse(None) is None and wall_lan.parse({"host": "h", "port": 5, "key": "00" * 16}) is None and wall_lan.parse({"host": "h", "port": 5000, "key": "zz"}) is None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a Windows leader opens no port")
 def test_the_leader_may_restart(monkeypatch):
     import asyncio
     import socket

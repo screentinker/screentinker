@@ -56,16 +56,28 @@ const WALL_START = `<script>
   if (s.length === 4 && s[2] > 0 && s[3] > 0 && isFinite(s[0] + s[1] + s[2] + s[3])) wall.slice = s;
   /* The player's clock improves while the slide is up. A page that is out by less than a third of a
      millisecond is left alone. */
-  window.__stWallClock = function (offset) {
-    if (!perf || !isFinite(offset)) return;
-    var next = fine() + Number(offset);
+  var zero = -Infinity, calls = 0;
+  function settle(next) {
     if (Math.abs(next - base) < 0.3) return;
     base = next;
     if (wall.place) wall.place(wall.known);
+  }
+  window.__stWallClock = function (offset) {
+    if (perf && isFinite(offset) && calls < 4) settle(fine() + Number(offset));
+  };
+  /* On Windows a browser's Date.now() wanders by up to 3 ms, but its performance.now() and the player's own
+     timer are one counter with different zeros. The player calls this often with its timer and how far the
+     shared clock is ahead of it. A call can only arrive late, so the largest difference seen is the right one. */
+  window.__stWallTick = function (timer, offset) {
+    if (!perf || !isFinite(timer) || !isFinite(offset)) return;
+    zero = Math.max(zero, timer - perf.now());
+    if (++calls >= 4) settle(zero + offset);
   };
   window.addEventListener('message', function (ev) {
     var d = ev.data;
-    if (ev.source === window.parent && ev.source !== window && d && d.type === 'st-wall-clock') window.__stWallClock(d.offset);
+    if (ev.source !== window.parent || ev.source === window || !d) return;
+    if (d.type === 'st-wall-clock') window.__stWallClock(d.offset);
+    if (d.type === 'st-wall-tick') window.__stWallTick(d.timer, d.offset);
   });
   var go = [];
   window.__stHold = true;

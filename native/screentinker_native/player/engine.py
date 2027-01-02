@@ -17,6 +17,7 @@ import logging
 import os
 import pathlib
 import re
+import sys
 import threading
 import time
 import urllib.parse
@@ -34,6 +35,7 @@ from ..logic import rtsp_relay
 from ..logic import rtsp_tls
 from ..logic import schedule_eval
 from ..logic import wall_zones as wz
+from ..logic.wall_clock import mono_ms, unix_ms
 from ..logic import display_name
 from ..logic import preload as PRE
 from ..logic import zone_health as ZH
@@ -1807,6 +1809,10 @@ class PlaybackEngine:
         left = soonest - self._wz_now() if soonest is not None else 0
         if 0 < left < 600:
             self.wz_cut.start(int(left) + 1)
+        if sys.platform == "win32":
+            for zs in self.wz_zones:
+                if zs.token is not None:
+                    self.stage.control.emit(zs.sid, {"js_both": self._wz_tick_js()})
         if time.monotonic() - self._wz_told > 0.9:
             # The clock improves while a slide is up; the page eases onto it (WALL_START, slide-wall.js).
             self._wz_told = time.monotonic()
@@ -1825,7 +1831,13 @@ class PlaybackEngine:
         return self.app.wall_now_ms() + trim
 
     def _wz_offset(self):
-        return self._wz_now() - time.time() * 1000.0
+        # The two clocks are read one after the other: a wait in between only makes the answer smaller.
+        return max(self._wz_now() - unix_ms() for _ in range(3))
+
+    def _wz_tick_js(self):
+        """Windows: the page reads this same timer, and its Date.now() is not good enough (slide-wall.js)."""
+        off = max(self._wz_now() - mono_ms() for _ in range(3))
+        return "window.__stWallTick&&window.__stWallTick(%.3f,%.3f)" % (mono_ms(), off)
 
     def _wz_slide(self, zs, it):
         return it.widget_type == "slide" and wz.one_canvas(self.wz_config) and wz.zone_slice(zs.zone, self.wz_config) is not None
