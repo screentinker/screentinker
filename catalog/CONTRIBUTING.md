@@ -184,8 +184,11 @@ template reads only the resulting public values.
   only, 180 = top to bottom). An end at `opacity` 0 fades the panel out over the background.
 - **Fonts** are the five bundled with ScreenTinker (SIL OFL): `inter` (text), `archivo` (display),
   `oswald` (condensed), `bitter` (serif), `jetbrains-mono` (monospace).
-- **Motion**: `animation` `fade|slideL|slideR|slideU|slideD|zoom|wipe`, `delay`, `duration`,
-  `easing` `ease-out|ease-in|ease-in-out|linear|soft`. ⚠️ Every animation except `wipe` ends at
+- **Motion**: `animation` `fade|slideL|slideR|slideU|slideD|zoom|wipe`, or a bigger move:
+  `flyL|flyR|flyU|flyD|spin|flip|pop|iris|sweep`, `delay`, `duration`,
+  `easing` `ease-out|ease-in|ease-in-out|linear|soft|swoosh|overshoot`. Text can arrive in pieces or
+  count up with `text_fx: { type: letters|words|count, spread }`, and a photo or clip can move
+  slowly with `drift: in|out|left|right` (`background_drift` on the template). ⚠️ Every animation except `wipe` ends at
   `opacity: 1` and holds it, which **overrides `style.opacity`** — give translucent elements no
   motion, or `wipe`.
 - **Background**: `background` (hex), `background_content_id` (an image param), `background_dim` 0–1.

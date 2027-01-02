@@ -354,6 +354,14 @@ components:
                     maximum: 1
                     default: 0
                     description: Black overlay opacity between the background and the elements.
+                  background_drift:
+                    type: string
+                    enum:
+                      - in
+                      - out
+                      - left
+                      - right
+                    description: A slow camera move on the background photo or clip. Only when set.
                   transparent_bg:
                     type: boolean
                     description: Only `true` is kept; the slide draws no background of its own.
@@ -591,6 +599,15 @@ components:
                                 - slideD
                                 - zoom
                                 - wipe
+                                - flyL
+                                - flyR
+                                - flyU
+                                - flyD
+                                - spin
+                                - flip
+                                - pop
+                                - iris
+                                - sweep
                             delay:
                               type: number
                               minimum: 0
@@ -607,6 +624,8 @@ components:
                                 - ease-in-out
                                 - linear
                                 - soft
+                                - swoosh
+                                - overshoot
                         exit:
                           type: object
                           description: Exit, timed from the end of the slide. Only when set.
@@ -621,6 +640,15 @@ components:
                                 - slideD
                                 - zoom
                                 - wipe
+                                - flyL
+                                - flyR
+                                - flyU
+                                - flyD
+                                - spin
+                                - flip
+                                - pop
+                                - iris
+                                - sweep
                             duration:
                               type: number
                               minimum: 0.05
@@ -638,6 +666,34 @@ components:
                                 - ease-in-out
                                 - linear
                                 - soft
+                                - swoosh
+                                - overshoot
+                        text_fx:
+                          type: object
+                          description: How the text arrives (head, body and stat elements). Only when set.
+                          properties:
+                            type:
+                              type: string
+                              enum:
+                                - letters
+                                - words
+                                - count
+                              description: >-
+                                letters and words give each piece the element's entrance in turn; count runs the
+                                numbers in the text up from zero.
+                            spread:
+                              type: number
+                              minimum: 0.1
+                              maximum: 10
+                              description: Seconds from the first piece starting to the last one, or that the count takes.
+                        drift:
+                          type: string
+                          enum:
+                            - in
+                            - out
+                            - left
+                            - right
+                          description: A slow camera move on an image or video element. Only when set.
               fields:
                 type: object
                 description: |

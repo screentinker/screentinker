@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { EASING_CSS, motionCss, entranceEnd, playTextFx } from '../slide-motion.js';
 import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken } from '../components/ai-live-build.js';
 import { esc, canWrite } from '../utils.js';
 import { isPageReadonlyNow } from '../lib/hidden-pages.js';
@@ -41,17 +42,34 @@ const ANIMS = {
   none: 'slides.motion.anim_none', fade: 'slides.motion.anim_fade', slideL: 'slides.motion.anim_slide_l',
   slideR: 'slides.motion.anim_slide_r', slideU: 'slides.motion.anim_rise', slideD: 'slides.motion.anim_drop',
   zoom: 'slides.motion.anim_zoom', wipe: 'slides.motion.anim_wipe',
+  flyL: 'slides.motion.fly_l', flyR: 'slides.motion.fly_r', flyU: 'slides.motion.fly_u', flyD: 'slides.motion.fly_d',
+  spin: 'slides.motion.spin', flip: 'slides.motion.flip', pop: 'slides.motion.pop',
+  iris: 'slides.motion.iris', sweep: 'slides.motion.sweep',
 };
 // Exits: the same keys as the entrances (lib/slide-render.js EXIT_ANIMATIONS), labelled as exits.
 const EXITS = {
   none: 'slides.motion.anim_none', fade: 'slides.motion.exit_fade', slideL: 'slides.motion.exit_slide_l',
   slideR: 'slides.motion.exit_slide_r', slideU: 'slides.motion.exit_rise', slideD: 'slides.motion.exit_drop',
   zoom: 'slides.motion.exit_zoom', wipe: 'slides.motion.exit_wipe',
+  flyL: 'slides.motion.fly_l', flyR: 'slides.motion.fly_r', flyU: 'slides.motion.fly_u', flyD: 'slides.motion.fly_d',
+  spin: 'slides.motion.spin', flip: 'slides.motion.flip', pop: 'slides.motion.pop',
+  iris: 'slides.motion.iris', sweep: 'slides.motion.sweep',
 };
 const EASES = {
   'ease-out': 'slides.motion.ease_out', soft: 'slides.motion.ease_soft',
   linear: 'slides.motion.ease_linear', 'ease-in': 'slides.motion.ease_in',
+  swoosh: 'slides.motion.ease_swoosh', overshoot: 'slides.motion.ease_overshoot',
 };
+// How text arrives, and the slow camera move on a photo or clip (server lib/slide-motion.js).
+const TEXT_FX = {
+  none: 'slides.motion.text_whole', letters: 'slides.motion.text_letters',
+  words: 'slides.motion.text_words', count: 'slides.motion.text_count',
+};
+const DRIFTS = {
+  none: 'slides.motion.anim_none', in: 'slides.motion.drift_in', out: 'slides.motion.drift_out',
+  left: 'slides.motion.drift_left', right: 'slides.motion.drift_right',
+};
+const FX_KINDS = ['head', 'body', 'stat'];
 /*
  * ⚠️ FETCHED, NOT DUPLICATED. The bundled families live in server/lib/slide-fonts.js next to the
  * files themselves, and the editor asks for the list. A hardcoded copy here would drift the moment
@@ -1738,6 +1756,7 @@ function renderStage(container) {
   // every value edit, re-fired the entrance — so on any slide but the one you opened on, elements
   // were mid-flight (opacity 0, offset) and could not be grabbed until the animation settled. Like
   // PowerPoint's editor: the canvas shows the settled slide and only previews motion on request.
+  stopTextFx();
   stage.classList.remove('playing');
   stage.style.aspectRatio = aspectCss();      // the shape this deck is authored for
   /*
@@ -1814,6 +1833,7 @@ function renderStage(container) {
       bg = document.createElement('div');
       bg.style.cssText = `position:absolute;inset:0;background-size:cover;background-position:center;background-image:url(${esc(bgUrl)})`;
     }
+    if (s.template.background_drift) bg.dataset.drift = s.template.background_drift;
     stage.appendChild(bg);
     const d = s.template.background_dim == null ? 0 : s.template.background_dim;
     if (d > 0) {
@@ -1832,10 +1852,12 @@ function renderStage(container) {
       d.dataset.anim = e.motion.animation;
       d.style.setProperty('--dur', `${e.motion.duration}s`);
       d.style.setProperty('--delay', `${e.motion.delay}s`);
+      d.style.setProperty('--ease', EASING_CSS[e.motion.easing] || 'ease-out');
     }
     if (hasExit(e)) {
       d.dataset.exit = e.exit.animation;
       d.style.setProperty('--xdur', `${e.exit.duration}s`);
+      d.style.setProperty('--xease', EASING_CSS[e.exit.easing] || 'ease-in');
     }
     if (e.kind === 'image') {
       const url = elementImageUrl(e);
@@ -1895,6 +1917,7 @@ function renderStage(container) {
     } else if (TEXT_KINDS.includes(e.kind)) {
       paintBoundText(d, s.fields[e.slot] || '');
     }
+    if (e.drift) { const pic = d.querySelector('img, video'); if (pic) pic.dataset.drift = e.drift; }
     paintVisibility(d, e);
     stage.appendChild(d);
   });
@@ -2726,7 +2749,7 @@ function ensureKeyframes() {
   st.id = 'stKeyframes';
   st.textContent = `
     #stage.playing > div[data-anim] { animation-name:var(--kf); animation-duration:var(--dur);
-      animation-delay:var(--delay); animation-fill-mode:both; animation-timing-function:ease-out; }
+      animation-delay:var(--delay); animation-fill-mode:both; animation-timing-function:var(--ease,ease-out); }
     #stage.playing > div[data-anim="fade"]   { --kf:st-fade }
     #stage.playing > div[data-anim="slideL"] { --kf:st-slide-l }
     #stage.playing > div[data-anim="slideR"] { --kf:st-slide-r }
@@ -2742,7 +2765,7 @@ function ensureKeyframes() {
     @keyframes st-zoom    { from{opacity:0;transform:scale(.86)}       to{opacity:1;transform:none} }
     @keyframes st-wipe    { from{clip-path:inset(0 100% 0 0)}          to{clip-path:inset(0 0 0 0)} }
     #stage.exiting > div[data-exit] { animation-name:var(--xkf); animation-duration:var(--xdur);
-      animation-delay:0s; animation-fill-mode:both; animation-timing-function:ease-in; }
+      animation-delay:0s; animation-fill-mode:both; animation-timing-function:var(--xease,ease-in); }
     #stage.exiting > div[data-exit="fade"]   { --xkf:st-fade-out }
     #stage.exiting > div[data-exit="slideL"] { --xkf:st-slide-l-out }
     #stage.exiting > div[data-exit="slideR"] { --xkf:st-slide-r-out }
@@ -2756,7 +2779,7 @@ function ensureKeyframes() {
     @keyframes st-slide-u-out { from{opacity:1;transform:none} to{opacity:0;transform:translateY(-26%)} }
     @keyframes st-slide-d-out { from{opacity:1;transform:none} to{opacity:0;transform:translateY(26%)} }
     @keyframes st-zoom-out    { from{opacity:1;transform:none} to{opacity:0;transform:scale(.86)} }
-    @keyframes st-wipe-out    { from{clip-path:inset(0 0 0 0)}            to{clip-path:inset(0 0 0 100%)} }`;
+    @keyframes st-wipe-out    { from{clip-path:inset(0 0 0 0)}            to{clip-path:inset(0 0 0 100%)} }${motionCss()}`;
   document.head.appendChild(st);
 }
 
@@ -2779,27 +2802,28 @@ function playExit() {
 }
 
 function hasExit(e) { return !!(e && e.exit && e.exit.animation && e.exit.animation !== 'none'); }
-function entranceEnd(e) {
-  return e && e.motion && e.motion.animation !== 'none' ? e.motion.delay + e.motion.duration : 0;
-}
 /* The server's exitFitTime (lib/slide-render.js): entrance landed, exit over `lead` before the end. */
 function exitFitOf(s) {
   return elementsOf(s).reduce((m, e) =>
     (hasExit(e) ? Math.max(m, entranceEnd(e) + e.exit.duration + e.exit.lead) : m), 0);
 }
 
+let stopText = null;
+function stopTextFx() { if (stopText) { stopText(); stopText = null; } }
 function play() {
   const stage = document.getElementById('stage');
   if (!stage) return;
+  stopTextFx();
   stage.classList.remove('exiting');
   stage.classList.remove('playing');
   void stage.offsetWidth;                     // reflow, so the animation restarts
   stage.classList.add('playing');
+  const s = slide();
+  if (s) stopText = playTextFx(stage, elementsOf(s));
 }
 
 function settleOf(s) {
-  return elementsOf(s).reduce((m, e) =>
-    (e.motion && e.motion.animation !== 'none' ? Math.max(m, e.motion.delay + e.motion.duration) : m), 0);
+  return elementsOf(s).reduce((m, e) => Math.max(m, entranceEnd(e)), 0);
 }
 
 /* ============================================================ filmstrip */
@@ -3042,7 +3066,10 @@ function renderProps(container) {
            ${(bgId || bgDs || bgVid) ? `<div class="sl-row"><label for="sDim">${esc(t('slides.slide.dim'))}</label>
              <div class="sl-slide"><input type="range" id="sDim" min="0" max="0.9" step="0.05" value="${dim}">
                <input type="number" class="sl-num" id="sDimn" min="0" max="0.9" step="0.05" value="${dim.toFixed(2)}"></div></div>
-             <p class="sl-note">${esc(t('slides.slide.dim_note'))}</p>` : ''}
+             <p class="sl-note">${esc(t('slides.slide.dim_note'))}</p>
+           <div class="sl-row"><label for="sDrift">${esc(t('slides.motion.drift'))}</label>
+             <select class="input" id="sDrift">${Object.entries(DRIFTS).map(([k, key]) =>
+               `<option value="${k}" ${k === (s.template.background_drift || 'none') ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>` : ''}
            ${slideIsTransparent(s) ? '' : `<p class="sl-note">${esc(t('slides.slide.colour_note'))}</p>`}
          </div>`
       + `<div class="sl-group" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -3120,6 +3147,11 @@ function renderProps(container) {
     bindSlidePair('sVoVol', (v) => { s.template.audio.vo_volume = v; }, 2);
     bindSlidePair('sDwell', (v) => { s.dwell_sec = Math.round(v); }, 0);
     bindSlidePair('sDim', (v) => { s.template.background_dim = v; }, 2);
+    const sDrift = host.querySelector('#sDrift');
+    if (sDrift) sDrift.onchange = (ev) => {
+      if (ev.target.value === 'none') delete s.template.background_drift; else s.template.background_drift = ev.target.value;
+      state.dirty = true; paintAll(container); play();
+    };
     host.querySelector('#dupSlide').onclick = () => duplicateSlideAt(container, state.si);
     host.querySelector('#delSlide').onclick = () => deleteSlideAt(container, state.si);
     return;
@@ -3576,6 +3608,9 @@ function renderProps(container) {
   // follows a length overridden in a playlist. Off unless chosen.
   const x = e.exit || { animation: 'none', lead: 0, duration: 0.5, easing: 'ease-in' };
   const noExit = !hasExit(e);
+  const fx = e.text_fx || { type: 'none', spread: 0.5 };
+  const optsM = (map, cur) => Object.entries(map).map(([k, key]) =>
+    `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(t(key))}</option>`).join('');
 
   // security-ok(dom-html-sink): labels and option texts are esc(t()), option values are ANIMS/EASES' fixed keys, delay and duration are numbers
   host.innerHTML =
@@ -3590,6 +3625,15 @@ function renderProps(container) {
           + `<div class="sl-row"><label for="mEase">${esc(t('slides.motion.easing'))}</label>
                <select class="input" id="mEase">${Object.entries(EASES).map(([k, key]) =>
                  `<option value="${k}" ${k === m.easing ? 'selected' : ''}>${esc(t(key))}</option>`).join('')}</select></div>`))
+    + (FX_KINDS.includes(e.kind) ? grpM(esc(t('slides.motion.text_fx')),
+      `<div class="sl-row"><label for="mText">${esc(t('slides.motion.effect'))}</label>
+         <select class="input" id="mText">${optsM(TEXT_FX, fx.type)}</select></div>`
+      + (fx.type === 'none' ? '' : pairM(esc(t('slides.motion.duration')), 'mSpread', 0.1, 10, 0.05, fx.spread, 2))
+      + (none && (fx.type === 'letters' || fx.type === 'words')
+        ? `<p class="sl-note">${esc(t('slides.motion.text_needs_entrance'))}</p>` : '')) : '')
+    + (e.kind === 'image' || e.kind === 'video' ? grpM(esc(t('slides.motion.drift')),
+      `<div class="sl-row"><label for="mDrift">${esc(t('slides.motion.effect'))}</label>
+         <select class="input" id="mDrift">${optsM(DRIFTS, e.drift || 'none')}</select></div>`) : '')
     + grpM(esc(t('slides.motion.exit')),
       `<div class="sl-row"><label for="xAnim">${esc(t('slides.motion.effect'))}</label>
          <select class="input" id="xAnim">${Object.entries(EXITS).map(([k, key]) =>
@@ -3645,6 +3689,32 @@ function renderProps(container) {
   };
   bindMotion('mDelay', 'delay', 2);
   bindMotion('mDur', 'duration', 2);
+
+  const mText = host.querySelector('#mText');
+  if (mText) mText.onchange = (ev) => {
+    const type = ev.target.value;
+    if (type === 'none') delete e.text_fx;
+    else e.text_fx = { type, spread: type === 'count' ? 1.2 : e.text_fx && e.text_fx.type !== 'count' ? e.text_fx.spread : 0.5 };
+    state.dirty = true; paintAll(container); play();
+  };
+  const sR = host.querySelector('#mSpread'), sN = host.querySelector('#mSpreadn');
+  if (sR && sN) {
+    const apply = (v, other) => {
+      const num = Math.min(10, Math.max(0.1, Number(v)));
+      if (!Number.isFinite(num) || !e.text_fx) return;
+      e.text_fx.spread = num;
+      other.value = other === sN ? num.toFixed(2) : num;
+      touchValue(container); renderMiniTimeline(container);
+    };
+    sR.oninput = () => apply(sR.value, sN);
+    sR.onchange = () => play();
+    sN.onchange = () => { apply(sN.value, sR); play(); };
+  }
+  const mDrift = host.querySelector('#mDrift');
+  if (mDrift) mDrift.onchange = (ev) => {
+    if (ev.target.value === 'none') delete e.drift; else e.drift = ev.target.value;
+    state.dirty = true; paintAll(container); play();
+  };
 
   host.querySelector('#xAnim').onchange = (ev) => {
     e.exit = ev.target.value === 'none' ? null : { ...x, animation: ev.target.value };
@@ -3739,8 +3809,7 @@ function renderMiniTimeline(container) {
   if (!host || !s) return;
 
   const els = elementsOf(s);
-  const endOf = (x) => (x.motion && x.motion.animation !== 'none'
-    ? x.motion.delay + x.motion.duration : 0);
+  const endOf = entranceEnd;
   const settle = els.reduce((mx, x) => Math.max(mx, endOf(x)), 0);
   const span = Math.max(s.dwell_sec, settle) * 1.02 || 1;
   const dwellPct = (s.dwell_sec / span) * 100;
@@ -3749,7 +3818,7 @@ function renderMiniTimeline(container) {
     const sel = i === state.ei;
     const anim = x.motion && x.motion.animation !== 'none';
     const left = anim ? (x.motion.delay / span) * 100 : 0;
-    const width = anim ? Math.max((x.motion.duration / span) * 100, 1) : 100;
+    const width = anim ? Math.max(((endOf(x) - x.motion.delay) / span) * 100, 1) : 100;
     const over = anim && endOf(x) > s.dwell_sec + 0.001;
     const bg = !anim ? 'var(--border)' : over ? 'var(--danger)' : (sel ? 'var(--primary)' : 'var(--text-muted)');
     return `<div style="position:relative;height:${sel ? 11 : 7}px;margin-bottom:3px;

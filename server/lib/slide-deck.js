@@ -265,6 +265,7 @@ function sanitizeStored(templateIn, fieldsIn) {
     background_content_id: settled.backgroundContentId,
     background_video_content_id: settled.backgroundVideoContentId,
     background_dim: settled.backgroundDim,
+    ...(settled.backgroundDrift ? { background_drift: settled.backgroundDrift } : {}),
     // #940: the background photo from a data source field. Only when set, like transparent_bg below,
     // so a slide without one keeps its exact stored shape (no rev bump, no reload for nothing).
     ...(settled.backgroundDs ? { background_ds: settled.backgroundDs } : {}),
@@ -324,6 +325,8 @@ function sanitizeStored(templateIn, fieldsIn) {
       // Only when set, as with gradient: a deck saved before exits existed keeps its exact stored
       // shape, so its published widget config does not change and no screen reloads for nothing.
       ...(e.exit ? { exit: e.exit } : {}),
+      ...(e.textFx ? { text_fx: e.textFx } : {}),
+      ...(e.drift ? { drift: e.drift } : {}),
       // "Show when ..." (lib/slide-visibility.js), already in its stored shape. Only when set.
       ...(e.visibleWhen ? { visible_when: e.visibleWhen } : {}),
       // Element group (editor only). Only when set, so an ungrouped deck keeps its stored shape.
