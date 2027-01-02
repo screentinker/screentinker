@@ -28,6 +28,8 @@ class SignedPages(private val dir: File, private val server: () -> String, priva
         val url = request.url?.toString()?.substringBefore('#') ?: return null
         val key = SlidePageCache.renderKeyOf(server(), url, request.method) ?: SlidePageCache.bundleKeyOf(server(), url, request.method)
             ?: return if (must && isRender(url)) answer(TrustGuard.Page(WAIT, "", false)) else null
+        // A server signs the ordinary page, never this screen's part of a wall. Blocking on, this player does not offer it.
+        if (key.wall) return if (must) answer(TrustGuard.Page(WAIT, "", false)) else null
         val page = page(key) ?: return if (must) answer(TrustGuard.Page(WAIT, "", false)) else null
         return answer(page)
     }

@@ -5,6 +5,7 @@ PlaybackEngine does — this is the switchboard between that logic and the scene
 
 import base64
 import logging
+import platform
 
 from PySide6.QtCore import (QBuffer, QByteArray, QEvent, QIODevice, QObject, QPointF, Qt, Property,
                           Signal, Slot)
@@ -13,6 +14,10 @@ from PySide6.QtGui import QGuiApplication, QKeyEvent, QMouseEvent
 from ..logic import web_engine as WE
 
 log = logging.getLogger("stage")
+
+
+# The largest web page surface in device pixels: a Raspberry Pi's GPU takes no texture over 4096.
+MAX_PAGE = 4096 if platform.machine().lower().startswith(("arm", "aarch")) else 16384
 
 
 class Stage(QObject):
@@ -97,6 +102,7 @@ class Stage(QObject):
     rotation = Property(int, fget=_g("rotation", 0), notify=rotationChanged)
     layoutMode = Property(str, fget=_g("layoutMode", "single"), notify=layoutModeChanged)
     zones = Property("QVariantList", fget=_g("zones", []), notify=zonesChanged)
+    maxPage = Property(int, fget=lambda self: MAX_PAGE, constant=True)
     wall = Property("QVariant", fget=_g("wall", None), notify=wallChanged)
     background = Property(str, fget=_g("background", "black"), notify=backgroundChanged)
     volume = Property(float, fget=_g("volume", 1.0), notify=volumeChanged)

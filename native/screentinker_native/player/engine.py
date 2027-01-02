@@ -789,6 +789,9 @@ class PlaybackEngine:
         self.app.ensure_downloads(want, prune=prune)
         if hasattr(self.app, "ensure_slide_pages"):
             keys = {self.slide_key(Item.parse(a)) for a in slides if SC.safe_id(a.get("widget_id"))}
+            if wz.one_canvas(p.get("wall_config")):       # played as one TV: another page of the same slide (_wz_dict)
+                keys |= {SC.PageKey(k.widget_id, k.rev, k.transparent, wall=True) for k in
+                         (self.slide_key(Item.parse(a)) for a in assignments if a.get("widget_type") == "slide" and SC.safe_id(a.get("widget_id")))}
             for a in assignments + campaign_items + trigger_assignments:
                 it = Item.parse(a) if a.get("widget_id") or a.get("mime_type") == BUNDLE_MIME else None
                 if it is not None and self._must_check(it):
@@ -1831,9 +1834,13 @@ class PlaybackEngine:
             return d
         part = wz.zone_slice(zs.zone, self.wz_config)
         q = ("?device=" + urllib.parse.quote(self.config.device_id)) if self.config.device_id else "?d="
-        d["source"] = "%s/api/widgets/%s/render%s&rev=%d%s&wall=1#st-t0=%d&st-end=%d&st-co=%.2f&st-sl=%s" % (
-            self.config.server_url, it.widget_id, q, it.widget_rev, TB.param(it.transparent_bg),
-            round(t["start_at"]), round(t["end_at"]), self._wz_offset(), ",".join("%.6f" % p for p in part))
+        key = SC.PageKey(it.widget_id, it.widget_rev, bool(it.transparent_bg), wall=True)
+        pages = getattr(self.app, "slide_pages", None)
+        # Held on disk, like any slide's page (item_dict): it plays on with the server gone.
+        page = SC.local_url(key) if pages is not None and pages.is_ready(key) else "%s/api/widgets/%s/render%s&rev=%d%s&wall=1" % (
+            self.config.server_url, it.widget_id, q, it.widget_rev, TB.param(it.transparent_bg))
+        d["source"] = "%s#st-t0=%d&st-end=%d&st-co=%.2f&st-sl=%s" % (
+            page, round(t["start_at"]), round(t["end_at"]), self._wz_offset(), ",".join("%.6f" % p for p in part))
         d["slice"] = {"x": part[0], "y": part[1], "w": part[2], "h": part[3]}
         d["timed"] = "%d" % round(t["start_at"])
         return d

@@ -4,6 +4,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -120,6 +121,14 @@ class SlidePageCacheTest {
     @Test fun `font urls are read from the page, once each, nothing outside fonts`() {
         assertEquals(listOf("/fonts/inter.woff2", "/fonts/u/My%20Font.ttf"), SlidePageCache.fontPaths(page2fonts))
         assertEquals(emptyList<String>(), SlidePageCache.fontPaths("url(/uploads/content/a.png) url(/fonts/../secret) url(https://x/fonts/a.woff2)"))
+    }
+
+    @Test fun `a wall played as one TV never gets the ordinary page from the cache`() {
+        val s = "https://sig.example.com"
+        val plain = SlidePageCache.Key("w-1", 42, false); val wall = SlidePageCache.Key("w-1", 42, false, wall = true)
+        assertEquals(wall, SlidePageCache.renderKeyOf(s, "$s/api/widgets/w-1/render?device=d&rev=42&wall=1#st-t0=1&st-sl=0.5,0,0.5,1", "GET"))
+        assertNotEquals(plain.fileName, wall.fileName)
+        assertEquals(SlidePageCache.renderUrl(s, "d", plain) + "&wall=1", SlidePageCache.renderUrl(s, "d", wall))
     }
 
     @Test fun `render requests are matched by origin, path, rev and transparency`() {

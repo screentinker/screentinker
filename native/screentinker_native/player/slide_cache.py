@@ -114,6 +114,10 @@ FRAME_HTML = ('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="refe
 # The same, passing on what is behind the # (a room display's booking key, the moment the item ends).
 FRAME_HTML_WIDE = FRAME_HTML.replace('src="{src}"></iframe>', 'data-src="{src}"></iframe><script>var f=document.querySelector("iframe");'
                                      'f.src=f.getAttribute("data-src")+location.hash</script>')
+# A wall played as one TV: which part, and when it began, are behind the # too, and the wall's clock is told to this
+# document (player/engine.py), so it is passed on the way the web player does it (WALL_START, slide-wall.js).
+FRAME_HTML_WALL = FRAME_HTML_WIDE.replace("</script>", ";window.__stWallClock=function(o){f.contentWindow.postMessage("
+                                          "{type:'st-wall-clock',offset:o},'*')}</script>")
 
 
 def is_code_page(path):
@@ -189,14 +193,16 @@ class PageKey:
     wide: bool = field(default=False, compare=False)
     # Signing: an HTML bundle's page, which is code like a widget's. `widget_id` is then the content's id, as the server signs it.
     bundle: bool = field(default=False, compare=False)
+    # A slide as a wall played as one TV asks for it (?wall=1): another page at the same rev.
+    wall: bool = False
 
     @property
     def file_name(self):
-        return "%s_%d_%d.html" % (self.widget_id, int(self.rev), 1 if self.transparent else 0)
+        return "%s_%d_%d%s.html" % (self.widget_id, int(self.rev), 1 if self.transparent else 0, "_w" if self.wall else "")
 
     @property
     def query(self):
-        return "rev=%d%s" % (int(self.rev), "&transparent=1" if self.transparent else "")
+        return "rev=%d%s%s" % (int(self.rev), "&transparent=1" if self.transparent else "", "&wall=1" if self.wall else "")
 
 
 def local_url(key, device_id=None):
@@ -299,7 +305,7 @@ class SlidePageCache:
         playing while a new one is on its way, or was refused. None = nothing."""
         if self.is_ready(key):
             return key
-        if not self._must() or self.trust.locked or not safe_id(key.widget_id):
+        if key.wall or not self._must() or self.trust.locked or not safe_id(key.widget_id):
             return None                     # locked: that revision or nothing
         tail, found = "_%d.html" % (1 if key.transparent else 0), []
         for n in os.listdir(self.root):
@@ -363,7 +369,7 @@ class SlidePageCache:
                 if not self.font_file(fp):
                     await self.fetch_font(session, server, fp)
             return True
-        ask = self.trust is not None and self.trust.signs
+        ask = self.trust is not None and self.trust.signs and not key.wall      # a server signs the ordinary page only
         try:
             async with session.get(server_render_url(server, device_id, key) + ("&proof=1" if ask else ""),
                                    timeout=aiohttp.ClientTimeout(total=60)) as r:
@@ -509,13 +515,13 @@ def resolve(url, server, device_id, pages, media_index, media_file, poster_index
             rev = int((q.get("rev") or ["0"])[0])
         except ValueError:
             return ("fail", "bad rev")
-        key = PageKey(m.group(1), rev, (q.get("transparent") or [""])[0] == "1")
+        key = PageKey(m.group(1), rev, (q.get("transparent") or [""])[0] == "1", wall=(q.get("wall") or [""])[0] == "1")
         f = pages.page_file(key)
         if f:
             tokens = sandbox_tokens(pages.csp_for(key))
             if tokens is not None and FRAME_PARAM not in (u.query or "").split("&"):
                 src = "%s%s?%s&%s" % (LOCAL_ORIGIN, path, u.query, FRAME_PARAM)
-                body = (FRAME_HTML_WIDE if "device" in q else FRAME_HTML).replace("{sandbox}", " ".join(tokens)).replace("{src}", html.escape(src, quote=True))
+                body = (FRAME_HTML_WALL if key.wall else FRAME_HTML_WIDE if "device" in q else FRAME_HTML).replace("{sandbox}", " ".join(tokens)).replace("{src}", html.escape(src, quote=True))
                 return ("data", body.encode("utf-8"), "text/html; charset=utf-8")
             if locked:
                 return ("data", cut_off(pages._read(f) or "").encode("utf-8"), "text/html; charset=utf-8")

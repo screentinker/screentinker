@@ -1690,13 +1690,16 @@ class MainActivity : AppCompatActivity() {
                  */
                 try {
                     val keys = LinkedHashSet<com.remotedisplay.player.data.SlidePageCache.Key>()
+                    // A wall played as one TV mounts another page of the same slide (WallZoneRenderer.build).
+                    val oneTv = wallObj?.optInt("slide_sync", 0) == 1
                     for (i in 0 until toFetch.length()) {
                         val a = toFetch.optJSONObject(i) ?: continue
                         if (!com.remotedisplay.player.player.OfflineGate.holdsPage(a.optString("widget_type", ""), a.optBoolean("widget_offline", false)) ||
                             a.isNull("widget_id")) continue
                         val wid = a.optString("widget_id", "")
                         if (!com.remotedisplay.player.data.SlidePageCache.safeId(wid)) continue
-                        keys.add(com.remotedisplay.player.data.SlidePageCache.Key(wid, a.optLong("widget_rev", 0L), a.optInt("transparent_bg", 0) == 1))
+                        keys.add(com.remotedisplay.player.data.SlidePageCache.Key(wid, a.optLong("widget_rev", 0L), a.optInt("transparent_bg", 0) == 1,
+                            wall = oneTv && a.optString("widget_type", "") == "slide"))
                     }
                     if (assignments.length() > 0) slidePages.prune(keys)
                     val server = config.serverUrl

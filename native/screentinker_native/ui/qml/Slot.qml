@@ -424,8 +424,12 @@ Item {
             readonly property var part: slot.item && slot.item.slice ? slot.item.slice : null
             x: part ? Math.round(part.x * slot.width) : 0
             y: part ? Math.round(part.y * slot.height) : 0
-            width: part ? Math.round(part.w * slot.width) : slot.width
-            height: part ? Math.round(part.h * slot.height) : slot.height
+            // A page over a whole wall can be larger than the GPU takes (a Pi: 4096), and the process dies with it: then it
+            // is drawn smaller and scaled up.
+            readonly property real fits: part ? 1 : Math.min(1, stage.maxPage / Math.max(1, slot.width * Screen.devicePixelRatio, slot.height * Screen.devicePixelRatio))
+            width: part ? Math.round(part.w * slot.width) : fits < 1 ? Math.floor(slot.width * fits) : slot.width
+            height: part ? Math.round(part.h * slot.height) : fits < 1 ? Math.floor(slot.height * fits) : slot.height
+            transform: Scale { xScale: web.fits < 1 ? slot.width / Math.max(1, web.width) : 1; yScale: web.fits < 1 ? slot.height / Math.max(1, web.height) : 1 }
             // Hidden until its page has loaded, or failed, or the slot is revealed anyway (markReady).
             visible: false
             backgroundColor: "transparent"
