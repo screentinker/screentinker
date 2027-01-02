@@ -3167,7 +3167,7 @@
      * time to be delayed on one leg only. Kept against performance.now(), so a step of this box's own
      * clock changes nothing. ⚠️ var: read from socket handlers and ticks that may run during boot.
      */
-    var wallClock = { samples: [], off: null, timer: null, sent: 0 };
+    var wallClock = { samples: [], off: null, timer: null, sent: 0, heard: 0 };
     function wallClockOffset(samples) {
       if (!samples.length) return null;
       const best = samples.slice().sort((a, b) => a.rtt - b.rtt).slice(0, Math.max(1, Math.min(7, Math.ceil(samples.length / 3))));
@@ -3180,19 +3180,30 @@
       wallClock.samples.push({ at: now, rtt: now - sent, off: server - (sent + now) / 2 });
       wallClock.samples = wallClock.samples.filter((x) => now - x.at < 30000);
       const want = wallClockOffset(wallClock.samples);
-      // Jump when far off (first answers, or the server's clock was set); otherwise ease, so nothing on screen hops.
+      // The first dozen answers set it outright: the very first comes while the page is still starting and can be tens of
+      // ms wrong. After that jump only when far off (the server's clock was set); otherwise ease, so nothing on screen hops.
+      const settling = ++wallClock.heard <= 12;
       const d = want - wallClock.off;
-      wallClock.off = wallClock.off === null || Math.abs(d) > 40 ? want : wallClock.off + Math.max(-1, Math.min(1, Math.abs(d) > 3 ? d : Math.max(-0.25, Math.min(0.25, d))));
+      wallClock.off = wallClock.off === null || settling || Math.abs(d) > 40 ? want : wallClock.off + Math.max(-1, Math.min(1, Math.abs(d) > 3 ? d : Math.max(-0.25, Math.min(0.25, d))));
       if (typeof postWallClock === 'function') postWallClock();
     }
-    /* Date.now() to a fraction of a millisecond: read at the moment it turns over. */
-    function fineDate() {
-      const a = Date.now();
-      let b = a, p = performance.now();
-      const stop = p + 3;
-      while (b === a && p < stop) { b = Date.now(); p = performance.now(); }
-      return b;
+    /* Date.now() minus performance.now(), to a fraction of a millisecond: read as Date.now() turns over. A pause
+       between the two reads only makes it too small, so such a reading is taken again and the largest is right
+       (fine() in server/lib/slide-wall.js). */
+    function dateMinusPerf() {
+      let best = -Infinity;
+      for (let i = 0; i < 4; i++) {
+        const a = Date.now();
+        let b = a, p = performance.now(), was = p;
+        const stop = p + 3;
+        while (b === a && p < stop) { was = p; b = Date.now(); p = performance.now(); }
+        best = Math.max(best, b - p);
+        if (b !== a && p - was < 0.25) break;
+      }
+      return best;
     }
+    /* The wall's clock minus this machine's Date.now(): what a slide's page is given. */
+    function wallPageOffset() { return wallClock.off === null ? wallNow() - Date.now() : wallClock.off + wallTrim() - dateMinusPerf(); }
     function wallTrim() { return Number(wallConfig && wallConfig.sync_trim_ms) || 0; }
     function oneCanvasWall() { return !!(wallConfig && wallConfig.slide_sync && wallConfig.canvas_layout); }
     /* The clock every zone of a wall is laid on. A wall that is not one canvas keeps syncedNow as it was. */
@@ -3202,7 +3213,7 @@
     }
     function runWallClock() {
       clearTimeout(wallClock.timer); wallClock.timer = null;
-      if (!oneCanvasWall()) { wallClock.samples = []; wallClock.off = null; wallClock.sent = 0; return; }
+      if (!oneCanvasWall()) { wallClock.samples = []; wallClock.off = null; wallClock.sent = 0; wallClock.heard = 0; return; }
       try { if (socket && socket.connected) { socket.emit('device:clock', { t: performance.now() }); wallClock.sent++; } } catch (e) {}
       wallClock.timer = setTimeout(runWallClock, wallClock.sent < 12 ? 150 : 1000);
     }
@@ -7290,6 +7301,11 @@
       socket.emit('device:info', { device_id: config.deviceId, device_info: buildDeviceInfo() });
     }
     let renderSizeTimer = null;
+    window.addEventListener('resize', () => {
+      if (!wallConfig || !wallConfig.mirror || !wallZoneState) return;
+      fitWallMirror();
+      styleWallStage(wallZoneState.stage);
+    });
     window.addEventListener('resize', () => {
       clearTimeout(renderSizeTimer);
       renderSizeTimer = setTimeout(maybeReportRenderSize, 2000);
@@ -12096,11 +12112,6 @@
       const k = Math.max(p.w / vw, p.h / vh), w = vw * k, h = vh * k;
       wallConfig.screen_rect = { x: p.x + (p.w - w) / 2, y: p.y + (p.h - h) / 2, w, h };
     }
-    window.addEventListener('resize', () => {
-      if (!wallConfig || !wallConfig.mirror || !wallZoneState) return;
-      fitWallMirror();
-      styleWallStage(wallZoneState.stage);
-    });
     function renderWallZones(container) {
       stopWallZones();
       fitWallMirror();
@@ -12143,7 +12154,7 @@
     }
     function postWallClock() {
       if (!wallZoneState || !oneCanvasWall()) return;
-      const offset = -(fineDate() - wallNow());
+      const offset = wallPageOffset();
       wallZoneState.stage.querySelectorAll('iframe.wall-slide').forEach((f) => { try { f.contentWindow.postMessage({ type: 'st-wall-clock', offset }, '*'); } catch (e) {} });
     }
     /* One canvas: the next slide or picture is built under the current one, its clock already set to the moment
@@ -12248,7 +12259,7 @@
           const sl = wallSlice(zs.rect) || { x: 0, y: 0, w: 1, h: 1 };
           iframe.className = 'wall-slide';
           // security-ok(url-sink): this frame's own slide address, set just above from this server, plus numbers
-          iframe.src = iframe.src.split('#')[0] + `&wall=1#st-t0=${opts.t.startAt}&st-end=${opts.t.endAt}&st-co=${(-(fineDate() - wallNow())).toFixed(2)}&st-sl=${[sl.x, sl.y, sl.w, sl.h].map((n) => n.toFixed(6)).join(',')}`;
+          iframe.src = iframe.src.split('#')[0] + `&wall=1#st-t0=${opts.t.startAt}&st-end=${opts.t.endAt}&st-co=${wallPageOffset().toFixed(2)}&st-sl=${[sl.x, sl.y, sl.w, sl.h].map((n) => n.toFixed(6)).join(',')}`;
           iframe.addEventListener('load', postWallClock);
         }
         iframe.setAttribute('sandbox', widgetSandboxAttr(a));

@@ -75,6 +75,9 @@ describe('ten screens as one TV', { skip: SKIP }, () => {
       spreads.push(Math.max(...r.map((x) => x.err)) - Math.min(...r.map((x) => x.err)));
     }
     spreads.sort((a, b) => a - b);
+    // An answer's two legs cannot be told apart, so a clock can be wrong by half its quickest round trip and no more.
+    const rtts = await Promise.all([...pages, mirror].map((p) => player(p, 'Math.min(...wallClock.samples.map((x) => x.rtt))')));
+    console.log(`quickest clock answer per page, ms: ${rtts.map((x) => x.toFixed(1)).join(' ')}; worst error per page: ${[...pages, mirror].map((_, i) => Math.max(...got.map((r) => (r[i] ? Math.abs(r[i].err) : 0))).toFixed(1)).join(' ')}`);
     console.log(`wall of ${N} + mirror: ${spreads.length} readings; first-to-last median ${spreads[spreads.length >> 1].toFixed(2)} ms, worst ${spreads[spreads.length - 1].toFixed(2)} ms; motion off its clock by at most ${Math.max(...motions).toFixed(2)} ms`);
     assert.ok(spreads.length >= 10, `enough readings (${spreads.length})`);
     assert.ok(spreads[spreads.length >> 1] <= 3, 'first to last within 3 ms');

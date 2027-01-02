@@ -24,7 +24,8 @@ def test_junk_and_stalled_answers_change_nothing():
 
 def test_eases_onto_a_small_change_and_jumps_on_a_big_one():
     c = WallClock()
-    c.ingest(0, 2, 1_000_001)
+    for i in range(12):
+        c.ingest(i, i + 2, 1_000_001 + i)
     was = c.off
     c.ingest(40_000, 40_002, 1_040_001 + 10)
     assert c.off == was + 1                          # 10 ms out: a step a second
@@ -32,6 +33,14 @@ def test_eases_onto_a_small_change_and_jumps_on_a_big_one():
     assert abs(c.off - was) <= 2
     c.ingest(90_000, 90_002, 1_090_001 + 5000)
     assert c.off == was + 5000
+
+
+def test_a_bad_first_answer_is_gone_with_the_first_good_ones():
+    c = WallClock()
+    c.ingest(0, 81, 1_000_000 + 40.5 + 35)           # the player is still starting: 35 ms wrong
+    for i in range(1, 7):
+        c.ingest(i * 150, i * 150 + 1, 1_000_000 + i * 150 + 0.5)
+    assert abs(c.off - 1_000_000) < 0.01
 
 
 def test_follows_the_leader_while_it_answers_and_the_server_again_after():
@@ -68,7 +77,8 @@ def test_the_local_tick_answers_only_with_the_walls_key():
         wall_lan.ASK_EVERY = was
         return lead.off, good.off, bad.off
     lead, good, bad = asyncio.run(go())
-    assert abs(good - lead) < 0.5 and bad == 5_000_000.0
+    assert abs(good - lead) < 0.5, (good, lead)
+    assert abs(bad - 5_000_000.0) < 0.001          # never followed: 3 ms away from the leader
     assert wall_lan.parse(None) is None and wall_lan.parse({"host": "h", "port": 5, "key": "00" * 16}) is None and wall_lan.parse({"host": "h", "port": 5000, "key": "zz"}) is None
 
 

@@ -2988,7 +2988,7 @@ try {
 function syncedNow() {
   return Date.now() + clockOffsetMs;
 }
-var wallClock = { samples: [], off: null, timer: null, sent: 0 };
+var wallClock = { samples: [], off: null, timer: null, sent: 0, heard: 0 };
 function wallClockOffset(samples) {
   if (!samples.length) return null;
   const best = samples.slice().sort((a, b) => a.rtt - b.rtt).slice(0, Math.max(1, Math.min(7, Math.ceil(samples.length / 3))));
@@ -3001,19 +3001,29 @@ function ingestWallClock(data) {
   wallClock.samples.push({ at: now, rtt: now - sent, off: server - (sent + now) / 2 });
   wallClock.samples = wallClock.samples.filter((x) => now - x.at < 3e4);
   const want = wallClockOffset(wallClock.samples);
+  const settling = ++wallClock.heard <= 12;
   const d = want - wallClock.off;
-  wallClock.off = wallClock.off === null || Math.abs(d) > 40 ? want : wallClock.off + Math.max(-1, Math.min(1, Math.abs(d) > 3 ? d : Math.max(-0.25, Math.min(0.25, d))));
+  wallClock.off = wallClock.off === null || settling || Math.abs(d) > 40 ? want : wallClock.off + Math.max(-1, Math.min(1, Math.abs(d) > 3 ? d : Math.max(-0.25, Math.min(0.25, d))));
   if (typeof postWallClock === "function") postWallClock();
 }
-function fineDate() {
-  const a = Date.now();
-  let b = a, p = performance.now();
-  const stop = p + 3;
-  while (b === a && p < stop) {
-    b = Date.now();
-    p = performance.now();
+function dateMinusPerf() {
+  let best = -Infinity;
+  for (let i = 0; i < 4; i++) {
+    const a = Date.now();
+    let b = a, p = performance.now(), was = p;
+    const stop = p + 3;
+    while (b === a && p < stop) {
+      was = p;
+      b = Date.now();
+      p = performance.now();
+    }
+    best = Math.max(best, b - p);
+    if (b !== a && p - was < 0.25) break;
   }
-  return b;
+  return best;
+}
+function wallPageOffset() {
+  return wallClock.off === null ? wallNow() - Date.now() : wallClock.off + wallTrim() - dateMinusPerf();
 }
 function wallTrim() {
   return Number(wallConfig && wallConfig.sync_trim_ms) || 0;
@@ -3032,6 +3042,7 @@ function runWallClock() {
     wallClock.samples = [];
     wallClock.off = null;
     wallClock.sent = 0;
+    wallClock.heard = 0;
     return;
   }
   try {
@@ -6395,6 +6406,11 @@ function maybeReportRenderSize() {
   socket.emit("device:info", { device_id: config.deviceId, device_info: buildDeviceInfo() });
 }
 let renderSizeTimer = null;
+window.addEventListener("resize", () => {
+  if (!wallConfig || !wallConfig.mirror || !wallZoneState) return;
+  fitWallMirror();
+  styleWallStage(wallZoneState.stage);
+});
 window.addEventListener("resize", () => {
   clearTimeout(renderSizeTimer);
   renderSizeTimer = setTimeout(maybeReportRenderSize, 2e3);
@@ -10581,11 +10597,6 @@ function fitWallMirror() {
   const k = Math.max(p.w / vw, p.h / vh), w = vw * k, h = vh * k;
   wallConfig.screen_rect = { x: p.x + (p.w - w) / 2, y: p.y + (p.h - h) / 2, w, h };
 }
-window.addEventListener("resize", () => {
-  if (!wallConfig || !wallConfig.mirror || !wallZoneState) return;
-  fitWallMirror();
-  styleWallStage(wallZoneState.stage);
-});
 function renderWallZones(container) {
   stopWallZones();
   fitWallMirror();
@@ -10628,7 +10639,7 @@ function wallZoneKey(t, item) {
 }
 function postWallClock() {
   if (!wallZoneState || !oneCanvasWall()) return;
-  const offset = -(fineDate() - wallNow());
+  const offset = wallPageOffset();
   wallZoneState.stage.querySelectorAll("iframe.wall-slide").forEach((f) => {
     try {
       f.contentWindow.postMessage({ type: "st-wall-clock", offset }, "*");
@@ -10771,7 +10782,7 @@ function wallZoneElement(zs, a, opts) {
     if (wallSlideItem(a) && opts && opts.t) {
       const sl = wallSlice(zs.rect) || { x: 0, y: 0, w: 1, h: 1 };
       iframe.className = "wall-slide";
-      iframe.src = iframe.src.split("#")[0] + "&wall=1#st-t0=".concat(opts.t.startAt, "&st-end=").concat(opts.t.endAt, "&st-co=").concat((-(fineDate() - wallNow())).toFixed(2), "&st-sl=").concat([sl.x, sl.y, sl.w, sl.h].map((n) => n.toFixed(6)).join(","));
+      iframe.src = iframe.src.split("#")[0] + "&wall=1#st-t0=".concat(opts.t.startAt, "&st-end=").concat(opts.t.endAt, "&st-co=").concat(wallPageOffset().toFixed(2), "&st-sl=").concat([sl.x, sl.y, sl.w, sl.h].map((n) => n.toFixed(6)).join(","));
       iframe.addEventListener("load", postWallClock);
     }
     iframe.setAttribute("sandbox", widgetSandboxAttr(a));

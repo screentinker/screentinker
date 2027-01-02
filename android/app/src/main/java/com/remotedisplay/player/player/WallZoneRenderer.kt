@@ -366,7 +366,9 @@ class WallZoneRenderer(
         for (v in views) try { v.evaluateJavascript(js, null) } catch (_: Throwable) {}
     }
 
-    private fun clockOffset(): Double = -(WallClock.fineEpochMs() - nowMs())
+    /** A pause between the two reads only ever makes this too large, so the smaller of two is right. */
+    private fun clockOffset(): Double = minOf(offsetOnce(), offsetOnce())
+    private fun offsetOnce(): Double { val epoch = WallClock.fineEpochMs(); return nowMs() - epoch }
 
     private fun sound(zs: ZoneState, a: JSONObject, t: WallZones.Target) {
         if (!oneCanvas || !leader || !zs.audio) return

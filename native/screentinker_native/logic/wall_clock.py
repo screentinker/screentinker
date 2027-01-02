@@ -37,6 +37,7 @@ class WallClock:
         self.samples = []
         self.near = []
         self.off = None
+        self.heard = {False: 0, True: 0}            # answers so far, from the server and from the leader
 
     def ingest(self, sent, now, server_ms, near=False):
         try:
@@ -53,17 +54,21 @@ class WallClock:
             self.near.append(sample)
         else:
             self.samples.append(sample)
+        self.heard[bool(near)] += 1
         self.samples = [s for s in self.samples if now - s[1] < WINDOW_MS]
         self.near = [s for s in self.near if now - s[1] < NEAR_WINDOW_MS]
         far = middle(self.samples)
         want = middle(self.near) if len(self.near) >= 5 else None
-        if want is None or (far is not None and abs(want - far) > NEAR_MAX_OFF_MS):
+        by_leader = want is not None and (far is None or abs(want - far) <= NEAR_MAX_OFF_MS)
+        if not by_leader:
             want = far
         if want is None:
             return True
         d = want - (self.off if self.off is not None else want)
-        # Jump when far off (first answers, or the server's clock was set); otherwise ease, and slowly once close.
-        if self.off is None or abs(d) > 40:
+        # The first dozen answers of whoever is followed set it outright: the very first comes while the player is still
+        # starting and can be tens of ms wrong. After that jump only when far off (the server's clock was set);
+        # otherwise ease, and slowly once close.
+        if self.off is None or self.heard[by_leader] <= BURST or abs(d) > 40:
             self.off = want
         else:
             step = 1.0 if abs(d) > 3 else 0.25

@@ -34,12 +34,19 @@ const WALL_START = `<script>
   }
   var real = Date.now, perf = window.performance && performance.now ? performance : null;
   var wall = window.__stWall = { t0: 0, end: arg('st-end'), frozen: null, known: [], slice: [0, 0, 1, 1] };
-  /* The moment Date.now() turns over, read against the fine clock: whole milliseconds are too coarse here. */
+  /* The moment Date.now() turns over, read against the fine clock: whole milliseconds are too coarse here.
+     A busy machine can stop the page between the two reads. That only ever makes the answer too small, so a
+     reading with a pause in it is taken again and the largest one is right. */
   function fine() {
     if (!perf) return real();
-    var a = real(), b = a, p = perf.now(), stop = p + 3;
-    while (b === a && p < stop) { b = real(); p = perf.now(); }
-    return b - p;
+    var best = -Infinity;
+    for (var i = 0; i < 4; i++) {
+      var a = real(), b = a, p = perf.now(), was = p, stop = p + 3;
+      while (b === a && p < stop) { was = p; b = real(); p = perf.now(); }
+      best = Math.max(best, b - p);
+      if (b !== a && p - was < 0.25) break;
+    }
+    return best;
   }
   var base = fine() + (Number(arg('st-co')) || 0);
   wall.now = function () { return wall.frozen !== null ? wall.frozen : perf ? base + perf.now() : base; };
