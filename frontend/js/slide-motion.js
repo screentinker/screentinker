@@ -121,10 +121,11 @@ function wheel(node, seconds, delay, id) {
   const lines = node.textContent.split('\n').filter((l) => l.trim()), n = lines.length;
   if (n < 2 || n > 30) return null;
   const at = (j, k) => {
-    const d = j - k, far = Math.abs(d);
-    return `{transform:translateY(${(d * 1.25).toFixed(2)}em) scale(${far ? 0.66 : 1});opacity:${[1, 0.42, 0.16][far] || 0};animation-timing-function:cubic-bezier(.7,0,.2,1)}`;
+    const d = Math.max(-5, Math.min(5, j - k)), far = Math.abs(d), turn = (d * 17 * Math.PI) / 180;
+    const x = lean * 4.3 * (Math.cos(turn) - 1), y = lean ? 4.3 * Math.sin(turn) : d * 1.25;
+    return `{transform:translate(${x.toFixed(2)}em,${y.toFixed(2)}em) rotate(${lean * d * 17}deg) scale(${far ? 0.66 : 1});opacity:${[1, 0.5, 0.24, 0.08][far] || 0};animation-timing-function:cubic-bezier(.5,0,.25,1.3)}`;
   };
-  const side = getComputedStyle(node).textAlign, origin = side === 'center' ? '50%' : side === 'right' ? '100%' : '0';
+  const side = getComputedStyle(node).textAlign, lean = side === 'center' ? 0 : side === 'right' ? -1 : 1, origin = side === 'center' ? '50%' : side === 'right' ? '100%' : '0';
   const size = document.createElement('div');
   size.style.visibility = 'hidden';
   size.textContent = '\u00a0';
@@ -132,7 +133,7 @@ function wheel(node, seconds, delay, id) {
   const kids = lines.map((text, j) => {
     const name = `st-wheel-${id}-${j}`;
     let kf = `0%${at(j, 0)}`;
-    for (let k = 1; k < n; k++) kf += `${((100 * k) / n).toFixed(3)}%${at(j, k - 1)}${((100 * (k + 0.42)) / n).toFixed(3)}%${at(j, k)}`;
+    for (let k = 1; k < n; k++) kf += `${((100 * k) / n).toFixed(3)}%${at(j, k - 1)}${((100 * (k + 0.6)) / n).toFixed(3)}%${at(j, k)}`;
     css += `@keyframes ${name}{${kf}100%${at(j, n - 1)}}`;
     const line = document.createElement('div');
     line.textContent = text;

@@ -126,7 +126,7 @@ function keyframesCss(slide) {
  * count wins: the count sees its text gone and stops.
  *
  * wheel: a list whose lines scroll past one at a time, the current one large and bright where the
- * element's first line sits. Keyframes, not a timer, so a TV's compositor runs it and st-hold pauses
+ * element's first line sits and the others fanned around a wheel (stacked straight when centred). Keyframes, not a timer, so a TV's compositor runs it and st-hold pauses
  * it. The lines are rebuilt from the text, so a live value shows from the slide's next play.
  */
 const FX_SCRIPT = `<script>
@@ -222,9 +222,11 @@ const FX_SCRIPT = `<script>
     if (n < 2 || n > 30) return;
     var delay = parseFloat(el.style.animationDelay) || 0, side = el.style.textAlign || 'left', css = '';
     function at(j, k) {
-      var d = j - k, far = Math.abs(d);
-      return '{transform:translateY(' + (d * 1.25).toFixed(2) + 'em) scale(' + (far ? 0.66 : 1) + ');opacity:'
-        + (far === 0 ? 1 : far === 1 ? 0.42 : far === 2 ? 0.16 : 0) + ';animation-timing-function:cubic-bezier(.7,0,.2,1)}';
+      var d = Math.max(-5, Math.min(5, j - k)), far = Math.abs(d), turn = d * 17 * Math.PI / 180;
+      var lean = side === 'center' ? 0 : side === 'right' ? -1 : 1;
+      return '{transform:translate(' + (lean * 4.3 * (Math.cos(turn) - 1)).toFixed(2) + 'em,' + (lean ? 4.3 * Math.sin(turn) : d * 1.25).toFixed(2)
+        + 'em) rotate(' + (lean * d * 17) + 'deg) scale(' + (far ? 0.66 : 1) + ');opacity:'
+        + (far === 0 ? 1 : far === 1 ? 0.5 : far === 2 ? 0.24 : far === 3 ? 0.08 : 0) + ';animation-timing-function:cubic-bezier(.5,0,.25,1.3)}';
     }
     var frag = document.createDocumentFragment(), size = document.createElement('div');
     size.style.visibility = 'hidden';
@@ -233,7 +235,7 @@ const FX_SCRIPT = `<script>
     for (var j = 0; j < n; j++) {
       var name = 'st-wheel-' + id + '-' + j, kf = '0%' + at(j, 0);
       for (var k = 1; k < n; k++) {
-        kf += (100 * k / n).toFixed(3) + '%' + at(j, k - 1) + (100 * (k + 0.42) / n).toFixed(3) + '%' + at(j, k);
+        kf += (100 * k / n).toFixed(3) + '%' + at(j, k - 1) + (100 * (k + 0.6) / n).toFixed(3) + '%' + at(j, k);
       }
       css += '@keyframes ' + name + '{' + kf + '100%' + at(j, n - 1) + '}';
       var line = document.createElement('div'), s = line.style;
