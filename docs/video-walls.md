@@ -54,6 +54,35 @@ A **hold** shows nothing new for its duration:
 Add one from a playlist with **Add hold screen**, or **+ Hold** on a zone in the wall editor. Holds
 work everywhere, not only on walls: full screen, in zones and in synced groups.
 
+## One big TV
+
+**Play as one TV** on the wall page makes the wall behave like a single television. A slide is laid out once across the
+whole PLAYER box, each player draws only its own part, and all motion is placed on one shared clock, so something
+can leave one screen and arrive on the next. It works with any number of screens, of any size, placed anywhere,
+with gaps and with panels turned 90, 180 or 270 degrees. What falls between two screens is simply not seen.
+
+- **New slide deck for this wall** opens the slide editor on a canvas of the wall's own shape, with the edges of the
+  screens drawn on it. An existing deck gets the same from the wall's entry in the **Shape** list. A slide of another shape
+  is shown whole, with bars.
+- The entrance **Right across** sends an element in at one side of the canvas and out at the other.
+- **Every screen's player must support it.** The wall page names the ones that do not, and the switch is refused while there
+  are any. If one joins later (or an older player is put back), the whole wall plays the way it did before until it is updated.
+- **Picture delay (ms)**, per screen: television sets take different times to show a picture. If one set is visibly behind,
+  give it its delay and its player runs that much ahead.
+- Sound comes from the leader only.
+- A display link opened on a screen of such a wall shows the whole wall.
+- It is not offered by a player that has content signing set to block.
+
+The clock comes from the server, asked about once a second. Players for Raspberry Pi, Linux, Windows and Android
+also ask the wall's leader directly over the local network (UDP port 47615, answered by the leader, with a key only the wall's screens
+have), which is closer still. A Windows PC asks but does not answer, because opening a port there puts a firewall question on the screen.
+If the leader does not answer, or the screens are on different networks, they stay on the server's clock.
+
+Measured with a Raspberry Pi 5 beside an Android TV, and with ten browser windows on one computer: the players' clocks stay within
+3 ms, less than a fifth of a frame. Two televisions are not electrically locked to each other, so the same frame can still appear up to one
+refresh (17 ms at 60 Hz) apart. On a Raspberry Pi with a 4K screen, slides on such a wall are drawn at 1920 pixels and scaled up, which
+keeps motion at 60 frames a second.
+
 ## Watching a wall
 
 - **Live** at the top of the wall page shows every panel's latest screenshot where the panel hangs,

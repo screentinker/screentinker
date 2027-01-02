@@ -9,6 +9,7 @@ import asyncio
 import logging
 import os
 import struct
+import sys
 import time
 
 log = logging.getLogger("wall_lan")
@@ -76,6 +77,8 @@ async def run(cfg, leader, clock):
     loop = asyncio.get_running_loop()
     tr = None
     try:
+        if leader and sys.platform == "win32":
+            return          # a listening port there puts a firewall question on the screen: this wall stays on the server's clock
         if leader:
             tr, _ = await loop.create_datagram_endpoint(lambda: _Leader(key, clock), local_addr=("0.0.0.0", port))
             await asyncio.Event().wait()
