@@ -588,6 +588,8 @@ function newElement(kind) {
   };
 }
 
+/** The first slide of a new deck, as "New deck" makes it (the wall page makes one too). */
+export const firstSlide = () => newSlide(t('slides.editor.slide_n', { n: 1 }));
 function newSlide(name = t('slides.editor.untitled_slide')) {
   const e = newElement('head');
   return {
@@ -777,7 +779,7 @@ async function openNewDeckModal(container) {
       initialSlide = buildWasteCalendarSlide(defaultWasteSlug);
       initialAspect = '5:3';
     } else {
-      initialSlide = newSlide(t('slides.editor.slide_n', { n: 1 }));
+      initialSlide = firstSlide();
     }
 
     try {

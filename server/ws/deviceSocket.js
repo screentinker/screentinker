@@ -1440,6 +1440,8 @@ function buildPlaylistPayloadUnchecked(deviceId, opts = {}) {
       if (oneCanvas) {
         wall_config.slide_sync = 1;
         if (pos.sync_trim_ms) wall_config.sync_trim_ms = pos.sync_trim_ms;
+        const lan = slideWall.lanClock(db, wall);
+        if (lan) wall_config.lan_clock = lan;
       }
       const wallLayoutId = scheduledWallLayout || wall.layout_id;
       if (wallLayoutId && !overrideNow && !hookNow && !corporateSource) {

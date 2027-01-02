@@ -68,3 +68,18 @@ test('a mirror of one screen shows the whole wall; an old mirror, and a mirror o
   caps('mir', OLD);
   assert.equal(JSON.stringify(build('mir')), plain);
 });
+
+test('the local tick: only on a wall that plays as one TV, and only a private address', () => {
+  const ip = (v) => db.prepare("INSERT INTO device_telemetry (device_id, local_ip, reported_at) VALUES ('p0', ?, strftime('%s','now') + (SELECT COUNT(*) FROM device_telemetry))").run(v);
+  ip('192.168.1.117');
+  assert.ok(!/lan_clock/.test(all().join('')), 'switch off: nothing');
+  sync(1);
+  const got = ids.map((id) => build(id).wall_config.lan_clock);
+  assert.equal(got[0].host, '192.168.1.117');
+  assert.match(got[0].key, /^[0-9a-f]{32}$/);
+  got.forEach((g) => assert.deepEqual(g, got[0]));
+  assert.ok(!JSON.stringify(build('mir')).includes('lan_clock'), 'a mirror may be anywhere');
+  for (const bad of ['8.8.8.8', 'fe80::1', '192.168.1.1; x', '10.0.0.999']) { ip(bad); assert.equal(build('p1').wall_config.lan_clock, undefined, bad); }
+  caps('p7', OLD); ip('10.1.2.3');
+  assert.ok(!/lan_clock/.test(all().join('')), 'one old player: nothing');
+});

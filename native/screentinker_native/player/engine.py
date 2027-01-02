@@ -1707,6 +1707,7 @@ class PlaybackEngine:
             # remounts through the sig in its key, a duration edit moves the slots on the clock).
             self.wz_buckets = self._wz_bucket(zones, items)
             self.wz_config = wall
+            self._wz_clock(wall)
             self._wz_tick()
             return
         if self.mode == "single":
@@ -1722,8 +1723,7 @@ class PlaybackEngine:
         elif self.mode == "wallzones":
             self._stop_wall_zones()
         self.wz_key, self.wz_config = key, wall
-        if wz.one_canvas(wall):
-            self.app.link.set_wall_clock(True)
+        self._wz_clock(wall)
         self.wz_buckets = self._wz_bucket(zones, items)
         # Only the zones this panel can see get a surface: never decode what is cropped away.
         self.wz_zones = [WallZone(z, wz.zone_has_audio(z.get("id"), wall)) for z in zones
@@ -1748,6 +1748,10 @@ class PlaybackEngine:
             self.app.log_remote("warn", "Zone", "orphan zone_id=%s item=%s -> fallback zone '%s'" % (
                 it.zone_id, it.filename, largest.get("name") or largest.get("id")))
         return wz.buckets(zones, items, on_orphan=orphan)
+
+    def _wz_clock(self, wall):
+        if wz.one_canvas(wall):
+            self.app.link.set_wall_clock(True, wall.get("lan_clock"), bool(wall.get("is_leader")))
 
     def _stop_wall_zones(self):
         self.wz_timer.stop()

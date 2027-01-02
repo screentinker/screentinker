@@ -3002,7 +3002,7 @@ function ingestWallClock(data) {
   wallClock.samples = wallClock.samples.filter((x) => now - x.at < 3e4);
   const want = wallClockOffset(wallClock.samples);
   const d = want - wallClock.off;
-  wallClock.off = wallClock.off === null || Math.abs(d) > 40 ? want : wallClock.off + Math.max(-1, Math.min(1, d));
+  wallClock.off = wallClock.off === null || Math.abs(d) > 40 ? want : wallClock.off + Math.max(-1, Math.min(1, Math.abs(d) > 3 ? d : Math.max(-0.25, Math.min(0.25, d))));
   if (typeof postWallClock === "function") postWallClock();
 }
 function fineDate() {

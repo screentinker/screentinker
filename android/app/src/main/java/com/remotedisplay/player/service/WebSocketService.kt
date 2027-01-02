@@ -1272,7 +1272,16 @@ class WebSocketService : Service() {
             handler.postDelayed(this, if (wallClockSent < 12) 150L else 1000L)
         }
     }
-    fun setWallClock(on: Boolean) {
+    private var wallLan: com.remotedisplay.player.player.WallLan? = null
+    private var wallLanSig = ""
+    /** [lan]: where the wall's leader answers on the local network (WallLan), or null. */
+    fun setWallClock(on: Boolean, lan: JSONObject? = null, leader: Boolean = false) {
+        val sig = if (on && lan != null) "$lan|$leader" else ""
+        if (sig != wallLanSig) {
+            wallLanSig = sig
+            wallLan?.stop()
+            wallLan = if (sig.isEmpty()) null else com.remotedisplay.player.player.WallLan.start(lan, leader, wallClock)
+        }
         if (on == wallClockOn) return
         wallClockOn = on
         handler.removeCallbacks(wallClockAsk)
@@ -2451,6 +2460,7 @@ class WebSocketService : Service() {
 
     override fun onDestroy() {
         lockWatch.forEach { it.stop() }
+        setWallClock(false)
         handler.removeCallbacks(osHealthRunnable)
         // #1252: a large backlog is written at most once a minute; write what is pending, and let the
         // I/O thread finish it (bounded) before the process may go.

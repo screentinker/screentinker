@@ -26,6 +26,28 @@ class WallClockTest {
         c.ingest(90_000.0, 90_002.0, 1_095_001.0); assertEquals(was + 5000, c.at(0.0)!!, 1e-6)
     }
 
+    @Test fun `follows the leader while it answers and the server again after`() {
+        val c = WallClock()
+        assertFalse(c.ingest(0.0, 1.0, 500.0, local = true))
+        c.ingest(0.0, 2.0, 1_000_001.0)
+        for (i in 0 until 30) { val t = 1000.0 + i * 400
+            assertTrue(c.ingest(t, t + 1, 1_000_002.5 + t, local = true)); c.ingest(t, t + 50, 1_000_025.0 + t) }
+        assertEquals(1_000_002.0, c.at(0.0)!!, 0.01)
+        assertFalse(c.ingest(20_000.0, 20_001.0, 1_020_500.0, local = true))
+        for (i in 0 until 40) c.ingest(30_000.0 + i * 1000, 30_002.0 + i * 1000, 1_030_001.0 + i * 1000)
+        assertEquals(1_000_000.0, c.at(0.0)!!, 0.01)
+    }
+
+    @Test fun `the local tick - the same bytes as the Pi, and only with the wall's key`() {
+        val key = ByteArray(16) { it.toByte() }; val nonce = ByteArray(8) { (it + 40).toByte() }
+        val q = WallLan.request(key, nonce)
+        assertEquals("53545731" + "000102030405060708090a0b0c0d0e0f" + "28292a2b2c2d2e2f" + "0000000000000000", q.joinToString("") { "%02x".format(it) })
+        val a = WallLan.replyTo(q, q.size, key, 1.5)!!
+        assertEquals("53545732" + "28292a2b2c2d2e2f" + "3ff8000000000000", a.joinToString("") { "%02x".format(it) })
+        assertEquals(1.5, WallLan.timeIn(a, a.size, nonce)!!, 0.0)
+        assertNull(WallLan.timeIn(a, a.size, ByteArray(8))); assertNull(WallLan.replyTo(q, q.size, ByteArray(16), 1.5)); assertNull(WallLan.replyTo(q, q.size, key, null)); assertNull(WallLan.replyTo(q, 20, key, 1.5))
+    }
+
     @Test fun `slice and when one zone is a wall layout`() {
         val z = WallZones.ZoneGeom("wall-canvas", 0f, 0f, 100f, 100f); val p = WallController.Rect(0f, 0f, 3840f, 1080f)
         assertArrayEquals(floatArrayOf(0.5f, 0f, 0.5f, 1f), WallZones.slice(z, p, WallController.Rect(1920f, 0f, 1920f, 1080f)), 1e-6f)

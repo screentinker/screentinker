@@ -177,4 +177,20 @@ function isSynced(db, wall) {
   return !!(wall && wall.slide_sync) && lacking(db, wall.id).length === 0;
 }
 
-module.exports = { WALL_START, WALL_FIT, WALL_GO, CAPABILITY, CANVAS_ZONE, sliceOf, lacking, isSynced };
+/*
+ * A tick on the local network. Through the server each screen's clock is out by part of a 20 to 100 ms round trip; the
+ * screens reach each other in one or two. So the leader answers "what time is it on the wall" over UDP and the others
+ * follow it (native/net/wall_lan.py, player/WallLan.kt). Only ever a refinement: no answer, a player without it, a
+ * web player, a leader on another network, and each stays on the server's clock as before.
+ * The address is the leader's own report, so only a private one is passed on. The key keeps other traffic out.
+ */
+const LAN_PORT = 47615;
+function lanClock(db, wall) {
+  if (!wall.leader_device_id) return null;
+  const ip = db.prepare('SELECT local_ip FROM (SELECT local_ip FROM device_telemetry WHERE device_id = ? ORDER BY reported_at DESC LIMIT 5) WHERE local_ip IS NOT NULL LIMIT 1').get(wall.leader_device_id)?.local_ip;
+  if (!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip || '') || require('net').isIP(ip) !== 4) return null;
+  const key = require('crypto').createHmac('sha256', String(require('../config').jwtSecret || 'st')).update('wall-lan-clock:' + wall.id).digest('hex').slice(0, 32);
+  return { host: ip, port: LAN_PORT, key };
+}
+
+module.exports = { lanClock, WALL_START, WALL_FIT, WALL_GO, CAPABILITY, CANVAS_ZONE, sliceOf, lacking, isSynced };

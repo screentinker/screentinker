@@ -32,6 +32,7 @@ import socketio
 
 from ..logic import pair_link
 from ..logic.wall_clock import WallClock, ask_every_s
+from . import wall_lan
 from .safe_http import no_downgrade
 from ..platform import deviceinfo, ops
 from ..version import VERSION
@@ -95,6 +96,8 @@ class DeviceLink:
         self.wall_clock = WallClock()
         self.wall_clock_on = False
         self._wall_clock_sent = 0
+        self._lan_want = None               # (leader's address, leading?) of the local tick, or None
+        self._lan_task = None
         # #1194 zero-touch enrollment
         self._enroll_retry_pending = False
         self._enroll_backoff = 0.0
@@ -120,12 +123,24 @@ class DeviceLink:
         return int(time.time() * 1000) + self._clock_offset
 
     # ---- a wall played as one TV (logic/wall_clock.py): asked for only while this screen is on one
-    def set_wall_clock(self, on):
+    def set_wall_clock(self, on, lan=None, leader=False):
         on = bool(on)
+        cfg = wall_lan.parse(lan) if on and lan else None
+        want = (cfg, bool(leader)) if cfg else None
         if on != self.wall_clock_on:
             self.wall_clock.reset()
             self._wall_clock_sent = 0
             self.wall_clock_on = on
+        if want != self._lan_want:
+            self._lan_want = want
+            if self.loop:
+                self.loop.call_soon_threadsafe(self._lan_restart)
+
+    def _lan_restart(self):
+        if self._lan_task:
+            self._lan_task.cancel()
+        w = self._lan_want
+        self._lan_task = asyncio.ensure_future(wall_lan.run(w[0], w[1], self.wall_clock)) if w else None
 
     def wall_now_ms(self):
         """An old server never answers; the heartbeat's clock then stands in."""

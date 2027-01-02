@@ -27,9 +27,49 @@ def test_eases_onto_a_small_change_and_jumps_on_a_big_one():
     c.ingest(0, 2, 1_000_001)
     was = c.off
     c.ingest(40_000, 40_002, 1_040_001 + 10)
-    assert c.off == was + 1
+    assert c.off == was + 1                          # 10 ms out: a step a second
+    c.ingest(41_000, 41_002, 1_041_001 + 2)
+    assert abs(c.off - was) <= 2
     c.ingest(90_000, 90_002, 1_090_001 + 5000)
     assert c.off == was + 5000
+
+
+def test_follows_the_leader_while_it_answers_and_the_server_again_after():
+    c = WallClock()
+    assert not c.ingest(0, 1, 500, near=True)        # not before the server was heard
+    c.ingest(0, 2, 1_000_001)                        # offset 1_000_000
+    for i in range(30):
+        assert c.ingest(1000 + i * 400, 1001 + i * 400, 1_000_000.5 + 1000 + i * 400 + 2, near=True)
+        c.ingest(1000 + i * 400, 1050 + i * 400, 1_000_025 + 1000 + i * 400)
+    assert abs(c.off - 1_000_002) < 0.01             # 2 ms from the server's, as the leader is
+    assert not c.ingest(20_000, 20_001, 1_020_000 + 500, near=True)      # nonsense
+    for i in range(40):
+        c.ingest(30_000 + i * 1000, 30_002 + i * 1000, 1_030_001 + i * 1000)
+    assert abs(c.off - 1_000_000) < 0.01
+
+
+def test_the_local_tick_answers_only_with_the_walls_key():
+    import asyncio
+    import socket
+    from screentinker_native.net import wall_lan
+
+    async def go():
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        lead, good, bad = WallClock(), WallClock(), WallClock()
+        t = wall_lan.mono()
+        for c, off in ((lead, 5_000_003.0), (good, 5_000_000.0), (bad, 5_000_000.0)):
+            c.ingest(t - 2, t, t - 1 + off)
+        cfg = lambda k: wall_lan.parse({"host": "127.0.0.1", "port": port, "key": k * 16})
+        wall_lan.ASK_EVERY, was = 0.02, wall_lan.ASK_EVERY
+        tasks = [asyncio.ensure_future(wall_lan.run(cfg(k), led, c)) for k, led, c in (("ab", True, lead), ("ab", False, good), ("cd", False, bad))]
+        await asyncio.sleep(1.2)
+        for x in tasks:
+            x.cancel()
+        wall_lan.ASK_EVERY = was
+        return lead.off, good.off, bad.off
+    lead, good, bad = asyncio.run(go())
+    assert abs(good - lead) < 0.5 and bad == 5_000_000.0
+    assert wall_lan.parse(None) is None and wall_lan.parse({"host": "h", "port": 5, "key": "00" * 16}) is None and wall_lan.parse({"host": "h", "port": 5000, "key": "zz"}) is None
 
 
 def wall(**k):

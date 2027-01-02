@@ -5,14 +5,28 @@ The heartbeat's sample comes every 15 s and leaves screens tens of ms apart, whi
 something crosses from one to the next. Here the server is asked about once a second, and the offset is the middle
 of the quickest answers of the last half minute: a quick answer had no time to be delayed on one leg only. Kept against
 the monotonic clock, so a step of this box's own clock changes nothing. Milliseconds, as floats.
+
+A wall's leader also answers on the local network (net/wall_lan.py), in one or two ms instead of tens: while it does,
+the others follow it, as long as it is near what the server says.
 """
 
 WINDOW_MS = 30000.0
+NEAR_WINDOW_MS = 10000.0
+NEAR_MAX_OFF_MS = 60.0
 BURST = 12
 
 
 def ask_every_s(sent):
     return 0.15 if sent < BURST else 1.0
+
+
+def middle(samples):
+    """The middle offset of the quickest third (at most 7)."""
+    if not samples:
+        return None
+    best = sorted(s[2] for s in sorted(samples)[:max(1, min(7, (len(samples) + 2) // 3))])
+    m = len(best) // 2
+    return best[m] if len(best) % 2 else (best[m - 1] + best[m]) / 2.0
 
 
 class WallClock:
@@ -21,9 +35,10 @@ class WallClock:
 
     def reset(self):
         self.samples = []
+        self.near = []
         self.off = None
 
-    def ingest(self, sent, now, server_ms):
+    def ingest(self, sent, now, server_ms, near=False):
         try:
             sent, server_ms = float(sent), float(server_ms)
         except (TypeError, ValueError):
@@ -31,17 +46,28 @@ class WallClock:
         rtt = now - sent
         if not server_ms > 0 or not 0 <= rtt <= 2000:
             return False
-        self.samples.append((rtt, now, server_ms - (sent + now) / 2.0))
+        sample = (rtt, now, server_ms - (sent + now) / 2.0)
+        if near:
+            if self.off is None or abs(sample[2] - self.off) > NEAR_MAX_OFF_MS:
+                return False                        # no leader to trust before the server has been heard
+            self.near.append(sample)
+        else:
+            self.samples.append(sample)
         self.samples = [s for s in self.samples if now - s[1] < WINDOW_MS]
-        n = max(1, min(7, (len(self.samples) + 2) // 3))
-        best = sorted(s[2] for s in sorted(self.samples)[:n])
-        m = len(best) // 2
-        want = best[m] if len(best) % 2 else (best[m - 1] + best[m]) / 2.0
-        # Jump when far off (first answers, or the server's clock was set); otherwise ease.
-        if self.off is None or abs(want - self.off) > 40:
+        self.near = [s for s in self.near if now - s[1] < NEAR_WINDOW_MS]
+        far = middle(self.samples)
+        want = middle(self.near) if len(self.near) >= 5 else None
+        if want is None or (far is not None and abs(want - far) > NEAR_MAX_OFF_MS):
+            want = far
+        if want is None:
+            return True
+        d = want - (self.off if self.off is not None else want)
+        # Jump when far off (first answers, or the server's clock was set); otherwise ease, and slowly once close.
+        if self.off is None or abs(d) > 40:
             self.off = want
         else:
-            self.off += max(-1.0, min(1.0, want - self.off))
+            step = 1.0 if abs(d) > 3 else 0.25
+            self.off += max(-step, min(step, d))
         return True
 
     def at(self, now):

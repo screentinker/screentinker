@@ -1054,7 +1054,8 @@ async function renderWallEditor(container, wallId) {
   document.getElementById('wallDeckBtn')?.addEventListener('click', async () => {
     if (!screens.length) { showToast(t('wall.no_panels'), 'info'); return; }
     try {
-      const d = await api.post('/slide-decks', { name: wall.name, doc: { ...wallShape(player, screens), slides: [] } });
+      const { firstSlide } = await import('./slides.js');   // only when asked for: the editor is a big file
+      const d = await api.post('/slide-decks', { name: wall.name, doc: { ...wallShape(player, screens), slides: [firstSlide()] } });
       location.hash = `#/slides?deck=${encodeURIComponent(d.id)}`;
     } catch (err) { showToast(err.message, 'error'); }
   });

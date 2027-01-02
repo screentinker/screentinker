@@ -55,7 +55,7 @@ class WallZoneRenderer(
     private val mayBeHeard: () -> Boolean = { true },
     // A wall played as one TV: its clock, the switch for it, and the deck's sound (item or null, ms into it).
     private val wallNow: () -> Double = { syncedNow().toDouble() },
-    private val wallClock: (Boolean) -> Unit = {},
+    private val wallClock: (Boolean, JSONObject?, Boolean) -> Unit = { _, _, _ -> },
     private val slideSound: (JSONObject?, Long) -> Unit = { _, _ -> },
 ) {
     private val TAG = "WallZones"
@@ -127,7 +127,7 @@ class WallZoneRenderer(
     private var playerRect = screenRect
 
     /** Before [apply]: does this wall play as one TV (server/lib/slide-wall.js)? Everything below that asks is off without it. */
-    fun setOneCanvas(on: Boolean, trim: Double, isLeader: Boolean) { oneCanvas = on; trimMs = trim; leader = isLeader; wallClock(on) }
+    fun setOneCanvas(on: Boolean, trim: Double, isLeader: Boolean, lan: JSONObject? = null) { oneCanvas = on; trimMs = trim; leader = isLeader; wallClock(on, lan, isLeader) }
 
     private fun nowMs(): Double = if (oneCanvas) wallNow() + trimMs else syncedNow().toDouble()
     private fun isSlide(a: JSONObject) = oneCanvas && !a.isNull("widget_id") && a.optString("widget_type", "") == "slide"
@@ -218,7 +218,7 @@ class WallZoneRenderer(
     fun stop() {
         handler.removeCallbacks(tick); handler.removeCallbacks(cut)
         if (soundOn) { soundOn = false; slideSound(null, 0L) }
-        wallClock(false)
+        wallClock(false, null, false)
         for (zs in zones) releaseZone(zs)
         dropSpare()
         zones = emptyList()

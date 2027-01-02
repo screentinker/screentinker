@@ -459,7 +459,7 @@ class MainActivity : AppCompatActivity() {
             report = { msg -> wsService?.sendLog("sync", "info", msg) },
             mayBeHeard = { !::mediaPlayer.isInitialized || mediaPlayer.mayBeHeard() },
             wallNow = { wsService?.wallNowMs() ?: syncedNowMs().toDouble() },
-            wallClock = { on -> wsService?.setWallClock(on) },
+            wallClock = { on, lan, leads -> wsService?.setWallClock(on, lan, leads) },
             slideSound = { item, posMs -> playWallSlideSound(item, posMs) },
         )
 
@@ -2711,7 +2711,7 @@ class MainActivity : AppCompatActivity() {
         // One TV (server/lib/slide-wall.js): the wall's own fine clock, and this TV's picture delay made up for.
         val one = wallObj.optInt("slide_sync", 0) == 1
         val trim = wallObj.optDouble("sync_trim_ms", 0.0).let { if (it.isNaN()) 0.0 else it }
-        wallZones?.setOneCanvas(one, trim, cfg.isLeader)
+        wallZones?.setOneCanvas(one, trim, cfg.isLeader, wallObj.optJSONObject("lan_clock"))
         val audio = wallObj.optJSONArray("audio_zones")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { it.isNotEmpty() } } ?: emptyList()
         val first = wallZones?.isActive != true
         wallController.apply(cfg)
