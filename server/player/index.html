@@ -3271,6 +3271,8 @@
     // leader is allowed to make sound. This helper is the single source of
     // truth used by every code path that would otherwise unmute audio.
     function isWallFollower() { return !!(wallConfig && !wallConfig.is_leader); }
+    // A mirror of a wall played as one TV is not hung beside the others: whoever opened it may hear it.
+    function isWallSilent() { return isWallFollower() && !wallConfig.mirror; }
     // YouTube player state. Declared up front because the cached-playlist restore
     // (a few lines below) may synchronously call into createYoutubeEmbed before the
     // script reaches the original declaration site, which used to throw a temporal
@@ -3301,7 +3303,7 @@
 
     function muteState(item) {
       return {
-        wallFollower: (typeof isWallFollower === 'function') ? !!isWallFollower() : false,
+        wallFollower: (typeof isWallSilent === 'function') ? isWallSilent() : (typeof isWallFollower === 'function') ? !!isWallFollower() : false,
         remoteMuted: remoteMuteOverride,
         itemMuted: !!(item && item.muted),
         userGesture: !!userHasInteracted,
@@ -3540,6 +3542,10 @@
         if (!el) continue;
         if (typeof festiveBed !== 'undefined' && festiveBed && el === bedEl && !el.hasAttribute('src')) continue;
         try { el.muted = applyMuteWanted(item); } catch (e) { /* torn down */ }
+        // A song that could not start with its slide joins it where it is now; once more when it is running, as starting takes time.
+        const join = () => { if (el === bedEl && el.__stBedAt) syncSlideBed(el, el.__stBedAt.at + (Date.now() - el.__stBedAt.since) / 1000); };
+        join();
+        setTimeout(join, 800);
         if (el.paused) el.play().catch(() => { /* still refused; a later gesture may succeed */ });
       }
     }
@@ -3613,11 +3619,16 @@
      * ⚠️ PREVIEW ONLY, DELIBERATELY. On a wall nobody is going to click, so the overlay would be a
      * permanent "Click for sound" caption burnt into a signage screen — and a screen SHOULD stay
      * silent. Preview is the case where a person is present, looking at it, and wants to hear it.
+     *
+     * So is the link of a wall played as one TV, most of the time. That one may also be a screen, so its
+     * caption goes after ten seconds and does not come back; the click works for as long as it is open.
      */
+    let mirrorOffer = 0;
     function offerSlideUnmute(item) {
       const old = document.getElementById('slideAudioUnmute');
       if (old) old.remove();
-      if (!PREVIEW_MODE) return;
+      const mirror = typeof wallConfig !== 'undefined' && !!(wallConfig && wallConfig.mirror);
+      if (!PREVIEW_MODE && !mirror) return;
       const a = (item && item.audio) || {};
       if (!a.vo_url && !a.music_url) return;
       // Only when a gesture is the ONLY thing in the way — prompting on an item somebody muted on
@@ -3646,6 +3657,12 @@
         ov.remove();
       };
       document.body.appendChild(ov);
+      if (mirror) {
+        mirrorOffer = mirrorOffer || Date.now();
+        const left = 10000 - (Date.now() - mirrorOffer);
+        if (left <= 0) ov.textContent = '';
+        else setTimeout(() => { ov.textContent = ''; }, left);
+      }
     }
 
     /*
@@ -3656,6 +3673,7 @@
     function syncSlideBed(el, at) {
       if (typeof at !== 'number' || !(at >= 0)) return;
       const since = Date.now();
+      el.__stBedAt = { at, since };
       const align = () => {
         const d = el.duration;
         if (!(d > 0) || !isFinite(d)) return;
@@ -4005,7 +4023,7 @@
         // Followers in a video wall must stay muted forever — even after a
         // user gesture. Otherwise tapping a follower screen would unmute it
         // and cause echo with the leader.
-        if (isWallFollower()) return;
+        if (isWallSilent()) return;
         if (wasFirst) console.log('[wall/audio] first user gesture detected — attempting unmute');
         tryUnmuteLeader();
         // Slide voiceover and music bed. Sits with tryUnmuteLeader because it is the same job for a
@@ -4414,7 +4432,7 @@
         src.start(0);
       } catch(e) { console.warn('Audio unlock failed:', e); }
       // Wall followers must stay muted — leader is the only audio source.
-      if (isWallFollower()) return;
+      if (isWallSilent()) return;
       /*
        * ⚠️ PER-ELEMENT, not an early return — and the difference matters.
        *

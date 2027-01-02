@@ -203,8 +203,10 @@ test('a slide with audio offers a way to actually start it', () => {
   const player = fs.readFileSync(path.join(__dirname, '..', 'player', 'index.html'), 'utf8');
   const fn = player.slice(player.indexOf('function offerSlideUnmute'), player.indexOf('function applySlideAudio'));
 
-  assert.match(fn, /if \(!PREVIEW_MODE\) return;/,
-    'preview only — on a wall nobody clicks, so this would be a caption burnt into a signage screen');
+  assert.match(fn, /if \(!PREVIEW_MODE && !mirror\) return;/,
+    'never on a screen: nobody clicks there, so this would be a caption burnt into a signage screen');
+  assert.match(fn, /const mirror = [^;]*wallConfig\.mirror\);/, 'the one exception is the link of a wall played as one TV');
+  assert.match(fn, /if \(mirror\) \{[\s\S]*10000[\s\S]*ov\.textContent = ''/, 'and its caption goes away by itself, as that link may be a screen too');
   assert.match(fn, /shouldOfferUnmute/,
     'offered only when a gesture is the ONLY thing in the way, never over a deliberate mute');
   assert.match(fn, /document\.body\.appendChild\(ov\)/,

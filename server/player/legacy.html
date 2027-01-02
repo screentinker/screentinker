@@ -3091,6 +3091,9 @@ let pendingVideoSeq = -1;
 function isWallFollower() {
   return !!(wallConfig && !wallConfig.is_leader);
 }
+function isWallSilent() {
+  return isWallFollower() && !wallConfig.mirror;
+}
 let ytApiReady = false;
 let ytApiCallbacks = [];
 let activeYtPlayer = null;
@@ -3101,7 +3104,7 @@ let remoteMuteOverride = null;
 let baseAudioSuppressed = false;
 function muteState(item) {
   return {
-    wallFollower: typeof isWallFollower === "function" ? !!isWallFollower() : false,
+    wallFollower: typeof isWallSilent === "function" ? isWallSilent() : typeof isWallFollower === "function" ? !!isWallFollower() : false,
     remoteMuted: remoteMuteOverride,
     itemMuted: !!(item && item.muted),
     userGesture: !!userHasInteracted
@@ -3293,6 +3296,11 @@ function resumeSlideAudio() {
       el.muted = applyMuteWanted(item);
     } catch (e) {
     }
+    const join = () => {
+      if (el === bedEl && el.__stBedAt) syncSlideBed(el, el.__stBedAt.at + (Date.now() - el.__stBedAt.since) / 1e3);
+    };
+    join();
+    setTimeout(join, 800);
     if (el.paused) el.play().catch(() => {
     });
   }
@@ -3343,10 +3351,12 @@ window.addEventListener("message", (ev) => {
   if (!ours) return;
   playQueueChime(d.volume, typeof d.widget_id === "string" ? d.widget_id : null);
 });
+let mirrorOffer = 0;
 function offerSlideUnmute(item) {
   const old = document.getElementById("slideAudioUnmute");
   if (old) old.remove();
-  if (!PREVIEW_MODE) return;
+  const mirror = typeof wallConfig !== "undefined" && !!(wallConfig && wallConfig.mirror);
+  if (!PREVIEW_MODE && !mirror) return;
   const a = item && item.audio || {};
   if (!a.vo_url && !a.music_url) return;
   const offer = window.MediaMute ? window.MediaMute.shouldOfferUnmute(muteState(item)) : !userHasInteracted;
@@ -3367,10 +3377,19 @@ function offerSlideUnmute(item) {
     ov.remove();
   };
   document.body.appendChild(ov);
+  if (mirror) {
+    mirrorOffer = mirrorOffer || Date.now();
+    const left = 1e4 - (Date.now() - mirrorOffer);
+    if (left <= 0) ov.textContent = "";
+    else setTimeout(() => {
+      ov.textContent = "";
+    }, left);
+  }
 }
 function syncSlideBed(el, at) {
   if (typeof at !== "number" || !(at >= 0)) return;
   const since = Date.now();
+  el.__stBedAt = { at, since };
   const align = () => {
     const d = el.duration;
     if (!(d > 0) || !isFinite(d)) return;
@@ -3652,7 +3671,7 @@ function hideEnableAudioPrompt() {
     const wasFirst = !userHasInteracted;
     userHasInteracted = true;
     if (wasFirst) unlockAudioContext();
-    if (isWallFollower()) return;
+    if (isWallSilent()) return;
     if (wasFirst) console.log("[wall/audio] first user gesture detected \u2014 attempting unmute");
     tryUnmuteLeader();
     resumeSlideAudio();
@@ -3993,7 +4012,7 @@ function unlockAudio() {
   } catch (e) {
     console.warn("Audio unlock failed:", e);
   }
-  if (isWallFollower()) return;
+  if (isWallSilent()) return;
   document.querySelectorAll("video").forEach((v) => {
     if (isOverlayMedia(v)) v.muted = false;
   });
