@@ -237,6 +237,7 @@ function storedCfg(e) {
     case 'image': return { fit: e.cfg.fit };
     case 'video': return { fit: e.cfg.fit };
     case 'lettering': return { fit: e.cfg.fit };
+    case 'trend': return { wave: e.cfg.wave };
     case 'qr': return { qr_ec: e.cfg.ec, qr_fg: e.cfg.fg, qr_bg: e.cfg.bg };
     default: return {};
   }

@@ -187,7 +187,7 @@ template reads only the resulting public values.
 - **Motion**: `animation` `fade|slideL|slideR|slideU|slideD|zoom|wipe`, or a bigger move:
   `flyL|flyR|flyU|flyD|spin|flip|pop|iris|sweep`, `delay`, `duration`,
   `easing` `ease-out|ease-in|ease-in-out|linear|soft|swoosh|overshoot`. Text can arrive in pieces or
-  count up with `text_fx: { type: letters|words|count, spread }`, and a photo or clip can move
+  count up with `text_fx: { type: letters|words|count|wheel, spread }`, and a photo or clip can move
   slowly with `drift: in|out|left|right` (`background_drift` on the template). ⚠️ Every animation except `wipe` ends at
   `opacity: 1` and holds it, which **overrides `style.opacity`** — give translucent elements no
   motion, or `wipe`.

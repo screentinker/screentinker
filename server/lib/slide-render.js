@@ -55,6 +55,7 @@ const MAX_VIS_VALUE = 500;
  * acceptable way for motion to fail on a wall.
  */
 const motionFx = require('./slide-motion');
+const trendLib = require('./slide-trend');
 const ANIMATIONS = Object.freeze({
   fade:   'st-fade',
   slideL: 'st-slide-l',
@@ -160,6 +161,8 @@ const KINDS = Object.freeze({
    * glyphs is false: it draws no text of its own, so it needs no @font-face.
    */
   lettering: { text: true,  glyphs: false, live: null,        config: true  },
+  // A line through the numbers in its field (lib/slide-trend.js). It shows no characters.
+  trend:     { text: true,  glyphs: false, live: null,        config: true  },
 });
 
 const clamp = (v, lo, hi, dflt) => {
@@ -417,6 +420,8 @@ function kindConfig(kind, src) {
         target: instant(src.target),
         locale: src.locale === undefined || src.locale === null ? null : matchOr(LOCALE_RE, src.locale, 32, ''),
       };
+    case 'trend':
+      return { wave: src.wave === true };
     case 'image':
       // Not marked `config` in KINDS: it has a sensible default, so the AI generator can still be
       // offered image elements without having to reason about it.
@@ -1778,6 +1783,14 @@ function renderSlideHtml(rawConfig, opts = {}) {
       return `<div class="e" style="${css.filter(Boolean).join(';')}">${inner}</div>`;
     }
 
+    if (e.kind === 'trend') {
+      const [aw, ah] = String(slide.aspect || '16:9').split(':').map(Number);
+      const svg = trendLib.trendSvg(fields[e.slot], e.w, (e.h == null ? 10 : e.h) * (ah > 0 && aw > 0 ? ah / aw : 9 / 16), s.color, e.cfg.wave);
+      if (e.h == null) css.push('height:10%');
+      // security-ok(server-html-interp): css holds normalizeSlide values (clamped numbers, validated colour); svg is trendSvg's own markup, built from parsed numbers and an escaped colour
+      return `<div class="e" style="${css.filter(Boolean).join(';')}">${svg || '<div class="ph"></div>'}</div>`;
+    }
+
     if (e.kind === 'qr') {
       // cfg.fg, NOT s.color — see kindConfig for the white-on-white failure that caused.
       const svg = qrSvg(fields[e.slot] || '', e.cfg.ec, e.cfg.fg, e.cfg.bg);
@@ -1955,10 +1968,10 @@ function renderSlideHtml(rawConfig, opts = {}) {
    */
   const bgDrift = motionFx.driftCss(slide.backgroundDrift);
   const bgLayers = (bgVideoUrl
-    ? `<video class="bg"${bgDrift ? ` style="${bgDrift}"` : ''}${cidAttr(bgVideoUrl, slide.backgroundVideoContentId)} autoplay muted loop playsinline hwz="off"`
+    ? `<video class="bg"${bgDrift ? ` style="${escapeHtml(bgDrift)}"` : ''}${cidAttr(bgVideoUrl, slide.backgroundVideoContentId)} autoplay muted loop playsinline hwz="off"`
       + `${bgPosterUrl ? ` poster="${escapeHtml(bgPosterUrl)}"` : ''}`
       + ` src="${escapeHtml(bgVideoUrl)}"></video>`
-    : bgUrl ? `<div class="bg"${cidAttr(bgUrl, slide.backgroundContentId)} style="background-image:url(${escapeHtml(cssUrl(bgUrl))})${bgDrift ? `;${bgDrift}` : ''}"></div>` : '')
+    : bgUrl ? `<div class="bg"${cidAttr(bgUrl, slide.backgroundContentId)} style="background-image:url(${escapeHtml(cssUrl(bgUrl))})${bgDrift ? `;${escapeHtml(bgDrift)}` : ''}"></div>` : '')
     + ((bgUrl || bgVideoUrl) && slide.backgroundDim > 0
       ? `<div class="scrim" style="background:rgba(0,0,0,${slide.backgroundDim})"></div>` : '');
 
@@ -2051,7 +2064,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
 </style>${
   // Only a slide with something to hold: an entrance, an exit or a clip, and still in the head, so
   // it sees every clip the parser adds. Every other slide renders byte for byte as before.
-  bgVideoUrl || slide.backgroundDrift || slide.elements.some((e) => e.motion || e.exit || e.textFx || e.drift || e.kind === 'video') ? HOLD_SCRIPT : ''}</head>
+  bgVideoUrl || slide.backgroundDrift || slide.elements.some((e) => e.motion || e.exit || e.textFx || e.drift || e.kind === 'video' || e.kind === 'trend') ? HOLD_SCRIPT : ''}</head>
 <body${hasTap && interactive
     // security-ok(server-html-interp): a whole number of seconds from slide-tap.normalizeInteractive
     ? ` data-st-idle="${Number(interactive.idle_sec) || 0}"` : ''}${hasTap && opts.language
@@ -2069,6 +2082,7 @@ function renderSlideHtml(rawConfig, opts = {}) {
 </div>${fitScript}${slide.elements.some((e) => KINDS[e.kind].live) ? LIVE_SCRIPT : ''}${
   /data-st-cid=/.test(body) || /data-st-cid=/.test(bgLayers) ? MEDIA_SCRIPT : ''}${
   slide.elements.some((e) => e.textFx) ? motionFx.FX_SCRIPT : ''}${
+  slide.elements.some((e) => e.kind === 'trend' && e.cfg.wave) ? trendLib.WAVE_SCRIPT : ''}${
   slide.elements.some((e) => e.exit) ? EXIT_SCRIPT : ''}${
   faces || customFaces ? FONT_SCRIPT : ''}${
   fieldMarkers && Object.keys(fieldSegments).length ? PATCH_SCRIPT : ''}${

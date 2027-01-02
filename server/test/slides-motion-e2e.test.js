@@ -48,6 +48,7 @@ test('moves and text effects are chosen, previewed and saved', { skip: SKIP }, a
   assert.deepEqual(mid, { text: 'Big news', moving: 7 });
   assert.ok(await waitFor(() => page.evaluate(() => !document.querySelector('#stage > [data-ei="0"] span')), 6000, 100), 'plain text again after the preview');
   await page.select('#mText', 'count');
+  await page.select('#mText', 'wheel');
   await page.select('#mText', 'words');
   await page.select('#xAnim', 'spin');
   await page.click('#saveBtn');

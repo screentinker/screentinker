@@ -290,10 +290,10 @@ test('⚠️ the AI generator is not offered kinds it cannot fill', () => {
   const src = require('fs').readFileSync(require.resolve('../routes/ai.js'), 'utf8');
   const listed = src.match(/const SLIDE_KINDS = [\s\S]*?;\n/)[0];
   assert.ok(listed.includes('.config'), 'ai.js must exclude kinds that need configuration');
-  // And the flag is actually set on the four that need it, so the filter above has something to bite.
+  // And the flag is actually set on the ones that need it, so the filter above has something to bite.
   assert.deepEqual(
     Object.keys(R.KINDS).filter((k) => R.KINDS[k].config).sort(),
-    ['clock', 'countdown', 'date', 'lettering', 'qr', 'video'],
+    ['clock', 'countdown', 'date', 'lettering', 'qr', 'trend', 'video'],
   );
 });
 

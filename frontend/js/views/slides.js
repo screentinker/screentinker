@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { EASING_CSS, motionCss, entranceEnd, playTextFx } from '../slide-motion.js';
+import { EASING_CSS, TREND_STROKE, motionCss, entranceEnd, playTextFx, trendPath } from '../slide-motion.js';
 import { createLiveStage, pollJob, progressText, trackJob, cancelJobWithToken } from '../components/ai-live-build.js';
 import { esc, canWrite } from '../utils.js';
 import { isPageReadonlyNow } from '../lib/hidden-pages.js';
@@ -64,6 +64,7 @@ const EASES = {
 const TEXT_FX = {
   none: 'slides.motion.text_whole', letters: 'slides.motion.text_letters',
   words: 'slides.motion.text_words', count: 'slides.motion.text_count',
+  wheel: 'slides.motion.text_wheel',
 };
 const DRIFTS = {
   none: 'slides.motion.anim_none', in: 'slides.motion.drift_in', out: 'slides.motion.drift_out',
@@ -91,12 +92,14 @@ const KINDS = {
   countdown: { icon: '◔', label: 'Countdown', size: 9, weight: 700 },
   qr: { icon: '▦', label: 'QR code', size: 0, weight: 400 },
   lettering: { icon: '✒', label: 'Lettering', size: 0, weight: 400 },
+  trend: { icon: '∿', label: 'Trend line', size: 0, weight: 400 },
 };
 // The label each kind shows, as a literal i18n key per kind (KINDS keeps the English name).
 const KIND_LABEL_KEYS = {
   head: 'slides.kind.head', body: 'slides.kind.body', stat: 'slides.kind.stat', image: 'slides.kind.image',
   video: 'slides.kind.video', rule: 'slides.kind.rule', box: 'slides.kind.box', clock: 'slides.kind.clock',
   date: 'slides.kind.date', countdown: 'slides.kind.countdown', qr: 'slides.kind.qr', lettering: 'slides.kind.lettering',
+  trend: 'slides.kind.trend',
 };
 const kindLabel = (kind) => (KIND_LABEL_KEYS[kind] ? t(KIND_LABEL_KEYS[kind]) : (KINDS[kind] ? KINDS[kind].label : kind));
 
@@ -112,7 +115,7 @@ const kindLabel = (kind) => (KIND_LABEL_KEYS[kind] ? t(KIND_LABEL_KEYS[kind]) : 
  * the bug the renderer's KINDS comment describes, and it looks correct in this editor either way —
  * the machine authoring the slide has the fonts installed.
  */
-const TEXT_KINDS = ['head', 'body', 'stat', 'countdown', 'qr', 'lettering'];
+const TEXT_KINDS = ['head', 'body', 'stat', 'countdown', 'qr', 'lettering', 'trend'];
 const GLYPH_KINDS = ['head', 'body', 'stat', 'clock', 'date', 'countdown'];
 const LIVE_KINDS = ['clock', 'date', 'countdown'];
 
@@ -562,11 +565,14 @@ function newElement(kind) {
       // A QR must stay square or it does not scan; the renderer letterboxes the SVG inside the box,
       // so an equal-ish w/h is what makes the code as large as the space allows.
       ...(kind === 'qr' ? { h: 32 } : {}),
+      ...(kind === 'trend' ? { h: 20 } : {}),
       ...(kind === 'image' || kind === 'video' || kind === 'box' ? { h: 30 } : {}),
     },
     style: { color: '#FFFFFF', font: 'sans', size_cqw: k.size || 3, weight: k.weight, align: 'left', opacity: 1, radius_cqw: 0 },
-    motion: { animation: 'slideU', delay: 0.2, duration: 0.55, easing: 'ease-out' },
+    motion: kind === 'trend' ? { animation: 'wipe', delay: 0.2, duration: 1.2, easing: 'ease-out' }
+      : { animation: 'slideU', delay: 0.2, duration: 0.55, easing: 'ease-out' },
     content_id: null,
+    ...(kind === 'trend' ? { wave: true } : {}),
     ...(kind === 'clock' ? { clock_format: '24', tz: '', locale: '' } : {}),
     ...(kind === 'date' ? { date_format: 'long', tz: '', locale: '' } : {}),
     // Default target a week out: a countdown to "now" reads as expired the moment it is added, and
@@ -1327,6 +1333,7 @@ function renderEditor(container) {
     warnIfLarge(before, before + 1);
     if (TEXT_KINDS.includes(e.kind)) {
       s.fields[e.slot] = e.kind === 'qr' ? 'https://screentinker.com'
+        : e.kind === 'trend' ? '12, 15, 14, 18, 17, 21, 24'
         : e.kind === 'countdown' ? t('slides.editor.countdown_default')
         : kindLabel(e.kind);
     }
@@ -1552,6 +1559,21 @@ function touchValue(container) {
  * lib/slide-deck.js now means a stored colour is always hex, and the escape here is the second lock
  * on the same door — decks saved before that fix still exist.
  */
+/* The line as the renderer draws it (server lib/slide-trend.js). Built with DOM calls: the numbers are user data. */
+function paintTrend(d, e, text) {
+  const [aw, ah] = aspectParts(), bx = boxOf(e), h = ((bx.h == null ? 10 : bx.h) * ah) / aw;
+  const path = trendPath(resolveInterpolatedText(text), bx.w, h, e.wave === true);
+  if (bx.h == null) d.style.height = '10%';
+  if (!path) { d.style.outline = '1px dashed rgba(255,255,255,.22)'; return; }
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  const set = (n, o) => Object.entries(o).forEach(([k, v]) => n.setAttribute(k, v));
+  set(svg, { viewBox: `0 0 ${bx.w} ${h}`, preserveAspectRatio: 'none', style: 'width:100%;height:100%;display:block;overflow:visible' });
+  set(p, { d: path, fill: 'none', stroke: (e.style && e.style.color) || '#FFFFFF', 'stroke-width': TREND_STROKE, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  if (e.wave === true) p.setAttribute('data-st-wave', '1');
+  svg.append(p);
+  d.replaceChildren(svg);
+}
+
 function styleFor(e) {
   const s = e.style || {};
   const bx = boxOf(e);
@@ -1906,6 +1928,8 @@ function renderStage(container) {
         if (!words) { ph.style.opacity = '0.45'; ph.textContent = kindLabel('lettering'); } else ph.textContent = words;
         d.replaceChildren(ph);
       }
+    } else if (e.kind === 'trend') {
+      paintTrend(d, e, s.fields[e.slot] || '');
     } else if (e.kind === 'qr') {
       d.style.overflow = 'hidden';
       paintQr(d, e, s.fields[e.slot] || '');
@@ -2840,7 +2864,7 @@ function renderStrip(container) {
           // A thumbnail shows what the slide shows: a clock reads as a clock, and a QR is a shape
           // rather than the raw URL behind it, which at 124px is unreadable noise either way.
           LIVE_KINDS.includes(e.kind) ? esc(liveText(e, Date.now()) || resolveInterpolatedText(s.fields[e.slot] || ''))
-            : e.kind === 'qr' ? ''
+            : e.kind === 'qr' || e.kind === 'trend' ? ''
             : TEXT_KINDS.includes(e.kind) ? esc(resolveInterpolatedText(s.fields[e.slot] || '')) : ''}</div>`).join('')}
       </div>
       <div style="display:flex;gap:6px;padding:4px 6px;border-top:1px solid var(--border)">
@@ -3221,7 +3245,7 @@ function renderProps(container) {
          * list the Data Sources page shows. A fixed calendar list offered status / next_title for
          * a Sheet or a Weather source, which have no such keys, and the tag then showed nothing.
          */
-        ? row(esc(t('slides.text')), `<div style="min-width:0">
+        ? row(esc(t(e.kind === 'trend' ? 'slides.trend.numbers' : 'slides.text')), `<div style="min-width:0">
             <textarea class="input" id="pText" rows="3" style="resize:vertical;width:100%">${esc(s.fields[e.slot] || '')}</textarea>
             ${DATA_SOURCES_LIST && DATA_SOURCES_LIST.length > 0 ? `
               <select class="input" id="pDsVarPicker" style="font-size:11px;padding:3px 6px;margin:6px 0 0;width:100%">
@@ -3234,6 +3258,9 @@ function renderProps(container) {
                 }).join('')}
               </select>
             ` : ''}</div>`)
+          + (e.kind === 'trend' ? `<p style="font-size:11.5px;color:var(--text-muted);grid-column:1/-1;margin:0">${esc(t('slides.trend.note'))}</p>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+              <input type="checkbox" id="pWave" style="margin:0"${e.wave === true ? ' checked' : ''}> ${esc(t('slides.trend.wave'))}</label>` : '')
         : e.kind === 'image'
           ? row(esc(t('slides.ds_image.source')), `<select class="input" id="pImgSrc">
                  <option value="library" ${e.content_ds ? '' : 'selected'}>${esc(t('slides.ds_image.library'))}</option>
@@ -3301,6 +3328,8 @@ function renderProps(container) {
       if (el) el.onchange = (ev) => { apply(ev.target.value); touchValue(container); };
       return el;
     };
+    const wave = host.querySelector('#pWave');
+    if (wave) wave.onchange = () => { e.wave = wave.checked; state.dirty = true; paintAll(container); if (e.wave) play(); };
     bindCfg('#pQrEc', (v) => { e.qr_ec = v; });
     // A tracked link fills the encoded text with its short address (views/qr-codes.js).
     /*
@@ -3694,7 +3723,7 @@ function renderProps(container) {
   if (mText) mText.onchange = (ev) => {
     const type = ev.target.value;
     if (type === 'none') delete e.text_fx;
-    else e.text_fx = { type, spread: type === 'count' ? 1.2 : e.text_fx && e.text_fx.type !== 'count' ? e.text_fx.spread : 0.5 };
+    else e.text_fx = { type, spread: { count: 1.2, wheel: 5 }[type] || (e.text_fx && ['letters', 'words'].includes(e.text_fx.type) ? e.text_fx.spread : 0.5) };
     state.dirty = true; paintAll(container); play();
   };
   const sR = host.querySelector('#mSpread'), sN = host.querySelector('#mSpreadn');

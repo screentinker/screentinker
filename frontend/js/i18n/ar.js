@@ -1156,6 +1156,7 @@ export default {
   'slides.motion.text_letters': "حرفًا حرفًا",
   'slides.motion.text_words': "كلمة كلمة",
   'slides.motion.text_count': "عدّ الأرقام تصاعديًا",
+  'slides.motion.text_wheel': "قائمة متحركة",
   'slides.motion.text_needs_entrance': "اختر دخولًا من الأعلى: كل حرف أو كلمة ستقوم بتلك الحركة.",
   'slides.motion.drift': "حركة الكاميرا",
   'slides.motion.drift_in': "تكبير بطيء",
@@ -7030,6 +7031,10 @@ export default {
   // ---- slides ----
   'slides.kind.qr': 'رمز QR',
   'slides.kind.lettering': 'نص فني',
+  'slides.kind.trend': "خط الاتجاه",
+  'slides.trend.numbers': "الأرقام",
+  'slides.trend.note': "رقمان أو أكثر، تفصل بينها فواصل. يمكن أن تأتي من حقل في مصدر بيانات.",
+  'slides.trend.wave': "تموّج خفيف",
   'slides.editor.untitled_slide': 'شريحة بلا عنوان',
   'slides.editor.new_slide_text': 'شريحة جديدة',
   'slides.editor.new_deck_name': 'عرض شرائح جديد',

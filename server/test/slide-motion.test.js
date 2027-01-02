@@ -54,6 +54,7 @@ test('the text spread counts toward when a slide has settled and when an exit ma
   assert.equal(S.exitFitTime(s), 4.5);
   assert.equal(M.entranceEnd({ motion: null, textFx: { type: 'letters', spread: 2 } }), 0);
   assert.equal(M.entranceEnd({ motion: null, textFx: { type: 'count', spread: 2 } }), 2);
+  assert.equal(M.entranceEnd({ motion: { delay: 1, duration: 0.5 }, textFx: { type: 'wheel', spread: 5 } }), 6);
 });
 
 test('the editor previews the same moves, easings and timing as the screen', async () => {
@@ -70,6 +71,27 @@ test('the editor previews the same moves, easings and timing as the screen', asy
   for (const type of M.TEXT_FX) for (const motion of [null, { animation: 'pop', delay: 1, duration: 0.5 }]) {
     assert.equal(E.entranceEnd({ motion, text_fx: { type, spread: 0.7 } }), M.entranceEnd({ motion, textFx: { type, spread: 0.7 } }));
   }
+});
+
+test('a trend line draws its numbers, stays inside its box, and matches the editor', async () => {
+  const T = require('../lib/slide-trend');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'st-trend-')), 'm.mjs');
+  fs.writeFileSync(file, fs.readFileSync(path.join(__dirname, '../../frontend/js/slide-motion.js'), 'utf8'));
+  const E = await import(pathToFileURL(file).href);
+  for (const [text, wave] of [['1, 9, 2, 8', true], ['-3.5 4', false], ['5, 5, 5', true]]) {
+    const d = T.trendPath(text, 30, 6, wave);
+    assert.equal(E.trendPath(text, 30, 6, wave), d);
+    const ys = [...d.matchAll(/ (-?[\d.]+)/g)].map((m) => Number(m[1]));
+    assert.ok(Math.min(...ys) >= 0 && Math.max(...ys) <= 6, text);
+  }
+  const html = (text, over = {}) => S.renderSlideHtml(slide([el({ kind: 'trend', box: { x: 5, y: 5, w: 30, h: 10 }, style: { color: '#38BDF8' }, ...over })], text));
+  assert.match(html('1, 2, 3'), /<path d="M[^"]+" fill="none" stroke="#38BDF8"/);
+  assert.ok(!html('1, 2, 3').includes('data-st-wave'));
+  assert.ok(html('1, 2, 3', { wave: true }).includes(T.WAVE_SCRIPT));
+  assert.ok(html('"><script>alert(1)</script>').includes('class="ph"'), 'not enough numbers: the quiet placeholder');
+  assert.ok(!html('1 2 "><script>alert(9)</script>').includes('alert('), 'the text itself is never written out');
+  const saved = normalizeDeck({ slides: [{ id: 's', name: 'S', dwell_sec: 5, ...slide([el({ kind: 'trend', wave: true })], '1,2') }] }).slides[0];
+  assert.equal(saved.template.elements[0].wave, true);
 });
 
 const CHROME = [process.env.CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => p && fs.existsSync(p));
@@ -102,6 +124,18 @@ test('in a browser: pieces move in turn, joined scripts stay whole, numbers land
       setTimeout(() => done([first, e.textContent]), 2400);
     }));
     assert.deepEqual(await count('$12,480.50 and 98.6% of 1.284'), ['$0.00 and 0.0% of 0', '$12,480.50 and 98.6% of 1.284']);
+    const wheel = await run(fx('wheel', 4), 'One\nTwo\nThree\nFour', () => {
+      const all = document.getAnimations().filter((a) => /^st-wheel/.test(a.animationName));
+      const lines = [...document.querySelector('[data-st-fx]').children].slice(1);
+      return [0.4, 2.2, 4.4].map((t) => { all.forEach((a) => { a.pause(); a.currentTime = t * 1000; });
+        return lines.filter((l) => getComputedStyle(l).opacity === '1').map((l) => l.textContent).join(); });
+    });
+    assert.deepEqual(wheel, ['One', 'Two', 'Four']);
+    const wave = await run([el({ kind: 'trend', wave: true, motion: null, box: { x: 5, y: 5, w: 30, h: 10 } })], '1, 5, 2', () => new Promise((done) => {
+      const p = document.querySelector('[data-st-wave]'), a = p.getAttribute('d');
+      setTimeout(() => done([a !== p.getAttribute('d'), /NaN/.test(p.getAttribute('d'))]), 600);
+    }));
+    assert.deepEqual(wave, [true, false]);
     assert.deepEqual(await count('Room 007'), ['Room 007', 'Room 007']);
   } finally { await b.close(); }
 });

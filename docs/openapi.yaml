@@ -412,6 +412,7 @@ components:
                             - date
                             - countdown
                             - lettering
+                            - trend
                           default: body
                         box:
                           type: object
@@ -502,6 +503,9 @@ components:
                           description: >-
                             Countdown only. The moment counted to, in milliseconds since the epoch (an ISO
                             string is accepted and converted).
+                        wave:
+                          type: boolean
+                          description: trend only. The line ripples gently around its real shape.
                         qr_ec:
                           type: string
                           enum:
@@ -678,9 +682,10 @@ components:
                                 - letters
                                 - words
                                 - count
+                                - wheel
                               description: >-
                                 letters and words give each piece the element's entrance in turn; count runs the
-                                numbers in the text up from zero.
+                                numbers in the text up from zero; wheel scrolls the text's lines past one at a time.
                             spread:
                               type: number
                               minimum: 0.1

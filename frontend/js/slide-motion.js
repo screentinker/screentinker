@@ -48,13 +48,32 @@ export function motionCss() {
   return moves.join('') + drifts.join('');
 }
 
+/* The trend line, as lib/slide-trend.js draws it. w and h are in hundredths of the slide's width. */
+export const TREND_STROKE = 0.35;
+export function trendPath(text, w, h, wave) {
+  const v = (String(text ?? '').match(/-?\d+(?:\.\d+)?/g) || []).slice(0, 60).map(Number).filter(Number.isFinite);
+  if (v.length < 2) return null;
+  const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo;
+  const pad = TREND_STROKE + (wave ? h * 0.14 : 0), tall = Math.max(0, h - pad * 2);
+  const at = (i) => v[Math.min(v.length - 1, Math.max(0, i))];
+  let d = '';
+  for (let s = 0; s <= 48; s++) {
+    const p = (s / 48) * (v.length - 1), i = Math.min(v.length - 2, Math.floor(p)), t = p - i;
+    const a = at(i - 1), b = at(i), c = at(i + 1), e = at(i + 2);
+    const raw = 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - e) * t * t + (3 * b - a - 3 * c + e) * t * t * t);
+    const y = span ? (hi - Math.min(hi, Math.max(lo, raw))) / span : 0.5;
+    d += `${s ? 'L' : 'M'}${(TREND_STROKE + (s / 48) * (w - TREND_STROKE * 2)).toFixed(2)} ${(pad + y * tall).toFixed(2)}`;
+  }
+  return d;
+}
+
 /* Seconds after the slide appears that an element has fully arrived: entranceEnd on the server. */
 export function entranceEnd(e) {
   const m = e && e.motion && e.motion.animation !== 'none' ? e.motion : null;
   const end = m ? m.delay + m.duration : 0;
   const fx = e && e.text_fx;
   if (!fx) return end;
-  if (fx.type === 'count') return Math.max(end, (m ? m.delay : 0) + fx.spread);
+  if (fx.type === 'count' || fx.type === 'wheel') return Math.max(end, (m ? m.delay : 0) + fx.spread);
   return m ? end + fx.spread : 0;
 }
 
@@ -97,6 +116,36 @@ const countAt = (text, p) => text.replace(/\d+(?:[.,\u00a0\u202f]\d+)*/g, (n) =>
   return s[0] + (dec ? n.charAt(n.length - dec - 1) + s[1] : '');
 });
 
+/* The scrolling list: the same keyframes FX_SCRIPT builds on a screen (wheel in lib/slide-motion.js). */
+function wheel(node, seconds, delay, id) {
+  const lines = node.textContent.split('\n').filter((l) => l.trim()), n = lines.length;
+  if (n < 2 || n > 30) return null;
+  const at = (j, k) => {
+    const d = j - k, far = Math.abs(d);
+    return `{transform:translateY(${(d * 1.25).toFixed(2)}em) scale(${far ? 0.66 : 1});opacity:${[1, 0.42, 0.16][far] || 0};animation-timing-function:cubic-bezier(.7,0,.2,1)}`;
+  };
+  const side = getComputedStyle(node).textAlign, origin = side === 'center' ? '50%' : side === 'right' ? '100%' : '0';
+  const size = document.createElement('div');
+  size.style.visibility = 'hidden';
+  size.textContent = '\u00a0';
+  let css = '';
+  const kids = lines.map((text, j) => {
+    const name = `st-wheel-${id}-${j}`;
+    let kf = `0%${at(j, 0)}`;
+    for (let k = 1; k < n; k++) kf += `${((100 * k) / n).toFixed(3)}%${at(j, k - 1)}${((100 * (k + 0.42)) / n).toFixed(3)}%${at(j, k)}`;
+    css += `@keyframes ${name}{${kf}100%${at(j, n - 1)}}`;
+    const line = document.createElement('div');
+    line.textContent = text;
+    line.style.cssText = `position:absolute;left:0;right:0;top:0;white-space:nowrap;transform-origin:${origin} 50%;animation:${name} ${seconds}s linear ${delay}s both`;
+    return line;
+  });
+  const st = document.createElement('style');
+  st.textContent = css;
+  document.head.append(st);
+  node.replaceChildren(size, ...kids);
+  return st;
+}
+
 /*
  * Plays the text effects on the painted stage, then puts every element's own nodes back, so the
  * canvas is plain editable text again. Call the returned function to stop early (a repaint or a
@@ -107,6 +156,27 @@ export function playTextFx(stage, elements) {
   let stopped = false;
   const stop = () => { if (stopped) return; stopped = true; timers.forEach(clearTimeout); undo.forEach((f) => f()); };
   let last = 0;
+  // Trend lines that ripple do so for a few seconds, then rest on their real shape.
+  const waves = [...stage.querySelectorAll('path[data-st-wave]')].map((el, i) => {
+    const d = el.getAttribute('d'), n = d.match(/-?[\d.]+/g).map(Number), box = el.parentNode.viewBox.baseVal;
+    return { el, d, n, w: box.width, amp: box.height * 0.13, at: i * 2 };
+  });
+  if (waves.length) {
+    last = 4;
+    const from = performance.now();
+    undo.push(() => waves.forEach((l) => l.el.setAttribute('d', l.d)));
+    const tick = () => {
+      if (stopped) return;
+      const t = (performance.now() - from) / 1000, grow = Math.min(1, t, Math.max(0, 4 - t));
+      waves.forEach((l) => {
+        let d = '';
+        for (let j = 0; j < l.n.length; j += 2) d += `${j ? 'L' : 'M'}${l.n[j].toFixed(2)} ${(l.n[j + 1] + l.amp * grow * Math.sin((l.n[j] / l.w) * 9 + l.at - t * 2.2)).toFixed(2)}`;
+        l.el.setAttribute('d', d);
+      });
+      requestAnimationFrame(tick);
+    };
+    tick();
+  }
   elements.forEach((e, i) => {
     const fx = e.text_fx, node = fx && stage.querySelector(`[data-ei="${i}"]`);
     if (!node) return;
@@ -123,6 +193,11 @@ export function playTextFx(stage, elements) {
         if (p < 1) requestAnimationFrame(tick);
       };
       tick();
+      return;
+    }
+    if (fx.type === 'wheel') {
+      const st = wheel(node, fx.spread, delay, i);
+      if (st) undo.push(() => { st.remove(); node.replaceChildren(...own); });
       return;
     }
     if (!m) return;
